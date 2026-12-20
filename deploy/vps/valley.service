@@ -1,0 +1,23 @@
+[Unit]
+Description=LLM Valley
+After=network.target
+
+[Service]
+DynamicUser=yes
+StateDirectory=llm-valley
+StateDirectoryMode=0700
+Environment=LLM_VALLEY_PROFILE=/var/lib/llm-valley
+EnvironmentFile=/etc/llm-valley.env
+WorkingDirectory=/opt/llm-valley
+ExecStart=/usr/bin/node deploy/vps/server.mjs
+Restart=on-failure
+RestartSec=5
+TimeoutStopSec=30
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=strict
+ProtectHome=yes
+UMask=0077
+
+[Install]
+WantedBy=multi-user.target

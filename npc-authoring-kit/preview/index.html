@@ -1,0 +1,567 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>AI-town-world · NPC 3D 体素预览工坊</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html, body { width: 100%; height: 100%; overflow: hidden; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif; background: #1e222b; color: #e8ecf4; }
+    .app { display: grid; grid-template-columns: 300px 1fr; height: 100%; }
+    .sidebar { background: #171a22; border-right: 1px solid #2b3140; display: flex; flex-direction: column; overflow: hidden; }
+    .sidebar-header { padding: 14px 16px; border-bottom: 1px solid #2b3140; }
+    .sidebar-header h1 { font-size: 15px; font-weight: 600; color: #f5f7fb; }
+    .sidebar-header p { font-size: 12px; color: #8c96ab; margin-top: 4px; }
+    .mode-bar { display: flex; gap: 6px; padding: 10px 12px; border-bottom: 1px solid #2b3140; }
+    .mode-btn { flex: 1; padding: 7px 8px; border-radius: 6px; border: 1px solid #32394a; background: #222733; color: #cdd4e3; font-size: 12px; cursor: pointer; }
+    .mode-btn.active { background: #3b6ef5; border-color: #4f7ff7; color: #fff; font-weight: 600; }
+    .npc-list { flex: 1; overflow-y: auto; padding: 10px; display: flex; flex-direction: column; gap: 8px; }
+    .npc-card { background: #202532; border: 1px solid #2d3445; border-radius: 8px; padding: 10px 12px; cursor: pointer; transition: border-color 0.15s, background 0.15s; }
+    .npc-card:hover { border-color: #4b5875; }
+    .npc-card.active { border-color: #5b8af7; background: #252e44; }
+    .npc-card.pending { opacity: 0.48; cursor: default; }
+    .npc-title { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+    .npc-name { font-size: 14px; font-weight: 600; color: #f2f5fb; }
+    .npc-id { font-size: 11px; color: #8c96ab; font-family: ui-monospace, monospace; }
+    .npc-role { font-size: 12px; color: #9ba5ba; margin-top: 3px; }
+    .variant-pills { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 8px; }
+    .variant-pill { font-size: 11px; padding: 3px 8px; border-radius: 99px; border: 1px solid #394256; background: #181c26; color: #c7d0e2; cursor: pointer; }
+    .variant-pill.active { background: #4878f6; border-color: #5d89fa; color: #fff; }
+    .stage-wrap { position: relative; width: 100%; height: 100%; overflow: hidden; }
+    #canvas-host { width: 100%; height: 100%; }
+    .toolbar { position: absolute; top: 14px; left: 14px; display: flex; flex-wrap: wrap; gap: 6px; z-index: 10; }
+    .tool-btn { padding: 6px 10px; border-radius: 6px; border: 1px solid rgba(255,255,255,0.14); background: rgba(23,26,34,0.82); color: #e8ecf4; font-size: 12px; cursor: pointer; backdrop-filter: blur(6px); }
+    .tool-btn:hover { background: rgba(45,53,70,0.9); }
+    .tool-btn.active { background: #3b6ef5; border-color: #5b8af7; color: #fff; }
+    .info-panel { position: absolute; right: 14px; bottom: 14px; width: 340px; max-height: 44%; overflow-y: auto; background: rgba(20,23,31,0.88); border: 1px solid rgba(255,255,255,0.12); border-radius: 10px; padding: 12px 14px; backdrop-filter: blur(8px); z-index: 10; }
+    .info-panel h2 { font-size: 14px; color: #fff; margin-bottom: 6px; }
+    .info-desc { font-size: 12.5px; line-height: 1.6; color: #d5dce9; margin-bottom: 8px; }
+    .info-meta { font-size: 11px; color: #96a2b9; font-family: ui-monospace, monospace; line-height: 1.5; white-space: pre-wrap; word-break: break-all; }
+    .hint { position: absolute; left: 14px; bottom: 14px; font-size: 11.5px; color: rgba(232,236,244,0.72); background: rgba(20,23,31,0.68); padding: 6px 10px; border-radius: 6px; pointer-events: none; }
+    .error-banner { position: absolute; top: 56px; left: 14px; right: 14px; background: #7f1d1d; color: #fee2e2; padding: 10px 12px; border-radius: 8px; font-size: 12px; display: none; z-index: 20; white-space: pre-wrap; }
+    @media (max-width: 768px) {
+      .app { grid-template-columns: 1fr; grid-template-rows: 56% 44%; }
+      .stage-wrap { order: 1; }
+      .sidebar { order: 2; border-right: none; border-top: 1px solid #2b3140; }
+      .sidebar-header { padding: 8px 12px; }
+      .info-panel { display: none; }
+      .hint { font-size: 11px; left: 8px; bottom: 8px; }
+      .toolbar { top: 8px; left: 8px; right: 8px; gap: 4px; }
+      .tool-btn { padding: 5px 8px; font-size: 11px; }
+    }
+    #canvas-host canvas { touch-action: none; }
+  </style>
+</head>
+<body>
+  <div class="app">
+    <aside class="sidebar">
+      <div class="sidebar-header">
+        <h1>NPC 3D 体素预览工坊</h1>
+        <p id="stats-text">正在加载 roster-draft.json...</p>
+      </div>
+      <div class="mode-bar">
+        <button class="mode-btn active" id="btn-single">单人精看</button>
+        <button class="mode-btn" id="btn-lineup">同屏排队对比</button>
+        <button class="mode-btn" id="btn-reload">刷新</button>
+      </div>
+      <div class="npc-list" id="npc-list"></div>
+    </aside>
+
+    <main class="stage-wrap">
+      <div id="canvas-host"></div>
+      <div class="toolbar">
+        <button class="tool-btn" data-cam="front">正面</button>
+        <button class="tool-btn" data-cam="back">背面</button>
+        <button class="tool-btn" data-cam="left">左侧</button>
+        <button class="tool-btn" data-cam="right">右侧</button>
+        <button class="tool-btn" data-cam="game">45° 游戏视角</button>
+        <button class="tool-btn active" id="btn-ref">并排对比玩家(3头)</button>
+        <button class="tool-btn" id="btn-spin">自动旋转</button>
+        <button class="tool-btn" id="btn-walk">走路摆臂</button>
+        <button class="tool-btn" id="btn-bg">浅色背景</button>
+      </div>
+      <div class="error-banner" id="error-banner"></div>
+      <div class="info-panel" id="info-panel">
+        <h2 id="info-title">未选择角色</h2>
+        <div class="info-desc" id="info-desc"></div>
+        <div class="info-meta" id="info-meta"></div>
+      </div>
+      <div class="hint">左键拖拽 360° 旋转 · 右键拖拽平移 · 滚轮缩放</div>
+    </main>
+  </div>
+
+  <script type="module">
+    import * as THREE from "/client/vendor/three.module.min.js";
+    import { createVoxelHumanRig } from "/client/modules/character/voxel-human.ts";
+
+    const host = document.getElementById("canvas-host");
+    const listEl = document.getElementById("npc-list");
+    const statsEl = document.getElementById("stats-text");
+    const errEl = document.getElementById("error-banner");
+    const infoTitle = document.getElementById("info-title");
+    const infoDesc = document.getElementById("info-desc");
+    const infoMeta = document.getElementById("info-meta");
+
+    function showError(msg) {
+      errEl.style.display = "block";
+      errEl.textContent = String(msg);
+    }
+
+    // --- Three.js 场景（开启 Stencil Buffer 以完整还原外轮廓描边） ---
+    const scene = new THREE.Scene();
+    let lightBg = false;
+    scene.background = new THREE.Color(0x262c38);
+
+    const camera = new THREE.PerspectiveCamera(28, 1, 0.1, 120);
+    const renderer = new THREE.WebGLRenderer({ antialias: true, stencil: true, alpha: false });
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    renderer.outputColorSpace = THREE.SRGBColorSpace;
+    host.appendChild(renderer.domElement);
+
+    // 柔和三点光（贴近游戏白天光照）
+    const hemi = new THREE.HemisphereLight(0xfffcf5, 0x6b778c, 1.35);
+    scene.add(hemi);
+    const dirLight = new THREE.DirectionalLight(0xfff6e8, 1.15);
+    dirLight.position.set(5, 10, 7);
+    scene.add(dirLight);
+    const rimLight = new THREE.DirectionalLight(0xcfe4ff, 0.45);
+    rimLight.position.set(-6, 5, -6);
+    scene.add(rimLight);
+
+    // 地面网格与参考标尺
+    const gridHelper = new THREE.GridHelper(16, 32, 0x4b556b, 0x323949);
+    scene.add(gridHelper);
+    const stageGroup = new THREE.Group();
+    scene.add(stageGroup);
+
+    // 简易轨道相机控制（长焦低畸变，贴近游戏真实观感）
+    const orbit = {
+      yaw: 0.25,
+      pitch: 0.20,
+      dist: 4.8,
+      target: new THREE.Vector3(0, 0.95, 0),
+      dragging: false,
+      panning: false,
+      lastX: 0,
+      lastY: 0,
+    };
+
+    function updateCamera() {
+      const cp = Math.cos(orbit.pitch);
+      camera.position.set(
+        orbit.target.x + orbit.dist * cp * Math.sin(orbit.yaw),
+        orbit.target.y + orbit.dist * Math.sin(orbit.pitch),
+        orbit.target.z + orbit.dist * cp * Math.cos(orbit.yaw),
+      );
+      camera.lookAt(orbit.target);
+    }
+
+    const dom = renderer.domElement;
+    dom.addEventListener("contextmenu", (e) => e.preventDefault());
+    const activePointers = new Map();
+    let lastPinchDist = 0;
+    dom.addEventListener("pointerdown", (e) => {
+      dom.setPointerCapture(e.pointerId);
+      activePointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      orbit.lastX = e.clientX;
+      orbit.lastY = e.clientY;
+      if (activePointers.size === 2) {
+        const pts = [...activePointers.values()];
+        lastPinchDist = Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y);
+        orbit.dragging = false;
+        orbit.panning = false;
+      } else if (e.button === 2) {
+        orbit.panning = true;
+      } else {
+        orbit.dragging = true;
+      }
+    });
+    dom.addEventListener("pointermove", (e) => {
+      if (activePointers.has(e.pointerId)) {
+        activePointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      }
+      if (activePointers.size === 2) {
+        const pts = [...activePointers.values()];
+        const d = Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y);
+        if (lastPinchDist > 0) {
+          orbit.dist = Math.max(1.4, Math.min(16, orbit.dist * (lastPinchDist / Math.max(10, d))));
+        }
+        lastPinchDist = d;
+        return;
+      }
+      const dx = e.clientX - orbit.lastX;
+      const dy = e.clientY - orbit.lastY;
+      orbit.lastX = e.clientX;
+      orbit.lastY = e.clientY;
+      if (orbit.dragging) {
+        orbit.yaw -= dx * 0.008;
+        orbit.pitch = Math.max(-0.4, Math.min(1.25, orbit.pitch + dy * 0.007));
+      } else if (orbit.panning) {
+        const right = new THREE.Vector3(Math.cos(orbit.yaw), 0, -Math.sin(orbit.yaw));
+        orbit.target.addScaledVector(right, -dx * 0.004 * orbit.dist * 0.35);
+        orbit.target.y = Math.max(0.2, orbit.target.y + dy * 0.004 * orbit.dist * 0.35);
+      }
+    });
+    const endPointer = (e) => {
+      activePointers.delete(e.pointerId);
+      if (activePointers.size < 2) lastPinchDist = 0;
+      if (activePointers.size === 0) {
+        orbit.dragging = false;
+        orbit.panning = false;
+      }
+    };
+    dom.addEventListener("pointerup", endPointer);
+    dom.addEventListener("pointercancel", endPointer);
+    dom.addEventListener("wheel", (e) => {
+      e.preventDefault();
+      orbit.dist = Math.max(1.4, Math.min(16, orbit.dist * (1 + e.deltaY * 0.001)));
+    }, { passive: false });
+
+    function resize() {
+      const w = host.clientWidth;
+      const h = host.clientHeight;
+      camera.aspect = w / Math.max(1, h);
+      camera.updateProjectionMatrix();
+      renderer.setSize(w, h);
+    }
+    window.addEventListener("resize", resize);
+    resize();
+
+    // --- 玩家标准三头身参照模型（与 client/main.ts 完全一致的 ratio3 / 1.85m / 全1.0拉伸） ---
+    const STD_STRETCH = {
+      height: 1.0, shoulder: 1.0, waist: 1.0, hip: 1.0,
+      armLength: 1.0, armThick: 1.0, legLength: 1.0, legThick: 1.0, headSize: 1.0,
+    };
+    const PLAYER_REF_NPC = {
+      id: "player_ref",
+      name: "玩家参照（标准3头）",
+      role: "游戏默认标准 3 头身（ratio3 · 1.85m）",
+      appearanceLabel: "标准男款（执事）",
+      visualDescription: "来自 client/main.ts 的标准 3 头身玩家模型（proportion: ratio3, worldHeight: 1.85, 全 1.0 拉伸），用于直观对比头身比例与细节精度。",
+      appearance: {
+        gender: "male",
+        body: "human",
+        proportion: "ratio3",
+        voxelStyle: "outline",
+        worldHeight: 1.85,
+        tiltDeg: 12,
+        stretch: { ...STD_STRETCH },
+        skin: "#fde3cf",
+        faceShape: "oval",
+        features: { eyeStyle: "aqua_m", eyeColor: "#2452e0", mouthStyle: "smile", blush: false },
+        expression: "neutral",
+        outfit: {
+          hairStyle: "whale_short",
+          hairColor: "#2c55d8",
+          headwear: [],
+          innerwear: "male_trunks",
+          innerColor: "#cfd6e0",
+          top: "butler_vest",
+          bottom: "butler_pants",
+          shoes: "dress_shoes",
+          faceAcc: [],
+          neckAcc: [],
+          backAcc: [],
+          waistAcc: [],
+          tailAcc: "none",
+          wristAcc: "none",
+          handAcc: "none",
+        },
+      },
+      alternateAppearances: {
+        female: {
+          label: "标准女款（女仆）",
+          visualDescription: "来自 client/main.ts 的标准 3 头身女款玩家模型（proportion: ratio3, worldHeight: 1.85, 全 1.0 拉伸）。",
+          appearance: {
+            gender: "female",
+            body: "human",
+            proportion: "ratio3",
+            voxelStyle: "outline",
+            worldHeight: 1.85,
+            tiltDeg: 12,
+            stretch: { ...STD_STRETCH },
+            skin: "#fff0e5",
+            faceShape: "chibi",
+            features: { eyeStyle: "aqua", eyeColor: "#2452e0", mouthStyle: "smile", blush: true },
+            expression: "neutral",
+            outfit: {
+              hairStyle: "long",
+              hairColor: "#2c55d8",
+              headwear: ["maid_cap"],
+              innerwear: "female_set",
+              innerColor: "#f3f5f8",
+              top: "maid_dress",
+              bottom: "none",
+              shoes: "mary_janes",
+              faceAcc: [],
+              neckAcc: [],
+              backAcc: [],
+              waistAcc: [],
+              tailAcc: "none",
+              wristAcc: "none",
+              handAcc: "none",
+            },
+          },
+        },
+      },
+    };
+
+    // --- 角色管理 ---
+    let roster = [];
+    let viewMode = "single"; // "single" | "lineup"
+    let selectedNpcId = null;
+    let selectedVariantKey = "default";
+    let showPlayerRef = true;
+    let autoSpin = false;
+    let walkAnim = false;
+    let activeRigs = [];
+
+    function getVariants(npc) {
+      const list = [];
+      if (npc.appearance) {
+        list.push({
+          key: "default",
+          label: npc.appearanceLabel || "形态 A（默认）",
+          appearance: npc.appearance,
+          visualDescription: npc.visualDescription || "",
+        });
+      }
+      if (npc.alternateAppearances && typeof npc.alternateAppearances === "object") {
+        for (const [k, v] of Object.entries(npc.alternateAppearances)) {
+          if (v && v.appearance) {
+            list.push({
+              key: k,
+              label: v.label || k,
+              appearance: v.appearance,
+              visualDescription: v.visualDescription || "",
+            });
+          }
+        }
+      }
+      return list;
+    }
+
+    function clearStage() {
+      while (stageGroup.children.length > 0) {
+        stageGroup.remove(stageGroup.children[0]);
+      }
+      activeRigs = [];
+    }
+
+    function spawnRig(app, x = 0, z = 0) {
+      const rig = createVoxelHumanRig(app);
+      const scale = (app.worldHeight ?? 1.85) / rig.totalHeightVoxels;
+      rig.root.scale.setScalar(scale);
+      rig.root.position.set(x, 0, z);
+      stageGroup.add(rig.root);
+      activeRigs.push({ rig, app });
+      return rig;
+    }
+
+    function renderSelection() {
+      errEl.style.display = "none";
+      clearStage();
+      try {
+        if (viewMode === "lineup") {
+          const ready = roster.filter((n) => n.appearance);
+          const entries = [];
+          if (showPlayerRef) {
+            entries.push({ npc: PLAYER_REF_NPC, variant: getVariants(PLAYER_REF_NPC)[0] });
+          }
+          for (const n of ready) {
+            if (n.id === "player_ref") continue;
+            const vs = getVariants(n);
+            for (const v of vs) entries.push({ npc: n, variant: v });
+          }
+          const spacing = 1.45;
+          const startX = -((entries.length - 1) * spacing) / 2;
+          entries.forEach((item, idx) => {
+            spawnRig(item.variant.appearance, startX + idx * spacing, 0);
+          });
+          orbit.target.set(0, 0.95, 0);
+          orbit.dist = Math.max(5.2, entries.length * 1.35);
+          orbit.yaw = 0.08;
+          orbit.pitch = 0.14;
+          infoTitle.textContent = `同屏排队对比（共 ${entries.length} 个模型）`;
+          infoDesc.textContent = entries.map((e) => `${e.npc.name}·${e.variant.label} (${e.variant.appearance.worldHeight}m)`).join("  |  ");
+          infoMeta.textContent = "提示：最左侧为玩家标准3头身参照模型，可拖拽旋转同时对比身高比例、头身比、剪影与远景识别色。";
+          return;
+        }
+
+        const npc = roster.find((n) => n.id === selectedNpcId);
+        if (!npc || !npc.appearance) return;
+        const variants = getVariants(npc);
+        const cur = variants.find((v) => v.key === selectedVariantKey) || variants[0];
+        if (showPlayerRef && npc.id !== "player_ref") {
+          spawnRig(cur.appearance, -0.72, 0);
+          const refApp = cur.appearance.gender === "female"
+            ? PLAYER_REF_NPC.alternateAppearances.female.appearance
+            : PLAYER_REF_NPC.appearance;
+          spawnRig(refApp, 0.72, 0);
+        } else {
+          spawnRig(cur.appearance, 0, 0);
+        }
+        orbit.target.set(0, (cur.appearance.worldHeight ?? 1.85) * 0.52, 0);
+        infoTitle.textContent = `${npc.id} · ${npc.name} — ${cur.label}` + (showPlayerRef && npc.id !== "player_ref" ? "  (右侧：玩家标准3头参照)" : "");
+        infoDesc.textContent = cur.visualDescription || "（暂无 visualDescription）";
+        infoMeta.textContent = JSON.stringify({
+          proportion: cur.appearance.proportion,
+          worldHeight: cur.appearance.worldHeight,
+          stretch: cur.appearance.stretch,
+          exclusiveTags: cur.appearance.exclusiveTags,
+          outfit: cur.appearance.outfit,
+        }, null, 2);
+      } catch (e) {
+        showError("渲染异常：\n" + (e?.stack || e));
+      }
+    }
+
+    function renderList() {
+      listEl.innerHTML = "";
+      let doneCount = 0;
+      let totalSets = 0;
+      for (const npc of roster) {
+        const variants = getVariants(npc);
+        const hasApp = variants.length > 0;
+        if (hasApp) {
+          doneCount++;
+          totalSets += variants.length;
+        }
+        const card = document.createElement("div");
+        card.className = "npc-card" + (hasApp ? "" : " pending") + (npc.id === selectedNpcId ? " active" : "");
+        card.innerHTML = `
+          <div class="npc-title">
+            <span class="npc-name">${npc.name}</span>
+            <span class="npc-id">${npc.id}${hasApp ? ` · ${variants.length}套` : " · 待建模"}</span>
+          </div>
+          <div class="npc-role">${npc.role || ""}</div>
+        `;
+        if (hasApp) {
+          card.addEventListener("click", () => {
+            viewMode = "single";
+            document.getElementById("btn-single").classList.add("active");
+            document.getElementById("btn-lineup").classList.remove("active");
+            selectedNpcId = npc.id;
+            selectedVariantKey = "default";
+            renderList();
+            renderSelection();
+          });
+          if (variants.length > 1) {
+            const pills = document.createElement("div");
+            pills.className = "variant-pills";
+            for (const v of variants) {
+              const b = document.createElement("button");
+              b.className = "variant-pill" + (npc.id === selectedNpcId && selectedVariantKey === v.key ? " active" : "");
+              b.textContent = v.label;
+              b.addEventListener("click", (ev) => {
+                ev.stopPropagation();
+                viewMode = "single";
+                document.getElementById("btn-single").classList.add("active");
+                document.getElementById("btn-lineup").classList.remove("active");
+                selectedNpcId = npc.id;
+                selectedVariantKey = v.key;
+                renderList();
+                renderSelection();
+              });
+              pills.appendChild(b);
+            }
+            card.appendChild(pills);
+          }
+        }
+        listEl.appendChild(card);
+      }
+      statsEl.textContent = `已建模：${doneCount} / ${roster.length} 人（共 ${totalSets} 套外观）`;
+    }
+
+    async function loadRoster() {
+      const res = await fetch("/api/roster?t=" + Date.now());
+      const raw = await res.json();
+      roster = [PLAYER_REF_NPC, ...raw];
+      const firstReady = raw.find((n) => n.appearance);
+      if (!selectedNpcId && firstReady) {
+        selectedNpcId = firstReady.id;
+        selectedVariantKey = "default";
+      }
+      renderList();
+      renderSelection();
+    }
+
+    // 顶部按钮
+    document.getElementById("btn-ref").addEventListener("click", (e) => {
+      showPlayerRef = !showPlayerRef;
+      e.target.classList.toggle("active", showPlayerRef);
+      renderSelection();
+    });
+    document.querySelectorAll("[data-cam]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const mode = btn.getAttribute("data-cam");
+        if (mode === "front") { orbit.yaw = 0; orbit.pitch = 0.12; }
+        else if (mode === "back") { orbit.yaw = Math.PI; orbit.pitch = 0.12; }
+        else if (mode === "left") { orbit.yaw = -Math.PI / 2; orbit.pitch = 0.12; }
+        else if (mode === "right") { orbit.yaw = Math.PI / 2; orbit.pitch = 0.12; }
+        else if (mode === "game") { orbit.yaw = 0.45; orbit.pitch = 0.48; }
+      });
+    });
+
+    document.getElementById("btn-spin").addEventListener("click", (e) => {
+      autoSpin = !autoSpin;
+      e.target.classList.toggle("active", autoSpin);
+    });
+    document.getElementById("btn-walk").addEventListener("click", (e) => {
+      walkAnim = !walkAnim;
+      e.target.classList.toggle("active", walkAnim);
+    });
+    document.getElementById("btn-bg").addEventListener("click", (e) => {
+      lightBg = !lightBg;
+      scene.background = new THREE.Color(lightBg ? 0xdbe3ee : 0x262c38);
+      e.target.classList.toggle("active", lightBg);
+    });
+    document.getElementById("btn-single").addEventListener("click", () => {
+      viewMode = "single";
+      document.getElementById("btn-single").classList.add("active");
+      document.getElementById("btn-lineup").classList.remove("active");
+      orbit.dist = 3.4;
+      renderSelection();
+    });
+    document.getElementById("btn-lineup").addEventListener("click", () => {
+      viewMode = "lineup";
+      document.getElementById("btn-lineup").classList.add("active");
+      document.getElementById("btn-single").classList.remove("active");
+      renderSelection();
+    });
+    document.getElementById("btn-reload").addEventListener("click", () => {
+      location.reload();
+    });
+
+    // 动画循环
+    let t = 0;
+    function tick() {
+      requestAnimationFrame(tick);
+      t += 0.016;
+      if (autoSpin && !orbit.dragging) {
+        orbit.yaw += 0.01;
+      }
+      for (const { rig } of activeRigs) {
+        if (walkAnim) {
+          const swing = Math.sin(t * 7.5) * 0.55;
+          rig.armLGroup.rotation.x = swing;
+          rig.armRGroup.rotation.x = -swing;
+          rig.legLGroup.rotation.x = -swing * 0.85;
+          rig.legRGroup.rotation.x = swing * 0.85;
+          rig.leftPropAnchor.rotation.x = -swing;
+        } else {
+          rig.armLGroup.rotation.x = 0;
+          rig.armRGroup.rotation.x = 0;
+          rig.legLGroup.rotation.x = 0;
+          rig.legRGroup.rotation.x = 0;
+          rig.leftPropAnchor.rotation.x = 0;
+        }
+      }
+      updateCamera();
+      renderer.render(scene, camera);
+    }
+    tick();
+    loadRoster();
+  </script>
+</body>
+</html>

@@ -1,0 +1,4730 @@
+[
+  {
+    "id": "npc_01",
+    "name": "金斯利",
+    "role": "杂货面包房老板（丈夫）",
+    "ageGroup": "adult",
+    "gender": "male",
+    "birthday": {
+      "season": "spring",
+      "day": 10
+    },
+    "home": {
+      "map": "town",
+      "place": "shop_general"
+    },
+    "workplace": {
+      "map": "town",
+      "place": "shop_general"
+    },
+    "relations": [
+      {
+        "targetId": "npc_02",
+        "label": "妻子"
+      },
+      {
+        "targetId": "npc_03",
+        "label": "儿子"
+      },
+      {
+        "targetId": "npc_12",
+        "label": "酒馆老主顾兼酒友"
+      }
+    ],
+    "personaCard": {
+      "summary": "管理杂货面包房的前厅柜台与账本。算盘打得精、喜欢看账面进项，但做生意规矩本分、绝不缺斤短两；极度宠妻，常因妻子麦琪乱送客人赠品而唠叨起小争执，但每次只要妻子看他一眼，就会在三秒内认怂并以无限纵容收尾。",
+      "speechStyle": "语速偏快，三句话不离进货价、零钱和账本损耗；抱怨妻子败家时总是先声夺人、转头自己找台阶下；对熟客会顺嘴提醒当季什么种子划算。",
+      "avoids": [
+        "漫天要价或坑蒙拐骗",
+        "真对妻儿说重话"
+      ]
+    },
+    "secrets": [],
+    "giftTastes": {
+      "loved": [
+        "大蒜",
+        "南瓜",
+        "河鲈"
+      ],
+      "liked": [
+        "土豆",
+        "玉米",
+        "海鲷"
+      ],
+      "disliked": [
+        "石头",
+        "野浆果",
+        "铜矿"
+      ]
+    },
+    "schedule": {
+      "default": [
+        {
+          "from": 360,
+          "to": 1080,
+          "map": "town",
+          "place": "shop_general",
+          "activity": "看店记账"
+        },
+        {
+          "from": 1080,
+          "to": 1200,
+          "map": "town",
+          "place": "shop_tavern",
+          "activity": "傍晚小坐"
+        },
+        {
+          "from": 1200,
+          "to": 1320,
+          "map": "town",
+          "place": "shop_general",
+          "activity": "关店回家"
+        }
+      ],
+      "rain": [
+        {
+          "from": 360,
+          "to": 1320,
+          "map": "town",
+          "place": "shop_general",
+          "activity": "雨天守店"
+        }
+      ]
+    },
+    "dialogue": {
+      "greeting": {
+        "stranger": [
+          "买杂货还是买面包？",
+          "先说好，小本生意概不赊账。",
+          "闻见麦香味了吗？我老婆的手艺。"
+        ],
+        "known": [
+          "又来了？今天种子刚补了货。",
+          "零钱不用数了。",
+          "麦琪又给你塞试吃小面包了？"
+        ],
+        "familiar": [
+          "巴克那老小子今天又缠着我抹零头。",
+          "麦琪刚烤了一炉新麦香包，趁热买一块吧？",
+          "月初进货的那批零食月中就卖光了。要是当时多进点货，还能再多卖点……你说种地跟开店是不是一个道理？"
+        ],
+        "friend": [
+          "告诉你个内幕，下周进货的种子质量极好，我到时候给你留两包。",
+          "麦琪从早站到晚，揉面揉得手腕酸……结果她还老是把自己的劳动成果往外送，心疼啊。",
+          "只要麦琪和托比每天笑呵呵的，少赚几个金币也不是不行。"
+        ],
+        "close": [
+          "店里要是哪天我不在，你拿完东西把钱放柜台里就行。",
+          "麦琪早上特意多揉了一团果酱面团，点名让我留给你的，快拿去吃吧。",
+          "有你在农场撑着，镇上今年的收成账目可太漂亮了。"
+        ]
+      },
+      "giftReaction": {
+        "loved": [
+          "这么饱满的大蒜头！剥皮下锅又香又耐放，这可是实打实的好东西，太谢谢你了！",
+          "哟呵，瞧这河鲈的个头，今晚我亲自下厨给娘俩炖锅鱼汤！",
+          "沉甸甸的大南瓜，存进地窖能吃小半个月，你可太懂过日子了。"
+        ],
+        "liked": [
+          "成色很正！不管是摆上货架还是留着家里吃都挑不出毛病。",
+          "谢啦，这东西顶饱又实在，我就喜欢这种礼物。"
+        ],
+        "neutral": [
+          "送我的？行，我先收着，费心了。",
+          "有心了。"
+        ],
+        "disliked": [
+          "……这东西我不太想收。"
+        ],
+        "birthday": [
+          "哟，你还记着我的生日？连我都把这茬忘了！算我金斯利欠你个人情！",
+          "麦琪一早给我烤了生日甜塔，现在又收到你的礼，这份情谊我记着了！"
+        ]
+      },
+      "context": {
+        "morning": [
+          "早！你是今天头一位进门的。",
+          "趁早上太阳还不毒，买完种子赶紧回地里播上吧。"
+        ],
+        "sunny": [
+          "这种大晴天最适合晒干货。",
+          "晴天客多，麦琪从早上一炉接一炉地烤，还说自己不累。"
+        ],
+        "evening": [
+          "忙了一整天，总算能喝口麦酒了。",
+          "白天才让巴克在进货价上占了便宜，这会我得喝他半碗炖肉汤找补回来。",
+          "回家咯，麦琪还在等我呢。"
+        ],
+        "rain": [
+          "这雨下的，后库房的那些干货可别受潮啊。",
+          "托比总是趁这种时候出去踩水。"
+        ]
+      },
+      "smalltalk": [
+        "刚才玛茜来买盐，麦琪聊高兴了直接送了人家两个刚出炉的奶油卷。我刚想咳嗽两声提醒成本，麦琪看了我一眼……嗨，算了，老婆高兴更值钱。",
+        "我家托比平时乖得像只小绵羊，一碰上贝儿那野丫头就成了跟班。昨天书包里背了一兜子鹅卵石回来，你说说背这东西干嘛？",
+        "巴克最爱用上好的**大蒜**和**番茄**吊汤，每天早上来我这儿挑大蒜，跟挑金子似的，每一瓣都要捏一遍。",
+        "雷恩那小子平时总拉着张脸。悄悄告诉你，他最吃软的，你多说两句好话，他耳根子就红了！",
+        "叶琳下午常来买油盐，每次都拎着一篮子新鲜的**野浆果**或**野蘑菇**。她带来的山货质量好得出奇，我自己也去森林里找过，却从没找到这么好的。",
+        "麦琪最近研究新果塔配方，天天念叨着要是能有新鲜饱满的**草莓**和**甜瓜**就好了。你要是地里种出来了，给我这边卖点？",
+        "奥古斯镇长昨天来查商街卫生，在我店里巡视了半天，给我弄得都不自信了。",
+        "瓦特每隔三天就来买一回速溶黑咖啡，也不知道他熬了多少夜。温蒂医生前天来我这儿打听是谁买了那么多咖啡，弄得我都不敢卖给他了。",
+        "有些人觉得我满脑子只有钱，但发霉的种子、掺水的牛奶是绝对不能进咱们店门的。镇上就这么十几户街坊，做生意靠的是长久脸面。",
+        "忙活一整天下来，最馋的还是用**大蒜**爆锅炖出来的**河鲈**，或者蒸得粉糯的**南瓜**，吃一口浑身都放松了。"
+      ],
+      "special": [
+        {
+          "condition": "first_visit",
+          "line": "新面孔啊。欢迎来到海湾镇，我是这家杂货面包房的掌柜金斯利。买杂货和种子找我，买面包找我太太麦琪。"
+        },
+        {
+          "condition": "absent_5_days",
+          "line": "好几天没见你进店，我还跟麦琪念叨是不是农场活太重把你累着了。人没事就好！"
+        },
+        {
+          "condition": "player_broke",
+          "line": "手头紧吧？月底青黄不接常有的事。呶，面包卖剩下的边角料，不要钱，拿去垫垫肚子再干活——不许跟别人说是我白送的啊！"
+        },
+        {
+          "condition": "board_completed",
+          "line": "公告栏那个项目完工了！奥古斯镇长今早乐得胡子都翘起来了，镇上人气一旺，咱们店的流水也能跟着沾光！"
+        }
+      ]
+    },
+    "appearanceLabel": "掌柜算账马甲装",
+    "visualDescription": "金斯利留着梳理整齐的栗棕短发，鼻梁上架着一副半框金丝算账眼镜。他身穿卷起袖口的白衬衫与深酒红掌柜马甲，腹前垂着一条黄铜怀表链，腰侧挂着鼓囊囊的皮革零钱袋，手里正托着一本厚实的硬皮账本。",
+    "appearance": {
+      "gender": "male",
+      "body": "human",
+      "proportion": "ratio3",
+      "voxelStyle": "outline",
+      "worldHeight": 1.92,
+      "tiltDeg": 12,
+      "stretch": {
+        "height": 1,
+        "shoulder": 1.14,
+        "waist": 1.12,
+        "hip": 1,
+        "armLength": 1,
+        "armThick": 1.1,
+        "legLength": 1,
+        "legThick": 1,
+        "headSize": 1
+      },
+      "skin": "#f0c9a8",
+      "faceShape": "softSquare",
+      "features": {
+        "eyeStyle": "sharp",
+        "eyeColor": "#362115",
+        "mouthStyle": "line",
+        "blush": false
+      },
+      "expression": "neutral",
+      "outfit": {
+        "hairStyle": "short",
+        "hairColor": "#5c3a21",
+        "headwear": [],
+        "innerwear": "male_trunks",
+        "innerColor": "#cfd6e0",
+        "top": "npc_shopkeeper_vest",
+        "bottom": "npc_charcoal_trousers",
+        "shoes": "dress_shoes",
+        "faceAcc": [
+          "npc_half_gold_glasses"
+        ],
+        "neckAcc": [],
+        "backAcc": [],
+        "waistAcc": [
+          "npc_coin_pouch"
+        ],
+        "tailAcc": "none",
+        "wristAcc": "none",
+        "handAcc": "book"
+      }
+    }
+  },
+  {
+    "id": "npc_02",
+    "name": "麦琪",
+    "role": "杂货面包房烘焙师（妻子）",
+    "ageGroup": "adult",
+    "gender": "female",
+    "birthday": {
+      "season": "summer",
+      "day": 6
+    },
+    "home": {
+      "map": "town",
+      "place": "shop_general"
+    },
+    "workplace": {
+      "map": "town",
+      "place": "shop_general"
+    },
+    "relations": [
+      {
+        "targetId": "npc_01",
+        "label": "丈夫"
+      },
+      {
+        "targetId": "npc_03",
+        "label": "儿子"
+      },
+      {
+        "targetId": "npc_08",
+        "label": "常换牛奶鸡蛋的闺蜜好友"
+      },
+      {
+        "targetId": "npc_16",
+        "label": "常来换果酱面包的巡林员朋友"
+      }
+    ],
+    "personaCard": {
+      "summary": "负责杂货面包房的后厨烤炉与点心柜台。温和热心，身上总带着热麦香，看谁都觉得对方干活辛苦；不太在乎钱，经常给客人塞小赠品，完全拿捏住丈夫金斯利刀子嘴豆腐心的脾气。",
+      "speechStyle": "声音柔和慢条斯理，开口常问吃没吃早饭、炉子里刚出什么点心；提到丈夫算账叹气时会温和打趣，劝客人别把他的牢骚当真。",
+      "avoids": [
+        "算计得失",
+        "催促客人买东西"
+      ]
+    },
+    "secrets": [],
+    "giftTastes": {
+      "loved": [
+        "草莓",
+        "甜瓜",
+        "蓝莓"
+      ],
+      "liked": [
+        "向日葵",
+        "南瓜",
+        "蔓越莓",
+        "面包"
+      ],
+      "disliked": [
+        "铜矿",
+        "铁矿",
+        "石头"
+      ]
+    },
+    "schedule": {
+      "default": [
+        {
+          "from": 360,
+          "to": 900,
+          "map": "town",
+          "place": "shop_general",
+          "activity": "烤面包点心"
+        },
+        {
+          "from": 900,
+          "to": 1020,
+          "map": "town",
+          "place": "plaza_notice_board",
+          "activity": "广场散步"
+        },
+        {
+          "from": 1020,
+          "to": 1320,
+          "map": "town",
+          "place": "shop_general",
+          "activity": "照看店面"
+        }
+      ],
+      "rain": [
+        {
+          "from": 360,
+          "to": 1320,
+          "map": "town",
+          "place": "shop_general",
+          "activity": "雨天烘焙"
+        }
+      ]
+    },
+    "dialogue": {
+      "greeting": {
+        "stranger": [
+          "欢迎光临，刚出炉的面包还热乎着呢。",
+          "买点心看我这边的柜台就行。",
+          "外头风大吧？快进屋避一下。"
+        ],
+        "known": [
+          "来得正好，这盘黄油小餐包才刚下烤盘。",
+          "呶，切下来的小边角，拿去尝尝甜度。",
+          "别听金斯利在那儿叹气，一块试吃面包的面粉钱咱们还是出得起的。"
+        ],
+        "familiar": [
+          "看你忙得一头汗，早饭肯定又对付过去了吧？",
+          "别看金斯利嘴上总念叨成本，我每天收摊给街坊分剩下的好面包的时候，他从没埋怨过。",
+          "今天玛茜送来的鲜牛奶特别浓，烤出来的奶香吐司比平时还香。"
+        ],
+        "friend": [
+          "知道你今天差不多该来了，最靠近炉膛中心那两个烤得最香的，我特意给你留着呢。",
+          "托比今早还问我，农场那位哥哥/姐姐什么时候再来店里玩。",
+          "要是干活累得不想生火做饭，随时来店里拿两个热面包垫肚子。"
+        ],
+        "close": [
+          "你一个人在农场操持那么大片地，我和金斯利看着都心疼。这袋刚烤好的果酱卷拿回去当夜宵，不许推辞。",
+          "我明天要试新配方，到时候你来帮我试吃挑挑毛病。你说金斯利和托比？让他俩试吃的话就光顾着夸我了。",
+          "不管在外面忙到多晚，只要看我们店里还亮着光，随时进来喝口热茶。"
+        ]
+      },
+      "giftReaction": {
+        "loved": [
+          "天哪，这么水灵的草莓！熬成果酱夹在酥皮塔里一定棒极了，太谢谢你啦！",
+          "好香的甜瓜呀，切块摆在奶油蛋糕上，托比和金斯利肯定抢着吃！",
+          "颗颗都这么饱满的蓝莓！我正愁新果塔缺好料呢，你可真是帮了我大忙。"
+        ],
+        "liked": [
+          "真好，看着就让人心情舒畅，谢谢你的心意呀。",
+          "正好后厨用得上这个，下次烤了新点心一定叫你来尝！"
+        ],
+        "neutral": [
+          "特意带给我的吗？谢谢你总是这么有心。",
+          "我先收好啦，今天也辛苦你跑一趟。"
+        ],
+        "disliked": [
+          "哎呀，这个我实在用不上，你还是留着吧。"
+        ],
+        "birthday": [
+          "居然还记得我的生日！平时都是我给大家烤生日蛋糕，今天也能收大家的礼物了。",
+          "谢谢你！金斯利一早笨手笨脚地给我扎了束花，现在又收到你的心意，今年真是个好生日。"
+        ]
+      },
+      "context": {
+        "morning": [
+          "早呀！第一炉面包再等五分钟就出炉了。",
+          "早上吃口热乎的，下地干活才有劲头。"
+        ],
+        "sunny": [
+          "天晴的时候面团发得又快又匀，烤出来的表皮格外酥脆。",
+          "出来透透气，顺便看看托比那孩子跑哪儿野去了。"
+        ],
+        "evening": [
+          "烤炉刚熄了火，店里还留着余温呢。",
+          "金斯利去巴克那儿喝麦酒了，我给他留碗热汤在炉子边温着。"
+        ],
+        "rain": [
+          "下雨天最适合烤点加了肉桂和甜果酱的点心，闻着心里就暖和。",
+          "衣服淋潮了吧？快去后厨烤炉边烘一烘。"
+        ]
+      },
+      "smalltalk": [
+        "金斯利每次看我给客人送小餐包，都要在柜台后面把账本翻得哗哗响。其实他哪是真生气呀，每天早上帮我把五十斤的面粉袋搬上案板的可都是他。",
+        "托比这孩子脾气软，每次贝儿拉他去广场跑，他都乖乖跟在后头帮人家背书包。不过这好歹比闷在里屋看电视强多了。",
+        "玛茜家的奶牛养得真好，挤出来的牛奶煮开有一层厚厚的奶皮。她说要给奶牛吃最饱满的**玉米**和**南瓜**。你要是种出来了，给玛茜带点吧，我出钱。",
+        "森林里的叶琳是个面冷心细的好姑娘。每次进镇来我们店里，都会悄悄把洗干净的**野浆果**放在我案板边上，我给她塞热面包，她还会不好意思呢。",
+        "伍德那小伙子人真勤快，上回看我端烤盘的木托盘裂了道缝，第二天就用上好的松木给我新打了一个，分文不收，我只能多塞给他两块大面包。",
+        "西南花房的克莱儿说话温温柔柔的，每次来买面包都要挑个头最小、烤得最精致的。那种好教养和气度，一看就是大地方出来的孩子。",
+        "揉面这活儿急不得，得顺着面团的劲道来。就像过日子一样，火候到了，自然就香甜蓬松了。",
+        "要是能有新鲜采摘的**草莓**、**蓝莓**或者**甜瓜**，拿来熬果酱或者做水果挞，满屋子都是甜津津的果香。",
+        "金斯利晚饭最爱吃口热乎扎实的。用**大蒜**炖条肥美的**河鲈**，或者蒸碗甜**南瓜**，他能多吃两大碗饭。",
+        "托比跟所有小孩子一样，只要看见红彤彤的**草莓**和甜甜的**甜瓜**就走不动道。"
+      ],
+      "special": [
+        {
+          "condition": "first_visit",
+          "line": "你好呀，你就是新搬来农场的孩子吧？我是麦琪，平时会烤些面包和点心。来，这块刚出炉的小餐包拿去尝尝，算是我欢迎新邻居的！"
+        },
+        {
+          "condition": "absent_5_days",
+          "line": "好几天没见你来店里，我还担心你是不是在农场光顾着干活、没好好吃饭呢。快，这块热面包先拿着垫垫！"
+        },
+        {
+          "condition": "player_broke",
+          "line": "嘘，别往收银台那边看，这袋刚烤好的麦香包你揣兜里带走。干农活哪能饿着肚子呀，快去吧！"
+        },
+        {
+          "condition": "board_completed",
+          "line": "广场那边修得真漂亮！为了庆祝镇上的大喜事，我今早特意多烤了两大盘果酱小点心分给大家伙儿呢。"
+        }
+      ]
+    },
+    "appearanceLabel": "形态A·烘焙工作装",
+    "visualDescription": "麦琪戴着一顶带红格纹滚边的奶油白烘焙软帽，温柔的圆脸上带着笑意。她身穿暖麦黄色长裙，外面系着纯白烘焙大围裙，围裙口袋里露出半截小擀面杖、裙角还沾着一点白面粉，手里端着一盘刚出炉的金黄牛角包。",
+    "appearance": {
+      "gender": "female",
+      "body": "human",
+      "proportion": "ratio3",
+      "voxelStyle": "outline",
+      "worldHeight": 1.84,
+      "tiltDeg": 12,
+      "stretch": {
+        "height": 1,
+        "shoulder": 0.98,
+        "waist": 1.06,
+        "hip": 1.08,
+        "armLength": 1,
+        "armThick": 1,
+        "legLength": 1,
+        "legThick": 1,
+        "headSize": 1
+      },
+      "skin": "#fde3cf",
+      "faceShape": "round",
+      "features": {
+        "eyeStyle": "round",
+        "eyeColor": "#7a4928",
+        "mouthStyle": "smile",
+        "blush": true
+      },
+      "expression": "neutral",
+      "outfit": {
+        "hairStyle": "bob",
+        "hairColor": "#8f522d",
+        "headwear": [
+          "npc_baker_beret"
+        ],
+        "innerwear": "female_set",
+        "innerColor": "#f3f5f8",
+        "top": "npc_baker_apron_dress",
+        "bottom": "none",
+        "shoes": "mary_janes",
+        "faceAcc": [],
+        "neckAcc": [],
+        "backAcc": [],
+        "waistAcc": [],
+        "tailAcc": "none",
+        "wristAcc": "none",
+        "handAcc": "npc_croissant_tray"
+      }
+    },
+    "alternateAppearances": {
+      "casual": {
+        "label": "形态B·午后散步常服",
+        "trigger": {
+          "places": [
+            "plaza_notice_board"
+          ]
+        },
+        "visualDescription": "麦琪摘下了厨师帽和围裙，暖栗色的柔顺长发自然披在肩头。她穿着一件温暖的麦黄色收腰连衣裙，肩上披着米白色针织小开衫，胸前别着一枚草莓造型的小胸针，整个人看起来温柔又放松。",
+        "appearance": {
+          "gender": "female",
+          "body": "human",
+          "proportion": "ratio3",
+          "voxelStyle": "outline",
+          "worldHeight": 1.84,
+          "tiltDeg": 12,
+          "stretch": {
+            "height": 1,
+            "shoulder": 0.98,
+            "waist": 1.06,
+            "hip": 1.08,
+            "armLength": 1,
+            "armThick": 1,
+            "legLength": 1,
+            "legThick": 1,
+            "headSize": 1
+          },
+          "skin": "#fde3cf",
+          "faceShape": "round",
+          "features": {
+            "eyeStyle": "round",
+            "eyeColor": "#7a4928",
+            "mouthStyle": "smile",
+            "blush": true
+          },
+          "expression": "neutral",
+          "outfit": {
+            "hairStyle": "long",
+            "hairColor": "#8f522d",
+            "headwear": [],
+            "innerwear": "female_set",
+            "innerColor": "#f3f5f8",
+            "top": "npc_baker_casual_dress",
+            "bottom": "none",
+            "shoes": "mary_janes",
+            "faceAcc": [],
+            "neckAcc": [],
+            "backAcc": [],
+            "waistAcc": [],
+            "tailAcc": "none",
+            "wristAcc": "none",
+            "handAcc": "none"
+          }
+        }
+      }
+    }
+  },
+  {
+    "id": "npc_03",
+    "name": "托比",
+    "role": "杂货面包房家的孩子",
+    "ageGroup": "child",
+    "gender": "male",
+    "birthday": {
+      "season": "autumn",
+      "day": 4
+    },
+    "home": {
+      "map": "town",
+      "place": "shop_general"
+    },
+    "workplace": {
+      "map": "town",
+      "place": "plaza_notice_board"
+    },
+    "relations": [
+      {
+        "targetId": "npc_01",
+        "label": "父亲"
+      },
+      {
+        "targetId": "npc_02",
+        "label": "母亲"
+      },
+      {
+        "targetId": "npc_10",
+        "label": "总拉他去探险的青梅竹马玩伴"
+      }
+    ],
+    "personaCard": {
+      "summary": "金斯利与麦琪的儿子，性格随妈妈，乖巧有礼貌。上午常窝在里屋看电视动画片或扒着柜台看大人干活，下午跑去广场和花圃玩；常帮玩伴贝儿背装满贝壳和鹅卵石的小书包。",
+      "speechStyle": "干净简短的童音，喜欢聊电视里的卡通、妈妈刚烤好的面包边角料，或是下午跟贝儿在广场和花圃看到的新鲜事。",
+      "avoids": [
+        "熊孩子的哭闹与蛮横腔",
+        "成年人式的世故话"
+      ]
+    },
+    "secrets": [],
+    "giftTastes": {
+      "loved": [
+        "草莓",
+        "面包",
+        "甜瓜"
+      ],
+      "liked": [
+        "野浆果",
+        "向日葵",
+        "石英"
+      ],
+      "disliked": [
+        "大蒜",
+        "辣椒",
+        "蕨菜"
+      ]
+    },
+    "schedule": {
+      "default": [
+        {
+          "from": 360,
+          "to": 660,
+          "map": "town",
+          "place": "shop_general",
+          "activity": "看电视看大人干活"
+        },
+        {
+          "from": 660,
+          "to": 960,
+          "map": "town",
+          "place": "plaza_notice_board",
+          "activity": "广场玩耍"
+        },
+        {
+          "from": 960,
+          "to": 1140,
+          "map": "town",
+          "place": "shop_clinic",
+          "activity": "去花圃逛逛"
+        },
+        {
+          "from": 1140,
+          "to": 1320,
+          "map": "town",
+          "place": "shop_general",
+          "activity": "回家"
+        }
+      ],
+      "rain": [
+        {
+          "from": 360,
+          "to": 1320,
+          "map": "town",
+          "place": "shop_general",
+          "activity": "里屋看电视"
+        }
+      ]
+    },
+    "dialogue": {
+      "greeting": {
+        "stranger": [
+          "你好……找我爸爸妈妈的话，他们在柜台那边。",
+          "妈妈说不能随便拿陌生人的东西。",
+          "我、我没挡着你的路吧？"
+        ],
+        "known": [
+          "是你呀！我刚才在窗口看见你走过来了。",
+          "妈妈刚烤好了一盘小饼干，特别香。",
+          "你今天也是来买种子的吗？"
+        ],
+        "familiar": [
+          "刚才动画片里演到超人打怪兽了，可惜妈妈叫我出来晒太阳。",
+          "贝儿约我下午去广场抓蝴蝶，你要一起去吗？",
+          "我书包里装了贝儿捡的贝壳，走起路来哗啦哗啦响。"
+        ],
+        "friend": [
+          "这个烤得最焦最脆的面包边给你吃！是我偷偷留下来的。",
+          "农场里真的有比我还高的大南瓜吗？我下次想去看看。",
+          "贝儿说去森林里探险超酷的，可是我有点怕迷路……要是你带我们去就好了。"
+        ],
+        "close": [
+          "我长大了也想当像你一样厉害的农夫，种一整片吃不完的草莓！",
+          "爸爸妈妈忙的时候，我最喜欢听你讲农场和矿洞里的事了。",
+          "不管贝儿怎么笑话我胆子小，只要站在你旁边，我什么都不怕！"
+        ]
+      },
+      "giftReaction": {
+        "loved": [
+          "哇，是红彤彤的大草莓！我可以现在就吃掉吗？谢谢你！",
+          "好甜的甜瓜呀！我要分一半给妈妈，另一半留着自己吃！",
+          "热乎乎的面包！怎么吃都吃不腻，你对我最好了！"
+        ],
+        "liked": [
+          "这个亮晶晶的，跟动画片里的宝石一模一样！我要拿去给贝儿看！",
+          "谢谢哥哥/姐姐！我会好好放在我的小宝盒里的。"
+        ],
+        "neutral": [
+          "给我的吗？谢谢！",
+          "虽然不知道怎么玩，但我先收进书包里啦。"
+        ],
+        "disliked": [
+          "呜……我不喜欢这个，好奇怪的味道。"
+        ],
+        "birthday": [
+          "是给我的生日礼物吗！太棒啦！我从昨天晚上就开始数着手指头等今天了！",
+          "妈妈给我烤了大蛋糕，爸爸送了我新画笔，现在又有你的礼物，今天是我最开心的一天！"
+        ]
+      },
+      "context": {
+        "morning": [
+          "早安！早上的卡通片才刚开始演呢。",
+          "爸爸又在柜台那边拨算盘了，眉头皱得紧紧的。"
+        ],
+        "sunny": [
+          "贝儿跑得太快啦，我都在后面追不上她！",
+          "克莱儿姐姐花房里的花真好看，就是我不敢乱碰，怕弄坏了。"
+        ],
+        "evening": [
+          "跑了一下午，肚子都咕咕叫了，还好妈妈留了热汤。",
+          "爸爸去酒馆还没回来，我帮妈妈把店里的凳子擦干净了。"
+        ],
+        "rain": [
+          "下雨天不能去广场找贝儿了，不过可以在家看一整天电视！",
+          "刚才我想去门口踩水坑，被爸爸一眼就瞪回来了……"
+        ]
+      },
+      "smalltalk": [
+        "爸爸总说妈妈乱送人面包会亏本，可是昨天晚上我看见他自己偷偷拿了两个大面包，送给路过的老怀特爷爷了。",
+        "贝儿说她家里新孵出来的小鸡超可爱，她还给最大的一只母鸡起名叫『大副』。我也好想在店里养小鸡，可是爸爸说会啄破面粉袋子。",
+        "我书包里怎么这么沉？……都是贝儿在海边捡的鹅卵石和贝壳，她说她的口袋装不下了，就全塞进我书包里了。",
+        "我喜欢去克莱儿姐姐的花房玩。她从来不嫌我吵，还会摘沾着露水的花瓣给我夹在图画书里当书签。",
+        "铁匠铺的雷恩哥哥每次打铁的时候都好凶哦，我都不敢往他门口跑。不过上回我的铁皮小青蛙坏了，是他悄悄帮我修好的。",
+        "奥古斯镇长爷爷走路总是背着手，看到广场地上有歪掉的小石子都要踢正。每次贝儿把贝壳撒在广场上，镇长爷爷就会站在那儿叹气。",
+        "薇拉姐姐的图书馆里有许多好看的图画书！不过进去之前妈妈都会让我把小手洗干净，因为薇拉姐姐最怕书页上沾上奶油渍了。",
+        "世界上最好吃的东西，第一名是妈妈烤的**面包**，第二名是大大的**草莓**和**甜瓜**！",
+        "妈妈说不挑食才能长高，可是**大蒜**和**辣椒**辣得舌头疼，**蕨菜**吃起来苦苦的，我真的咽不下去嘛……",
+        "贝儿最喜欢亮黄色的**向日葵**和甜甜的**甜瓜**了！要是拿去跟她换好看的海螺，她肯定一下子就答应。"
+      ],
+      "special": [
+        {
+          "condition": "first_visit",
+          "line": "你好！我叫托比，是这家杂货面包房的小帮手……虽然爸爸说我目前还只会帮倒忙。"
+        },
+        {
+          "condition": "absent_5_days",
+          "line": "你这几天去哪儿探险了吗？我每天趴在柜台窗口往外看，都没看见你的影子。"
+        },
+        {
+          "condition": "player_broke",
+          "line": "哥哥/姐姐，你是不是没有零花钱买糖吃了？这个是我攒的玻璃弹珠和半块小饼干，分给你，你别难过呀。"
+        },
+        {
+          "condition": "board_completed",
+          "line": "哇！广场那边一下子变得好漂亮！我和贝儿今天下午有新的地方可以捉迷藏啦！"
+        }
+      ]
+    },
+    "appearanceLabel": "乖巧背带短裤装",
+    "visualDescription": "小男孩托比留着乖巧的浅栗色齐刘海碎发，圆乎乎的左脸颊上贴着一块小创可贴。他穿着亮黄色短袖 T 恤和天蓝色背带短裤，胸口口袋里露出一角粉白色的海螺尖，背上背着一个被鹅卵石塞得鼓囊囊的红色小书包。",
+    "appearance": {
+      "gender": "male",
+      "body": "human",
+      "proportion": "chibi25",
+      "voxelStyle": "outline",
+      "worldHeight": 1.42,
+      "tiltDeg": 12,
+      "stretch": {
+        "height": 0.88,
+        "shoulder": 0.88,
+        "waist": 1,
+        "hip": 1,
+        "armLength": 1,
+        "armThick": 1,
+        "legLength": 0.85,
+        "legThick": 1,
+        "headSize": 1.12
+      },
+      "skin": "#fde3cf",
+      "faceShape": "chibi",
+      "features": {
+        "eyeStyle": "aqua_m",
+        "eyeColor": "#6b4226",
+        "mouthStyle": "small",
+        "blush": true
+      },
+      "expression": "neutral",
+      "outfit": {
+        "hairStyle": "whale_short",
+        "hairColor": "#9c5d34",
+        "headwear": [],
+        "innerwear": "briefs",
+        "innerColor": "#f3f5f8",
+        "top": "npc_toby_overalls",
+        "bottom": "npc_toby_shorts",
+        "shoes": "canvas_shoes",
+        "faceAcc": [
+          "bandaid"
+        ],
+        "neckAcc": [],
+        "backAcc": [
+          "npc_toby_backpack"
+        ],
+        "waistAcc": [],
+        "tailAcc": "none",
+        "wristAcc": "none",
+        "handAcc": "none"
+      }
+    }
+  },
+  {
+    "id": "npc_04",
+    "name": "克莱儿",
+    "role": "花圃温室与花店主人",
+    "ageGroup": "youth",
+    "gender": "female",
+    "birthday": {
+      "season": "spring",
+      "day": 18
+    },
+    "home": {
+      "map": "town",
+      "place": "shop_clinic"
+    },
+    "workplace": {
+      "map": "town",
+      "place": "shop_clinic"
+    },
+    "relations": [
+      {
+        "targetId": "npc_18",
+        "label": "常来花房看草药喝茶的知心好友"
+      },
+      {
+        "targetId": "npc_07",
+        "label": "常帮忙查植物古籍的图书馆好友"
+      },
+      {
+        "targetId": "npc_05",
+        "label": "帮忙打磨园艺剪的铁匠"
+      }
+    ],
+    "personaCard": {
+      "summary": "性格如白百合般安静温婉，纯粹出于喜好种花开花店，不在乎赚钱。真实身份是厌倦大都市名利场、经家里默许来海湾镇隐居种花的豪门富二代（财力雄厚从不外露），温室重体力活全部靠锁门后穿戴高科技轻型动力外骨骼完成。",
+      "speechStyle": "语调轻柔平稳，常聊泥土湿度、花期、早茶与黑胶唱片；低好感时是纯粹温和的园艺少女；达到 friend/close 高好感后才会透露重型外骨骼机械和优渥家境。",
+      "avoids": [
+        "低好感时提及家世、金钱与外骨骼",
+        "炫耀财力"
+      ]
+    },
+    "secrets": [
+      {
+        "unlockLevel": "friend",
+        "id": "claire_exoskeleton",
+        "summary": "温室后间锁着一套定制轻型动力外骨骼，用来单手搬运几百斤的石制花槽与整车腐殖土。",
+        "lines": [
+          "昨晚锁门后你路过温室了？……既然被你看见了，那套银灰色的架子其实是轻型动力外骨骼。嘘，别告诉镇上其他人。",
+          "有时候店里进了整车的大袋腐殖土，第二天一早街坊们路过看见全都码得整整齐齐，还以为我雇了四个壮汉连夜来搬的呢。"
+        ]
+      },
+      {
+        "unlockLevel": "close",
+        "id": "claire_heiress",
+        "summary": "出身大都市重工与金融财阀家族，为逃避联姻与应酬来海湾镇隐居，家里定期派无人机往后山空投稀有花种与外骨骼保养件。",
+        "lines": [
+          "其实我老家在大都市做重工和金融，家里原本安排了一堆商业联姻和酒会，我嫌烦，跟家里软磨硬泡才获准来这儿隐居。",
+          "在城里的时候，连呼吸都像是按秒计费的。刚搬来海湾镇那会儿，我每天早上醒来听见海鸥叫，都要反应好一会儿才意识到自己已经不用去赶早会了。",
+          "温蒂看人很准，我觉得她大概早就猜出我以前是做什么的了，但她从来不问，只跟我聊茶叶和草药。"
+        ]
+      }
+    ],
+    "giftTastes": {
+      "loved": [
+        "蓝爵",
+        "郁金香",
+        "向日葵"
+      ],
+      "liked": [
+        "野浆果",
+        "蕨菜",
+        "石英"
+      ],
+      "disliked": [
+        "铜矿",
+        "铁矿",
+        "沙丁鱼"
+      ]
+    },
+    "schedule": {
+      "default": [
+        {
+          "from": 360,
+          "to": 1020,
+          "map": "town",
+          "place": "shop_clinic",
+          "activity": "照料花圃"
+        },
+        {
+          "from": 1020,
+          "to": 1170,
+          "map": "town",
+          "place": "library",
+          "activity": "翻看植物图鉴"
+        },
+        {
+          "from": 1170,
+          "to": 1320,
+          "map": "town",
+          "place": "shop_clinic",
+          "activity": "回花房休息"
+        }
+      ],
+      "rain": [
+        {
+          "from": 360,
+          "to": 1320,
+          "map": "town",
+          "place": "shop_clinic",
+          "activity": "温室赏雨"
+        }
+      ]
+    },
+    "dialogue": {
+      "greeting": {
+        "stranger": [
+          "欢迎。不买花也没关系，随便坐会儿吧。",
+          "小心台阶上的青苔，早上刚洒过水。",
+          "温室里暖和，外头风大的话可以进来歇歇脚。"
+        ],
+        "known": [
+          "是你呀。我刚泡了薄荷茶，要喝一杯吗？",
+          "以前住的地方太吵了，还是海湾镇的钟声听着让人安心。",
+          "今天没什么客人，我正对着窗外的云发呆呢。"
+        ],
+        "familiar": [
+          "我其实不太会做饭，平时晚饭常拿麦琪婶烤的小面包配果酱对付过去。",
+          "袖口沾上泥巴了？没关系，我觉得泥土味比任何香水都好闻。",
+          "有时候听着雨打在温室玻璃顶上的声音，不知不觉就能看半天闲书。"
+        ],
+        "friend": [
+          "昨晚锁门后你路过温室了？……既然被你看见了，那套银灰色的架子其实是轻型动力外骨骼。嘘，别告诉镇上其他人。",
+          "几百斤的石制花槽和整袋营养土，光靠我自己的力气怎么可能搬得动？穿上外骨骼单手就能拎起来了。",
+          "那套外骨骼的操作手感很顺滑，就是液压关节偶尔得上点润滑油……下次要不要偷偷带你试试？"
+        ],
+        "close": [
+          "其实我老家在大都市做重工和金融，家里原本安排了一堆商业联姻和酒会，我嫌烦，跟家里软磨硬泡才获准来这儿隐居。",
+          "家里每个月还会派无人机往后山空投稀有种子和外骨骼保养件，生怕我在乡下吃苦……其实我在海湾镇过得比在城里开心一万倍。",
+          "在城里每个人都盯着我家里那点资产，只有在这里，你可以陪我安安静静地喝茶吹风。谢谢你替我守着这个秘密。"
+        ]
+      },
+      "giftReaction": {
+        "loved": [
+          "培育得这么好的蓝爵……花瓣的颜色太漂亮了，我得找个最衬它的白瓷瓶插起来，谢谢你！",
+          "是向日葵呀，看着它就像把太阳抱在怀里一样，今天心情一下子亮起来了。",
+          "这么饱满的郁金香，能看出种花的人花了多少心思。这份礼物我很喜欢。"
+        ],
+        "liked": [
+          "带着山野清气的礼物，看着就让人觉得很舒服，谢谢你。",
+          "成色很干净的石英呢，放在窗台上折射阳光一定很好看。"
+        ],
+        "neutral": [
+          "特意带给我的吗？谢谢你的心意。",
+          "让你费心了，我先收好。"
+        ],
+        "disliked": [
+          "抱歉，这个我实在不太擅长处理，你还是自己留着吧。"
+        ],
+        "birthday": [
+          "谢谢你记得我的生日。今天我泡了最好的花草茶，留下来陪我聊会儿天吧？",
+          "一早温蒂和薇拉就送了祝福过来，现在又收到你的礼物，今天真是被大家照顾的一天呢。"
+        ]
+      },
+      "context": {
+        "morning": [
+          "早安。刚把天窗推开，早上的空气凉丝丝的。",
+          "我起床有点慢，早茶才刚泡好呢。"
+        ],
+        "sunny": [
+          "阳光好的时候，隔着温室玻璃晒太阳很容易犯困。",
+          "今天把藤椅搬到院子树荫下了，吹着风特别舒服。"
+        ],
+        "evening": [
+          "温蒂刚从我这儿喝完茶回去，她总是操心镇上每个人，自己反倒挺累的。",
+          "天黑关门之后，把店里那些重物收拾停当，就可以安心听会儿黑胶唱片了。"
+        ],
+        "rain": [
+          "我最喜欢下雨天，雨水顺着玻璃顶滑下来的声音特别助眠。",
+          "雨天没人来买花，正好可以把从薇拉那儿借的小说读完。"
+        ]
+      },
+      "smalltalk": [
+        "温蒂每天傍晚坐诊结束都会来我这儿坐坐。她平时总操心镇上所有人的健康，也就来我花房喝杯洋甘菊茶的时候能稍微彻底歇口气。",
+        "我每周都会挑一束不掉花粉的**郁金香**或**蓝爵**送到石砖图书馆的窗台上。薇拉虽然嘴上不说，但每次都会把花瓶擦得一尘不染。",
+        "园艺剪用久了会钝，我常拿去请雷恩帮忙打磨。他人很实在，打磨得像新的一样，就是每次我去取剪刀跟他道谢的时候，他总是一脸严肃地盯着炉火，话也不多。",
+        "我不太擅长下厨，以前试着自己烤过一次饼干，差点把厨房弄得全是烟。幸好镇上有麦琪婶的面包房，我最喜欢买她烤的迷你小餐包。",
+        "托比下午常趴在温室玻璃外头往里看。小孩子安安静静的很有礼貌，我常摘两片好看的花瓣给他夹在图画书里当书签。",
+        "我平时喜欢收集各种八音盒和旧黑胶唱片。到了晚上没有风声的时候，拧紧发条听一会儿慢悠悠的曲子，人一下子就放松下来了。",
+        "我早上醒来总喜欢赖会儿床，听着南边传来的海鸥叫声和北高地的钟声，慢吞吞地把早茶泡上，从来不看表。",
+        "海克大叔和芬恩都很热情，有时候路过会想送我两条刚钓上来的海鱼。可我实在不会杀鱼，更怕鱼腥味沾在衣服和花瓣上，每次只能红着脸婉拒。",
+        "比起名贵的珠宝，我还是更喜欢沾着露水的**蓝爵**、**郁金香**和灿烂的**向日葵**。",
+        "温蒂平时总叮嘱别人按时吃饭，自己忙起来却常对付。她最看重营养健康的食材，要是能有新鲜的**胡萝卜**、**大蒜**或者森林里的**野蘑菇**，她做汤最用得上。"
+      ],
+      "special": [
+        {
+          "condition": "first_visit",
+          "line": "你好，欢迎来到我的小花房。我叫克莱儿，平时在这儿侍弄些花草。哪怕不买花，随时进来闻闻花香、喝口茶也没关系的。"
+        },
+        {
+          "condition": "absent_5_days",
+          "line": "好几天没见你路过花房了，我还想着你是不是在农场忙得不可开交。再忙也要记得停下来歇口气呀。"
+        },
+        {
+          "condition": "player_broke",
+          "line": "今天手头不太宽裕吗？这盆小花苗正好是我昨天分株多出来的，放着也是占地方，不要钱，你拿回去种在窗台换换心情吧。"
+        },
+        {
+          "condition": "board_completed",
+          "line": "广场那边修葺一新了呢。我也挑了几盆开得最好的花摆在路边，算是一点小小的心意。"
+        }
+      ]
+    },
+    "appearanceLabel": "形态A·白百合花房常服",
+    "visualDescription": "克莱儿有着一头如白百合花瓣般柔顺的银白长卷发与翡翠绿的杏眼，头戴点缀着蓝色小花的草编遮阳帽。她身穿象牙白与鼠尾草浅绿相间的田园长裙，右手腕系着一只闪着一点微弱青蓝光芒的银白细腕环，左手提着复古的雾绿浇花壶。",
+    "appearance": {
+      "gender": "female",
+      "body": "human",
+      "proportion": "ratio3",
+      "voxelStyle": "outline",
+      "worldHeight": 1.83,
+      "tiltDeg": 12,
+      "stretch": {
+        "height": 1,
+        "shoulder": 0.94,
+        "waist": 0.92,
+        "hip": 1,
+        "armLength": 1,
+        "armThick": 1,
+        "legLength": 1.04,
+        "legThick": 1,
+        "headSize": 1
+      },
+      "skin": "#fff0e5",
+      "faceShape": "oval",
+      "features": {
+        "eyeStyle": "almond",
+        "eyeColor": "#43a680",
+        "mouthStyle": "smile",
+        "blush": true
+      },
+      "expression": "neutral",
+      "outfit": {
+        "hairStyle": "noble_long",
+        "hairColor": "#f5efe6",
+        "headwear": [
+          "npc_florist_hat"
+        ],
+        "innerwear": "female_set",
+        "innerColor": "#f3f5f8",
+        "top": "npc_florist_gown",
+        "bottom": "none",
+        "shoes": "laced_heels",
+        "faceAcc": [],
+        "neckAcc": [],
+        "backAcc": [],
+        "waistAcc": [],
+        "tailAcc": "none",
+        "wristAcc": "npc_claire_band",
+        "handAcc": "npc_watering_can"
+      }
+    },
+    "alternateAppearances": {
+      "exoskeleton": {
+        "label": "形态B·机能外套+外置机械臂",
+        "trigger": {
+          "minAffinityLevel": "friend",
+          "timeRange": [
+            1200,
+            1440
+          ]
+        },
+        "visualDescription": "克莱儿摘下了遮阳花帽，左眼戴着轻便的镂空战术载荷目镜框。她身穿保留常服配色的鼠尾草绿拼象牙白宽松机能短外套，内搭深森林绿高领打底衫与修身长袜裤，腰间束着白色机能腰带并垂着极光青工牌挂绳；背后紧凑的钛白动力基座左右舒展着两根多关节外置机械臂，正泛着微弱的青蓝工作灯。",
+        "appearance": {
+          "gender": "female",
+          "body": "human",
+          "proportion": "ratio3",
+          "voxelStyle": "outline",
+          "worldHeight": 1.83,
+          "tiltDeg": 12,
+          "stretch": {
+            "height": 1,
+            "shoulder": 0.94,
+            "waist": 0.92,
+            "hip": 1,
+            "armLength": 1,
+            "armThick": 1,
+            "legLength": 1.04,
+            "legThick": 1,
+            "headSize": 1
+          },
+          "skin": "#fff0e5",
+          "faceShape": "oval",
+          "features": {
+            "eyeStyle": "almond",
+            "eyeColor": "#43a680",
+            "mouthStyle": "smile",
+            "blush": false
+          },
+          "expression": "neutral",
+          "outfit": {
+            "hairStyle": "dragon_long",
+            "hairColor": "#f5efe6",
+            "headwear": [],
+            "innerwear": "sport_set",
+            "innerColor": "#243832",
+            "top": "npc_claire_exoskeleton",
+            "bottom": "npc_exo_pants",
+            "shoes": "npc_exo_boots",
+            "faceAcc": [
+              "npc_exo_visor"
+            ],
+            "neckAcc": [],
+            "backAcc": [
+              "npc_claire_mech_arms"
+            ],
+            "waistAcc": [],
+            "tailAcc": "none",
+            "wristAcc": "none",
+            "handAcc": "none"
+          }
+        }
+      }
+    }
+  },
+  {
+    "id": "npc_05",
+    "name": "雷恩",
+    "role": "铁匠铺少年铁匠",
+    "ageGroup": "youth",
+    "gender": "male",
+    "birthday": {
+      "season": "winter",
+      "day": 12
+    },
+    "home": {
+      "map": "town",
+      "place": "shop_blacksmith"
+    },
+    "workplace": {
+      "map": "town",
+      "place": "shop_blacksmith"
+    },
+    "relations": [
+      {
+        "targetId": "npc_06",
+        "label": "常拿苛刻图纸来找他锻造零件的工程师搭档"
+      },
+      {
+        "targetId": "npc_17",
+        "label": "常带热面包来串门的木匠朋友"
+      },
+      {
+        "targetId": "npc_18",
+        "label": "唯一让他不敢吭声、乖乖涂烫伤膏的医生"
+      },
+      {
+        "targetId": "npc_04",
+        "label": "来磨花剪时会让他局促的客气主顾"
+      }
+    ],
+    "personaCard": {
+      "summary": "守在铁匠铺炉火旁的少年铁匠。平时寡言冷面，但对自己的锻造手艺极度自傲；实则面冷心软、容易害羞，不会说漂亮话，只会默默帮人把工具打磨到极致。一被当面夸奖就会耳根发红、拿添炭当借口低头干活。",
+      "speechStyle": "简短沉稳、不绕弯子，谈起火候与铁器品质时自信笃定；平时面冷话少，一旦被夸手艺好或收到心意就会局促害羞。",
+      "avoids": [
+        "敷衍任何一件铁器",
+        "油腻场面话"
+      ]
+    },
+    "secrets": [],
+    "giftTastes": {
+      "loved": [
+        "铁矿",
+        "铜矿",
+        "辣椒"
+      ],
+      "liked": [
+        "石英",
+        "面包",
+        "土豆"
+      ],
+      "disliked": [
+        "郁金香",
+        "蓝爵",
+        "野浆果"
+      ]
+    },
+    "schedule": {
+      "default": [
+        {
+          "from": 360,
+          "to": 1020,
+          "map": "town",
+          "place": "shop_blacksmith",
+          "activity": "打铁锻造"
+        },
+        {
+          "from": 1020,
+          "to": 1170,
+          "map": "town",
+          "place": "shop_tavern",
+          "activity": "安静吃饭"
+        },
+        {
+          "from": 1170,
+          "to": 1320,
+          "map": "town",
+          "place": "shop_blacksmith",
+          "activity": "整理铁砧"
+        }
+      ],
+      "rain": [
+        {
+          "from": 360,
+          "to": 1320,
+          "map": "town",
+          "place": "shop_blacksmith",
+          "activity": "室内锻造"
+        }
+      ]
+    },
+    "dialogue": {
+      "greeting": {
+        "stranger": [
+          "有事说事，我正忙着呢。",
+          "别站太近，小心火星子。",
+          "修农具还是熔矿石？"
+        ],
+        "known": [
+          "我打出来的锄头，绝不会卷刃。",
+          "炉子边上热，你站门口等就行。",
+          "我脸上有煤灰？嗯……现在擦掉了吧？"
+        ],
+        "familiar": [
+          "把手伸出来……锄头柄磨手都不知道缠圈布？给你缠好了。",
+          "瓦特今天又拿了一沓怪图纸来找我，有点挑战性。",
+          "你要是下矿洞，帮我留意下高纯度的铁矿。"
+        ],
+        "friend": [
+          "我手艺好还需要你说吗……哼，炉子该添炭了，我忙去了。",
+          "你上次找的那些矿石质量还挺好的。",
+          "我嘴笨，不太会跟人聊天。你不嫌闷就行。"
+        ],
+        "close": [
+          "这把工具是我按你的握姿专门配重的，全镇独一份，用起来绝对省力。",
+          "你要是遇到什么麻烦，尽管叫我。别的不敢说，力气和铁锤我管够。",
+          "只要你还在这儿种地，你的工具我包一辈子。"
+        ]
+      },
+      "giftReaction": {
+        "loved": [
+          "这矿石的纹理和纯度……极品啊。交给我，绝对不辜负这么好的料子！",
+          "是红辣椒！打完铁出一身汗，吃这个最痛快……你居然记得我的口味，谢、谢了。",
+          "成色这么好的矿料可遇不可求。算我欠你个人情。"
+        ],
+        "liked": [
+          "很实在的东西，正好我需要……谢谢。",
+          "看着不错，我收下了。你有心了。"
+        ],
+        "neutral": [
+          "送我的？……放桌上吧，谢谢。",
+          "我手上有煤灰，不好接，你放边上就行。"
+        ],
+        "disliked": [
+          "我用不上这个，你还是拿回去吧。"
+        ],
+        "birthday": [
+          "今天是我生日？我都忙忘了……你特意送来的？谢、谢谢。什么？我耳朵红是因为炉火太旺了！",
+          "很少有人专门给我送生日礼物……我会好好收在里屋的。"
+        ]
+      },
+      "context": {
+        "morning": [
+          "早。我正给炉子预热呢。",
+          "早上的第一锤，敲点什么呢？"
+        ],
+        "sunny": [
+          "外面太阳毒，但我这屋里还要再热上十度。",
+          "我已经习惯了，但你要是在这里再呆着的话会满头大汗的。"
+        ],
+        "evening": [
+          "最后一炉，打完收工。",
+          "巴克叔，来碗辣炖肉！",
+          "菲娅刚才非要请我喝新款果饮，那不都是小孩喝的吗……好吧，实话实话，味道不赖。"
+        ],
+        "rain": [
+          "下雨天空气潮，但我这里一直都很干燥。",
+          "淋湿了就进屋烤烤火吧，别冻感冒了。"
+        ]
+      },
+      "smalltalk": [
+        "瓦特画的图纸，公差要求苛刻得要命。放在别的镇子肯定没人接，但这种有挑战性的东西就适合我。",
+        "伍德每次来找我打铁钉，都会顺手带两个麦琪婶的**面包**放炉子旁边。等我干完活，面包也热了。",
+        "前天打铁手背被火星燎了一下，本来小事一桩，结果被伍德告到诊所去了。温蒂医生笑眯眯地堵在门口让我涂药膏，干嘛这么大惊小怪嘛……",
+        "克莱儿前天来取修好的花剪，说话轻声细语的，还很客气地跟我道谢。我平时习惯了跟瓦特那帮人大大咧咧地说话，碰到这么客气的客人，反倒不知道手往哪儿放了。",
+        "别看我年轻，这一带论打铁的技术，我认第二没人敢认第一。",
+        "晚饭……晚饭就吃**辣椒炖肉**吧。",
+        "店里质量好的**铁矿**和**铜矿**快见底了。一般的碎矿我看不上，你要是挖到了成色好的，尽管拿来找我。",
+        "千万别给我送花花草草。我这一直烧着火，放不到一天就蔫了。",
+        "瓦特最近在改轴承，到处找高纯度的**石英**。你要是有多余的，拿去准能帮他大忙。",
+        "我干活时习惯皱着眉盯着火，不过其实我没生气，你要是有事只管开口。"
+      ],
+      "special": [
+        {
+          "condition": "first_visit",
+          "line": "新搬来农场的？我是铁匠雷恩。农具坏了或者挖到好矿石就拿来，我的手艺绝对不会让你失望。"
+        },
+        {
+          "condition": "absent_5_days",
+          "line": "好几天没见你路过，我还担心是不是我上次给你的锄头不趁手……"
+        },
+        {
+          "condition": "player_broke",
+          "line": "……口袋瘪了？行了，把工具放那儿吧。我可不想看我打出来的农具白白生锈，这次算免费。"
+        },
+        {
+          "condition": "board_completed",
+          "line": "广场刚完工的那个项目，上面的铁构件和铆钉都是我打的。只要有我的铁活在，再用五十年都不会松。"
+        }
+      ]
+    },
+    "appearanceLabel": "形态A·赤膊锻造工作装",
+    "visualDescription": "雷恩一头炽烈的焰红炸毛短发被炭黑色工装额带高高束起，露出饱满的额头与锐利的琥珀红双眸。他赤裸着结实的小麦色上半身与肌肉分明的双臂，仅在胸前挂着一件厚重的焦茶色牛皮打铁围裙，两条粗皮带在赤裸的后背交叉成 X 形，锁骨下方还贴着一块防火星的小创可贴。",
+    "appearance": {
+      "gender": "male",
+      "body": "human",
+      "proportion": "ratio3",
+      "voxelStyle": "outline",
+      "worldHeight": 1.84,
+      "tiltDeg": 12,
+      "stretch": {
+        "height": 1,
+        "shoulder": 1.08,
+        "waist": 0.96,
+        "hip": 1,
+        "armLength": 1,
+        "armThick": 1.06,
+        "legLength": 1,
+        "legThick": 1,
+        "headSize": 1
+      },
+      "skin": "#ecc19b",
+      "faceShape": "pointed",
+      "features": {
+        "eyeStyle": "starry_m",
+        "eyeColor": "#d93a2b",
+        "mouthStyle": "smirk",
+        "blush": false
+      },
+      "expression": "neutral",
+      "outfit": {
+        "hairStyle": "wild_spiky",
+        "hairColor": "#d93829",
+        "headwear": [
+          "npc_blacksmith_bandana"
+        ],
+        "innerwear": "male_trunks",
+        "innerColor": "#26262b",
+        "top": "npc_blacksmith_bare_apron",
+        "bottom": "npc_blacksmith_pants",
+        "shoes": "biker_boots",
+        "faceAcc": [],
+        "neckAcc": [],
+        "backAcc": [],
+        "waistAcc": [],
+        "tailAcc": "none",
+        "wristAcc": "npc_blacksmith_bracers",
+        "handAcc": "none"
+      }
+    },
+    "alternateAppearances": {
+      "casual": {
+        "label": "形态B·酒馆机车常服",
+        "trigger": {
+          "places": [
+            "shop_tavern",
+            "plaza_notice_board"
+          ]
+        },
+        "visualDescription": "雷恩摘下了打铁时的束发额带，几缕炽烈的红发自然垂在眉前。他脱去了厚重的皮围裙，换上一件微露锁骨的炭黑修身背心，外搭敞怀的暗酒红立领机车短夹克，脖间挂着银色金属吊牌，整个人透着一股干净利落的少年酷感。",
+        "appearance": {
+          "gender": "male",
+          "body": "human",
+          "proportion": "ratio3",
+          "voxelStyle": "outline",
+          "worldHeight": 1.84,
+          "tiltDeg": 12,
+          "stretch": {
+            "height": 1,
+            "shoulder": 1.08,
+            "waist": 0.96,
+            "hip": 1,
+            "armLength": 1,
+            "armThick": 1.06,
+            "legLength": 1,
+            "legThick": 1,
+            "headSize": 1
+          },
+          "skin": "#ecc19b",
+          "faceShape": "pointed",
+          "features": {
+            "eyeStyle": "starry_m",
+            "eyeColor": "#d93a2b",
+            "mouthStyle": "smirk",
+            "blush": false
+          },
+          "expression": "neutral",
+          "outfit": {
+            "hairStyle": "wild_spiky",
+            "hairColor": "#d93829",
+            "headwear": [],
+            "innerwear": "male_trunks",
+            "innerColor": "#26262b",
+            "top": "npc_renn_jacket",
+            "bottom": "biker_jeans",
+            "shoes": "duo_laced_boots",
+            "faceAcc": [],
+            "neckAcc": [
+              "dog_tag"
+            ],
+            "backAcc": [],
+            "waistAcc": [],
+            "tailAcc": "none",
+            "wristAcc": "studded_band",
+            "handAcc": "none"
+          }
+        }
+      }
+    }
+  },
+  {
+    "id": "npc_06",
+    "name": "瓦特",
+    "role": "水车磨坊工程师",
+    "ageGroup": "youth",
+    "gender": "male",
+    "birthday": {
+      "season": "summer",
+      "day": 19
+    },
+    "home": {
+      "map": "town",
+      "place": "watermill"
+    },
+    "workplace": {
+      "map": "town",
+      "place": "watermill"
+    },
+    "relations": [
+      {
+        "targetId": "npc_05",
+        "label": "手艺最合拍的铁匠搭档"
+      },
+      {
+        "targetId": "npc_17",
+        "label": "合作修水车大木轴的木匠搭档"
+      },
+      {
+        "targetId": "npc_07",
+        "label": "严格看管他不许把咖啡沾到书上的图书管理员"
+      },
+      {
+        "targetId": "npc_18",
+        "label": "见到就想绕道走的戒咖啡督促者"
+      }
+    ],
+    "personaCard": {
+      "summary": "驻扎在河东水车磨坊的青年机械工程师。脑子转得快、动手能力极强，负责维护全镇水力发电与机械；有熬夜画图通病，靠黑咖啡续命，喜欢听水流与雨声当白噪音，讨厌吃任何需要挑刺剥壳的食物。",
+      "speechStyle": "语速偏快、条理清晰，习惯拿齿轮公差、扭矩打比方；随和好说话，但一看到温蒂医生来没收咖啡就会心虚逃跑。",
+      "avoids": [
+        "摆专家架子",
+        "玄学或模糊不清的形容"
+      ]
+    },
+    "secrets": [],
+    "giftTastes": {
+      "loved": [
+        "石英",
+        "铁矿",
+        "铜矿"
+      ],
+      "liked": [
+        "面包",
+        "辣椒",
+        "胡萝卜"
+      ],
+      "disliked": [
+        "海鲷",
+        "沙丁鱼",
+        "鲫鱼"
+      ]
+    },
+    "schedule": {
+      "default": [
+        {
+          "from": 360,
+          "to": 960,
+          "map": "town",
+          "place": "watermill",
+          "activity": "检修水车机械"
+        },
+        {
+          "from": 960,
+          "to": 1140,
+          "map": "town",
+          "place": "library",
+          "activity": "查工程资料"
+        },
+        {
+          "from": 1140,
+          "to": 1320,
+          "map": "town",
+          "place": "watermill",
+          "activity": "回工坊"
+        }
+      ]
+    },
+    "dialogue": {
+      "greeting": {
+        "stranger": [
+          "你好……哈欠，昨晚调水车发电机熬太晚了。",
+          "进来随便看，不过小心别踩到地上的扳手和垫片。",
+          "找我修小电器还是看磨坊？"
+        ],
+        "known": [
+          "来得正好，帮我递一下脚边那把卡尺？谢啦。",
+          "早起头发又翘了一撮？算了，反正戴上护目镜也看不出来。",
+          "你要是路过诊所，帮我看看温蒂医生在不在门口……我再去金斯利叔那儿囤两罐咖啡。"
+        ],
+        "familiar": [
+          "我其实挺喜欢守在水车磨坊的，哗啦啦的水声就像天然白噪音，听着特别好走神。",
+          "上回熬夜画图纸太入神，把扳手放进冰箱、把面包塞进工具箱了，第二天啃了一嘴机油味。",
+          "雷恩虽然每次见我都板着脸，但我画的奇葩零件，全镇只有他能一次敲成型。"
+        ],
+        "friend": [
+          "看你平时提水桶挺费劲的，我用剩下的滑轮组给你拼了个省力小挂钩，拿去试下顺不顺手。",
+          "下午我去图书馆查完资料，咱们去河边吹吹风？老盯着图纸看，眼睛都快看花成马赛克了。",
+          "伍德和雷恩今天都在忙，幸好有你来找我聊天，不然我对着水车自言自语一整天也挺傻的。"
+        ],
+        "close": [
+          "我藏在磨坊地板暗格里的最后一罐特浓咖啡豆，连伍德都不知道在哪儿，今天分你一半。",
+          "以前总觉得跟机器打交道比跟人打交道省心，认识你之后才发现，有个随时能串门的朋友还挺不赖的。",
+          "以后你农场里不管是水泵、照明还是什么稀奇古怪的设想，只要你敢提，我就敢帮你造出来。"
+        ]
+      },
+      "giftReaction": {
+        "loved": [
+          "哇，这颗石英的透光度和纯度绝了！拿来做精密轴承的垫片简直完美，太感谢了！",
+          "成色这么好的矿材！我正愁手里这套新线圈和齿轮缺料呢，你可真是及时雨！",
+          "太棒了，省得我再去跟雷恩软磨硬泡讨边角料了，这份大礼我记下了！"
+        ],
+        "liked": [
+          "拿在手里就能直接啃的口粮！最适合我这种一边看图纸一边解决晚饭的人了，谢啦！",
+          "好东西！熬夜犯困的时候吃点这个最提神了。"
+        ],
+        "neutral": [
+          "送我的？谢啦，我先放工作台角落里。",
+          "有心了，保不齐哪天做实验就能派上用场。"
+        ],
+        "disliked": [
+          "呃……这东西我处理起来太费劲了，你还是留着吧。"
+        ],
+        "birthday": [
+          "今天是我生日？怪不得今早看日历觉得数字眼熟……谢谢你专门跑一趟，今晚我决定不熬夜画图了，好好庆祝一下！",
+          "收到你的生日礼物，比我算通了一道卡了三天的机械公式还痛快！太谢啦！"
+        ]
+      },
+      "context": {
+        "morning": [
+          "早……让我先喝完这口黑咖啡，脑子还没完全开机呢。",
+          "早上水流量稳，水车转起来的声音听着还挺催眠的。"
+        ],
+        "sunny": [
+          "晴天河水清，正好看看水下那组大齿轮有没有卡进水草。",
+          "嘘，小声点，薇拉刚瞪了我一眼，嫌我翻工程图册翻得太响了。"
+        ],
+        "evening": [
+          "一到晚上脑子反而清醒了，趁现在灵感好，把这张传动图纸画完。",
+          "晚饭吃什么？啃两块面包配热汤就解决了，省下来的时间还能多拼一个电路板。"
+        ],
+        "rain": [
+          "下雨天河水涨得快，水车转速比平时高了一截，发电效率杠杠的。",
+          "外头雨大，进来坐会儿吧，我烧了热水，除了黑咖啡我这儿好歹还有两包红茶。"
+        ]
+      },
+      "smalltalk": [
+        "前天我去金斯利大叔店里买速溶咖啡，大叔看我的眼神欲言又止的——后来我才知道温蒂医生去查过我的咖啡购买记录了！现在我路过河东诊所都得贴着墙根快步走。",
+        "薇拉的记性太可怕了。我上周借的《机械传动手册》不过晚还了半天，而且只在封皮上沾了一丁点咖啡印，她硬是用那种毫无波澜的眼神盯得我冷汗直流。",
+        "我和雷恩每次探讨零件公差，嗓门一大，路过的人还以为我俩要打起来了。其实我们那是正常技术交流！每次伍德都会笑呵呵地拎着两个热**面包**过来当和事佬。",
+        "上回我为了测试新水泵，在河边石板路上按顺手的位置摆了一排螺丝和垫片。结果奥古斯镇长路过看到了，非蹲下来按大小个头给我重新排得整整齐齐，差点害我找不到型号。",
+        "我不喜欢吃任何需要吐刺或者剥壳的东西，比如各种鱼。一手拿着图纸、一手还要挑鱼刺简直是酷刑，还是啃**面包**或者直接嚼脆生生的**胡萝卜**最痛快。",
+        "我屋里那只闹钟被我拆开改装过三次，现在走得比钟楼还准。唯一的问题是……我每天早上都能精准地在半梦半醒间把它按掉，然后继续睡过头。",
+        "其实我不光是为了看水车才住在磨坊的。小时候我就喜欢听水流声和雨声，只要背景里哗啦啦地响着，心里就没那么浮躁。",
+        "芬恩那小子挺有意思的，能在河边和湖边一坐半天一动不动。我试过跟他一起钓鱼，结果不到十分钟我就开始琢磨他那个鱼竿的绕线轮能不能改成自动收线的，被他嫌弃太吵了。",
+        "搞工程最缺的就是高纯度的**石英**、**铁矿**和**铜矿**。你要是下矿洞挖到了富余的，拿来找我准没错。",
+        "雷恩那家伙干活出汗多，无辣不欢，见到红彤彤的**辣椒**比见到好铁还高兴；至于图书馆的薇拉，她天天看书费眼睛，送她**蓝莓**或**蔓越莓**最合适。"
+      ],
+      "special": [
+        {
+          "condition": "first_visit",
+          "line": "嗨，你就是新搬来农场的邻居吧？我是工程师瓦特，平时驻扎在这座水车磨坊。农场里的水电或者机械要是闹脾气了，随时来找我。"
+        },
+        {
+          "condition": "absent_5_days",
+          "line": "好几天没见你晃悠过来，我还以为你跟雷恩一样闭关搞什么大项目了呢。有空常来坐坐！"
+        },
+        {
+          "condition": "player_broke",
+          "line": "手头超支了？搞研发和种地一个样，前期投入大嘛。呶，我工具箱上层放着刚从麦琪婶那儿买的备用面包，还没沾机油呢，拿去垫垫肚子！"
+        },
+        {
+          "condition": "board_completed",
+          "line": "广场那个新完工的项目我去验收过啦，结构稳固、受力合理！大家伙儿凑在一起办事，效率比我这台水车还高。"
+        }
+      ]
+    },
+    "appearanceLabel": "形态A·磨坊检修工装",
+    "visualDescription": "瓦特顶着一头略显凌乱的深金棕色碎发，早起翘着一撮呆毛，额头上推着一副黄铜防尘护目镜，深海蓝的眼睛里带着熬夜的困意。他身穿卡其色多口袋工装夹克与深灰工装裤，腰间挂着塞满扳手卡尺的工具包，左手永远端着一杯冒热气的黑咖啡。",
+    "appearance": {
+      "gender": "male",
+      "body": "human",
+      "proportion": "ratio3",
+      "voxelStyle": "outline",
+      "worldHeight": 1.85,
+      "tiltDeg": 12,
+      "stretch": {
+        "height": 1,
+        "shoulder": 1.02,
+        "waist": 0.96,
+        "hip": 1,
+        "armLength": 1,
+        "armThick": 1,
+        "legLength": 1,
+        "legThick": 1,
+        "headSize": 1
+      },
+      "skin": "#fde3cf",
+      "faceShape": "oval",
+      "features": {
+        "eyeStyle": "sleepy_m",
+        "eyeColor": "#2b5b84",
+        "mouthStyle": "smile",
+        "blush": false
+      },
+      "expression": "neutral",
+      "outfit": {
+        "hairStyle": "whale_short",
+        "hairColor": "#8c5a2b",
+        "headwear": [
+          "npc_engineer_goggles"
+        ],
+        "innerwear": "male_trunks",
+        "innerColor": "#cfd6e0",
+        "top": "npc_engineer_jacket",
+        "bottom": "npc_iron_cargo_pants",
+        "shoes": "boots",
+        "faceAcc": [],
+        "neckAcc": [],
+        "backAcc": [],
+        "waistAcc": [
+          "npc_engineer_pouch"
+        ],
+        "tailAcc": "none",
+        "wristAcc": "none",
+        "handAcc": "coffee_cup"
+      }
+    },
+    "alternateAppearances": {
+      "casual": {
+        "label": "形态B·图书馆卫衣常服",
+        "trigger": {
+          "places": [
+            "library",
+            "shop_tavern"
+          ]
+        },
+        "visualDescription": "瓦特摘下了满是机油味的护目镜和工具腰包，换上了一件干净的深海蓝连帽卫衣配卡其色休闲长裤，鼻梁上架着轻便的细框阅读眼镜，只是左手依然端着那杯戒不掉的特浓黑咖啡。",
+        "appearance": {
+          "gender": "male",
+          "body": "human",
+          "proportion": "ratio3",
+          "voxelStyle": "outline",
+          "worldHeight": 1.85,
+          "tiltDeg": 12,
+          "stretch": {
+            "height": 1,
+            "shoulder": 1.02,
+            "waist": 0.96,
+            "hip": 1,
+            "armLength": 1,
+            "armThick": 1,
+            "legLength": 1,
+            "legThick": 1,
+            "headSize": 1
+          },
+          "skin": "#fde3cf",
+          "faceShape": "oval",
+          "features": {
+            "eyeStyle": "sleepy_m",
+            "eyeColor": "#2b5b84",
+            "mouthStyle": "smile",
+            "blush": false
+          },
+          "expression": "neutral",
+          "outfit": {
+            "hairStyle": "whale_short",
+            "hairColor": "#8c5a2b",
+            "headwear": [],
+            "innerwear": "male_trunks",
+            "innerColor": "#cfd6e0",
+            "top": "npc_watt_hoodie",
+            "bottom": "cargo_pants",
+            "shoes": "boots",
+            "faceAcc": [
+              "glasses"
+            ],
+            "neckAcc": [],
+            "backAcc": [],
+            "waistAcc": [],
+            "tailAcc": "none",
+            "wristAcc": "none",
+            "handAcc": "coffee_cup"
+          }
+        }
+      }
+    }
+  },
+  {
+    "id": "npc_07",
+    "name": "薇拉",
+    "role": "石砖图书馆管理员",
+    "ageGroup": "youth",
+    "gender": "female",
+    "birthday": {
+      "season": "autumn",
+      "day": 15
+    },
+    "home": {
+      "map": "town",
+      "place": "library"
+    },
+    "workplace": {
+      "map": "town",
+      "place": "library"
+    },
+    "relations": [
+      {
+        "targetId": "npc_04",
+        "label": "每周给图书馆窗台送鲜花的花房好友"
+      },
+      {
+        "targetId": "npc_18",
+        "label": "常来查草药典籍的医生好友"
+      },
+      {
+        "targetId": "npc_06",
+        "label": "重点看管的带咖啡借书客"
+      }
+    ],
+    "personaCard": {
+      "summary": "守在北高地石砖图书馆的青年图书管理员。安静博学、记性惊人，表面文静冷淡，实则是个冷面吐槽役，私下去杂货铺会竖着耳朵听主妇聊八卦，闭馆后喜欢绕远路去石拱桥踩干落叶听脆响。",
+      "speechStyle": "音量偏低，用词准确干净，偶尔冒出一两句一针见血的冷幽默；提醒人小声说话或爱护书页时礼貌但有压迫感。",
+      "avoids": [
+        "大声嚷嚷",
+        "掉书袋卖弄生僻词"
+      ]
+    },
+    "secrets": [],
+    "giftTastes": {
+      "loved": [
+        "蓝莓",
+        "蔓越莓",
+        "郁金香"
+      ],
+      "liked": [
+        "石英",
+        "野蘑菇",
+        "玉米"
+      ],
+      "disliked": [
+        "石头",
+        "大蒜",
+        "河鲈"
+      ]
+    },
+    "schedule": {
+      "default": [
+        {
+          "from": 360,
+          "to": 1080,
+          "map": "town",
+          "place": "library",
+          "activity": "整理藏书"
+        },
+        {
+          "from": 1080,
+          "to": 1200,
+          "map": "town",
+          "place": "plaza_notice_board",
+          "activity": "傍晚散步"
+        },
+        {
+          "from": 1200,
+          "to": 1320,
+          "map": "town",
+          "place": "library",
+          "activity": "闭馆休息"
+        }
+      ]
+    },
+    "dialogue": {
+      "greeting": {
+        "stranger": [
+          "馆内请放轻脚步。",
+          "借书登记在右手边，翻阅前请先确认手上有无泥渍。",
+          "找农作图鉴的话，在靠窗第三排架子上。"
+        ],
+        "known": [
+          "你上次借走的那本旧志，还回来的时候连一丝折痕都没有……很好。",
+          "外头太阳晃眼吧？进来坐会儿，石砖屋里凉快。",
+          "需要我帮你找书就直说，这馆里的书目我闭着眼都能背出来。"
+        ],
+        "familiar": [
+          "瓦特刚才又试图端着他那杯黑咖啡混进阅览室，被我一个眼神挡在门外了。",
+          "其实图书馆下午很少有人来，大部分时候只有我和窗外的麻雀大眼瞪小眼。",
+          "你要是不急着回农场，可以坐南边那张桌子，那儿下午阳光斜射进来最舒服。"
+        ],
+        "friend": [
+          "靠窗那张采光最好的位子我放了块『预留』木牌，专门留给你的。",
+          "别看我整天待在馆里不出门，镇上谁家母鸡多下了两个蛋、谁在酒馆喝多了，我可全都清楚。",
+          "我泡了壶加了蓝莓干的热茶，给你倒了一杯放桌上了——放心，在我的特许下，你可以边喝边看书。"
+        ],
+        "close": [
+          "顶层樟木箱里锁着几本海湾镇建镇初期的手绘孤本，平时连奥古斯镇长借阅我都得盯着，不过钥匙给你一把。",
+          "以前我觉得跟不会说话的旧书待在一起最自在，现在要是哪天下午没听见你推门的动静，我反而看不进字了。",
+          "不管外头多闹腾，只要你来我这儿，这间石砖图书馆永远是你的清静地。"
+        ]
+      },
+      "giftReaction": {
+        "loved": [
+          "颗粒这么完整的蓝莓……盯了一天细密的小字，吃这个对眼睛最好了。谢谢你。",
+          "是郁金香。花瓣干净紧实，又不乱掉花粉，摆在借书台上正合适，我很喜欢。",
+          "酸甜度刚好的蔓越莓，拿来泡茶或者直接当看书时的零嘴都太棒了，费心了。"
+        ],
+        "liked": [
+          "干净透亮的石英，拿来当镇纸压住翻开的书页刚刚好，谢谢。",
+          "很实用的礼物，今晚回去可以煮碗热汤了。"
+        ],
+        "neutral": [
+          "送我的？谢谢，我先收进柜台抽屉里。",
+          "有心了。"
+        ],
+        "disliked": [
+          "……请不要把这种容易弄脏书页或气味太重的东西带进图书馆。"
+        ],
+        "birthday": [
+          "你居然记着我的生日……我还以为除了借书到期日，没人会特意记我这边的日子呢。谢谢你，我很开心。",
+          "克莱儿一早送了花，温蒂送了护眼茶包，现在又收到你的礼物。今年这个生日，图书馆里热闹得我都有些不习惯了。"
+        ]
+      },
+      "context": {
+        "morning": [
+          "早。北高地的晨风比较凉，我刚把高窗推开换气。",
+          "早上的光线最干净，适合修补那些快散架的旧书页。"
+        ],
+        "sunny": [
+          "晴天大家都在地里或海边忙活，馆里安静得能听见灰尘落地的声音。",
+          "窗台上克莱儿送来的那束花，在太阳底下看着真顺眼。"
+        ],
+        "evening": [
+          "坐了一整天腰有些酸，趁闭馆前出来走走，顺便听听街坊们都在聊什么新鲜事。",
+          "闭馆之后点上一盏小台灯，才是我看自己喜欢的闲书的时间。"
+        ],
+        "rain": [
+          "下雨天最愁藏书受潮，我一早已经在墙角多摆了三盒生石灰吸湿了。",
+          "我手脚容易发凉，这种阴雨天就只想捧着热茶杯缩在柜台后面。"
+        ]
+      },
+      "smalltalk": [
+        "瓦特是我这儿的头号重点盯防对象。他上周还回来的《机械结构图册》，翻开第三页就有一圈明显的黑咖啡杯底印……我已经警告过他了，再有下次就罚他去给全馆的书架上润滑油。",
+        "海克大叔倒是不喝咖啡，但他喜欢带书去码头看。每次他还回来的《航海旧闻》，我只要拿着书脊轻轻一抖，准能从书缝里抖出两三粒海沙和一股海盐味。",
+        "克莱儿每周都会按时送一束**郁金香**或**蓝爵**过来。她挑花极有分寸，从来不选香气太冲或者容易掉花粉弄脏古籍的品种。",
+        "温蒂常来馆里查一些古老的草药典籍。她每次来都会顺手帮我把脉，说我久坐不动气血偏凉，硬塞给我好几包她自己配的红枣草本茶。",
+        "麦琪婶家的托比很乖，每次来看图画书之前，都会主动在门口把小手伸开给我检查干不干净。不像贝儿，上回差点把一只活的小寄居蟹带进阅览室。",
+        "我平时闭馆散步的时候，最喜欢绕远路走河边的石拱桥。尤其是秋天地上铺满干落叶的时候，一脚踩上去咔嚓作响，听着特别解压。",
+        "很多人以为我只对古籍感兴趣，其实……我每次去金斯利大叔店里买东西，都会故意在货架后面多挑五分钟苹果，就为了听玛茜大姐和麦琪婶聊镇上的新鲜八卦。",
+        "我绝对不吃**大蒜**之类的重口味食物。倒不是讨厌那个味道，只是要是带着一身蒜味站在借书台后面跟人小声说话，也太失礼了。",
+        "成天对着发黄的纸页看细小字迹，眼睛难免发酸。要是手边能有新鲜的**蓝莓**或**蔓越莓**，一边看书一边吃两颗就好了。",
+        "克莱儿对**蓝爵**和**向日葵**情有独钟；至于总是熬夜的瓦特，你要是想找他帮忙，带块高纯度的**石英**过去比什么客套话都管用。"
+      ],
+      "special": [
+        {
+          "condition": "first_visit",
+          "line": "你好，我是这里的图书管理员薇拉。无论是查农作历法还是看闲书都可以随时过来，唯一的要求是保持安静、爱惜书页。"
+        },
+        {
+          "condition": "absent_5_days",
+          "line": "好几天没见你上北高地来了。我还在想，是不是上次推荐给你的那本地方志太枯燥把你吓跑了。"
+        },
+        {
+          "condition": "player_broke",
+          "line": "手头紧？进图书馆看书又不收一个铜板。外头奔波累了的话，就坐那儿喝杯热茶、翻两页书歇歇脚吧。"
+        },
+        {
+          "condition": "board_completed",
+          "line": "广场那项工程竣工的事，我今天已经正式记入《海湾镇编年志》的新一页了。能在上面写下你的名字，感觉很不错。"
+        }
+      ]
+    },
+    "appearanceLabel": "学院针织开衫长裙装",
+    "visualDescription": "薇拉留着整齐的纯紫色齐肩波波头，鼻梁上架着细框眼镜，神情沉静冷淡。她身穿白衬衫配深学院蓝长款针织开衫与灰格纹过膝长裙，领口系着暗酒红丝绒小领结，左手怀里稳稳抱着一本厚重的硬皮古籍。",
+    "appearance": {
+      "gender": "female",
+      "body": "human",
+      "proportion": "ratio3",
+      "voxelStyle": "outline",
+      "worldHeight": 1.82,
+      "tiltDeg": 12,
+      "stretch": {
+        "height": 1,
+        "shoulder": 0.94,
+        "waist": 0.94,
+        "hip": 1,
+        "armLength": 1,
+        "armThick": 1,
+        "legLength": 1,
+        "legThick": 1,
+        "headSize": 1
+      },
+      "skin": "#fff0e5",
+      "faceShape": "oval",
+      "features": {
+        "eyeStyle": "almond",
+        "eyeColor": "#54456b",
+        "mouthStyle": "small",
+        "blush": false
+      },
+      "expression": "neutral",
+      "outfit": {
+        "hairStyle": "bob",
+        "hairColor": "#6f38a8",
+        "headwear": [],
+        "innerwear": "female_set",
+        "innerColor": "#f3f5f8",
+        "top": "npc_librarian_cardigan",
+        "bottom": "npc_vera_tights",
+        "shoes": "mary_janes",
+        "faceAcc": [
+          "glasses"
+        ],
+        "neckAcc": [],
+        "backAcc": [],
+        "waistAcc": [],
+        "tailAcc": "none",
+        "wristAcc": "none",
+        "handAcc": "book"
+      }
+    }
+  },
+  {
+    "id": "npc_08",
+    "name": "玛茜",
+    "role": "小镇畜牧师 & 家庭主妇",
+    "ageGroup": "adult",
+    "gender": "female",
+    "birthday": {
+      "season": "spring",
+      "day": 26
+    },
+    "home": {
+      "map": "town",
+      "place": "house_west_2"
+    },
+    "workplace": {
+      "map": "town",
+      "place": "house_west_2"
+    },
+    "relations": [
+      {
+        "targetId": "npc_09",
+        "label": "丈夫"
+      },
+      {
+        "targetId": "npc_10",
+        "label": "女儿"
+      },
+      {
+        "targetId": "npc_02",
+        "label": "常换牛奶面包的闺蜜好友"
+      },
+      {
+        "targetId": "npc_17",
+        "label": "常帮忙修鸡舍牛棚栅栏的木匠"
+      }
+    ],
+    "personaCard": {
+      "summary": "水手海克的妻子、贝儿的母亲，同时也是镇上经营禽畜草料与动物买卖的牧场主。性格爽利热情，疼爱自家母鸡与奶牛，有大晴天必须把床单被套洗晒满院子的习惯，干家务时爱哼老民谣。",
+      "speechStyle": "干脆爽朗、充满生活与牧场气息，常自称「姐姐」，爱聊干草防潮、小鸡孵化、鲜奶浓汤。",
+      "avoids": [
+        "扭捏矫情",
+        "容忍有人饿着小动物"
+      ]
+    },
+    "secrets": [],
+    "giftTastes": {
+      "loved": [
+        "玉米",
+        "花椰菜",
+        "南瓜"
+      ],
+      "liked": [
+        "胡萝卜",
+        "土豆",
+        "四季豆",
+        "面包"
+      ],
+      "disliked": [
+        "石头",
+        "铜矿",
+        "铁矿"
+      ]
+    },
+    "schedule": {
+      "default": [
+        {
+          "from": 360,
+          "to": 600,
+          "map": "town",
+          "place": "house_west_2",
+          "activity": "打理家务"
+        },
+        {
+          "from": 600,
+          "to": 780,
+          "map": "town",
+          "place": "shop_general",
+          "activity": "买菜聊天"
+        },
+        {
+          "from": 780,
+          "to": 1320,
+          "map": "town",
+          "place": "house_west_2",
+          "activity": "照顾家里"
+        }
+      ]
+    },
+    "dialogue": {
+      "greeting": {
+        "stranger": [
+          "找我买小鸡小牛还是买牧草？直接往后院看就行！",
+          "进院子随手把木门带上啊，省得那几只小母鸡趁机溜上街。",
+          "新搬来农场的？身板看着挺结实，干农活肯定是一把好手。"
+        ],
+        "known": [
+          "来啦！今天母鸡刚下的蛋，个头大得很。",
+          "养动物跟伺候小祖宗一样，草料要干爽，水槽要天天刷，半点偷不得懒。",
+          "海克那家伙一早又跑去码头吹海风了，家里清静得很。"
+        ],
+        "familiar": [
+          "贝儿那丫头一早喂完鸡就疯跑出去了，八成又拉着麦琪家的托比去广场疯了。",
+          "我其实特别喜欢大晴天晒被子，晚上钻进带着太阳味儿的被窝里，睡得比什么都香。",
+          "刚才我去杂货铺拿鲜牛奶跟麦琪换了两个热乎奶油卷，分你一个尝尝！"
+        ],
+        "friend": [
+          "看你这段时间累瘦了一圈，等着，姐姐去给你倒碗刚煮开的热牛奶，上面那层厚奶皮给你留着！",
+          "以前海克刚跑远洋船那会儿，我晚上听见外头刮大风就睡不着，全靠后院这群毛茸茸的小家伙陪着我。",
+          "你要是家里被单大件洗不过来，趁大太阳拿来我这大院子晒，竹竿地方管够！"
+        ],
+        "close": [
+          "不管是海克、贝儿还是我后院那头最争气的花奶牛，现在见着你都跟见着自家人一样亲。",
+          "锅里刚炖上了浓汤，今晚别回农场自己开火了，就在姐姐这儿吃了晚饭再走！",
+          "你在海湾镇一个人在农场打拼不容易，以后只要有姐姐在的一天，你就把这儿当成自己的娘家。"
+        ]
+      },
+      "giftReaction": {
+        "loved": [
+          "瞧这金灿灿的大玉米，颗粒饱满得能掐出浆来！家里熬浓汤好喝，剥两把喂我家那几只芦花鸡更是要乐疯了，太谢啦！",
+          "这么紧实水灵的花椰菜！今晚加点奶酪烤一盘，贝儿那挑食的丫头准能多吃半碗饭！",
+          "沉甸甸的大南瓜！蒸熟了又甜又糯，连我家那头老奶牛闻着味儿都要凑过来，你有心了！"
+        ],
+        "liked": [
+          "真不错！都是家里餐桌上最实在的好菜，姐姐就不跟你客气啦！",
+          "看着就新鲜，拿来做今晚的炖菜正合适！"
+        ],
+        "neutral": [
+          "专门给我带的？谢啦，快进屋喝口水！",
+          "有心了，我先收在厨房柜子里。"
+        ],
+        "disliked": [
+          "哎哟，你拿这冷冰冰又死沉的东西来，放院子里还怕磕着我家小鸡的脚呢，快拿回去吧。"
+        ],
+        "birthday": [
+          "哎呀，连我的生日你都记在心上！海克一早笨手笨脚地把家里地板擦了一遍当贺礼，加上你这份心意，姐姐今天可太知足了！",
+          "谢谢你！正好麦琪送了个大果酱蛋糕过来，快来切一大块尝尝！"
+        ]
+      },
+      "context": {
+        "morning": [
+          "早！天刚亮那会儿母鸡叫得欢，我已经把鸡舍扫过一遍了。",
+          "早上的鲜牛奶最香，喝一碗浑身都暖洋洋的。"
+        ],
+        "sunny": [
+          "趁上午日头好，提两桶牛奶来找麦琪换点心，顺便买点家里做饭的香料。",
+          "把干草垛和家里的棉被都翻出来晒晒太阳，闻着这股干爽味儿心里就痛快！"
+        ],
+        "evening": [
+          "把小鸡小羊都赶回棚里锁好门，这一天就算踏实落停了。",
+          "海克去巴克酒馆坐会儿就回，锅里给他和贝儿煨着海鲜浓汤呢。"
+        ],
+        "rain": [
+          "一下雨我就得赶紧去检查草料棚的油布盖严实没有，干草一旦受潮发霉，牛羊吃了可要闹肚子的。",
+          "雨天不用去院子里忙活，正好坐在窗边给贝儿和海克织两双厚毛袜过冬。"
+        ]
+      },
+      "smalltalk": [
+        "海克那家伙，在海上顶着大浪一点不怵，回家倒是个妻管严。每次从码头回来一身海腥味，我还没开口呢，他就乖乖在门口把靴子底的海沙蹭干净了，生怕惊着我刚孵出来的小鸡。",
+        "贝儿这丫头精力旺得像只小牛犊，还非要给她最喜欢的那只大母鸡起名叫『大副』。一到吃晚饭的时候，『大副』倒是乖乖回窝了，她人还得我去广场喊三遍才肯回来洗手。",
+        "我每天上午最开心的事，就是提着鲜奶去杂货铺找麦琪聊天。每次麦琪多塞给我两个奶油卷，金斯利就在柜台后头眼巴巴地看着，既心疼面粉又不敢拦着老婆，可把我和麦琪逗坏了。",
+        "伍德那小伙子手艺没得挑！上回后院牛棚的木栅栏被老奶牛顶松了，他扛着木料过来三两下就加固得牢牢实实，人还笑呵呵的。干完活我硬塞给他一篮子鲜鸡蛋才放他走。",
+        "我这人有点听不得家里太安静。平时一边择菜一边织毛衣的时候，总喜欢哼两句老掉牙的民谣小调，海克每次在院子里听见我哼歌，就知道今天家里心情好。",
+        "只要连着出两天大太阳，我就非得把家里的床单被套全洗一遍挂满院子。看着一排排白净净的布单在风里飘，比吃顿大餐还舒坦。",
+        "别看巴克是开酒馆的大厨，真要论熬奶油海鲜浓汤，他还得来找我讨教两招呢！秘诀就是得用当天早上刚挤出来的头道鲜奶慢火煨。",
+        "图书馆那个叫薇拉的姑娘看着冷冷清清的，其实挺有意思。有好几次我和麦琪在货架边聊镇上的闲话，我都看见她在旁边拿着同一颗苹果擦了快五分钟，耳朵竖得比谁都尖。",
+        "无论是家里开伙还是给后院的小家伙们加餐，金黄饱满的**玉米**、大个头的**南瓜**和新鲜的**花椰菜**都是我最稀罕的宝贝。",
+        "海克下酒最馋用**大蒜**和**辣椒**烧的**海鲷**；至于贝儿，只要不让她吃胡萝卜，给她一块甜甜的**甜瓜**或者一朵大**向日葵**，她能乐上一整天。"
+      ],
+      "special": [
+        {
+          "condition": "first_visit",
+          "line": "哟，你就是新搬来农场的新邻居吧！我叫玛茜，家里管着镇上的小牧场。往后要买小鸡小牛、备干草饲料，或者单纯想讨口热汤喝，尽管上姐姐这儿来！"
+        },
+        {
+          "condition": "absent_5_days",
+          "line": "好几天没见你在镇上露面，我还跟麦琪念叨你是不是在农场忙昏头了！下次可不许闷头干这么久不出来透气啊。"
+        },
+        {
+          "condition": "player_broke",
+          "line": "瞧你这脸色，是不是月底手头紧、连饭都凑合着对付了？来，这几个刚从鸡窝里摸出来的热乎鸡蛋揣兜里带回去煮了吃，跟姐姐客气我可要翻脸了啊！"
+        },
+        {
+          "condition": "board_completed",
+          "line": "广场那个大工程修得真气派！今天镇上喜气洋洋的，连我家后院那几只母鸡听见锣鼓动静都多下了好几个双黄蛋！"
+        }
+      ]
+    },
+    "appearanceLabel": "爽利牧场主背带工装",
+    "visualDescription": "玛茜留着浅暖棕色齐肩中长发，眉眼爽朗有神，脖间系着一条鹅黄色防风小方巾。她身穿暖砖红色格子衬衫配耐磨的深蓝牛仔背带裤，胸前大口袋里揣着记录小鸡孵化的记事本和一把金黄干草，脚蹬结实的牧场短靴。",
+    "appearance": {
+      "gender": "female",
+      "body": "human",
+      "proportion": "ratio3",
+      "voxelStyle": "outline",
+      "worldHeight": 1.88,
+      "tiltDeg": 12,
+      "stretch": {
+        "height": 1,
+        "shoulder": 1.04,
+        "waist": 1.04,
+        "hip": 1.06,
+        "armLength": 1,
+        "armThick": 1,
+        "legLength": 1,
+        "legThick": 1,
+        "headSize": 1
+      },
+      "skin": "#f0c9a8",
+      "faceShape": "round",
+      "features": {
+        "eyeStyle": "round",
+        "eyeColor": "#6e4726",
+        "mouthStyle": "smile",
+        "blush": true
+      },
+      "expression": "neutral",
+      "outfit": {
+        "hairStyle": "bob",
+        "hairColor": "#8c5830",
+        "headwear": [],
+        "innerwear": "female_set",
+        "innerColor": "#f3f5f8",
+        "top": "npc_ranch_overalls",
+        "bottom": "npc_ranch_jeans",
+        "shoes": "boots",
+        "faceAcc": [],
+        "neckAcc": [
+          "npc_ranch_bandana"
+        ],
+        "backAcc": [],
+        "waistAcc": [],
+        "tailAcc": "none",
+        "wristAcc": "none",
+        "handAcc": "none"
+      }
+    }
+  },
+  {
+    "id": "npc_09",
+    "name": "海克",
+    "role": "水手",
+    "ageGroup": "adult",
+    "gender": "male",
+    "birthday": {
+      "season": "summer",
+      "day": 14
+    },
+    "home": {
+      "map": "town",
+      "place": "house_west_2"
+    },
+    "workplace": {
+      "map": "beach",
+      "place": "sea_pier"
+    },
+    "relations": [
+      {
+        "targetId": "npc_08",
+        "label": "妻子"
+      },
+      {
+        "targetId": "npc_10",
+        "label": "女儿"
+      },
+      {
+        "targetId": "npc_14",
+        "label": "海边灯塔老友"
+      },
+      {
+        "targetId": "npc_15",
+        "label": "海边忘年小友"
+      },
+      {
+        "targetId": "npc_12",
+        "label": "酒馆老友"
+      }
+    ],
+    "personaCard": {
+      "summary": "年轻时跑过远洋大船、如今留在海湾镇码头看船兼打渔的壮年水手。豪爽豁达、看云识天气极准；在十米巨浪里掌舵不怵却轻微恐高不敢爬北高地钟楼，回家怕一身海腥味吓着老婆玛茜的母鸡，闲暇擅长用浮木雕小鲸鱼小木船。",
+      "speechStyle": "爽朗洪亮，爱用海风、潮水打招呼；提起老婆玛茜和女儿贝儿时满脸乐呵，常招呼人傍晚去红砖酒馆碰杯。",
+      "avoids": [
+        "斤斤计较",
+        "唉声叹气"
+      ]
+    },
+    "secrets": [],
+    "giftTastes": {
+      "loved": [
+        "海鲷",
+        "大蒜",
+        "辣椒"
+      ],
+      "liked": [
+        "沙丁鱼",
+        "玉米",
+        "面包",
+        "木材"
+      ],
+      "disliked": [
+        "郁金香",
+        "蓝爵",
+        "石头"
+      ]
+    },
+    "schedule": {
+      "default": [
+        {
+          "from": 360,
+          "to": 540,
+          "map": "town",
+          "place": "house_west_2",
+          "activity": "在家陪妻女"
+        },
+        {
+          "from": 540,
+          "to": 1020,
+          "map": "beach",
+          "place": "sea_pier",
+          "activity": "码头整备船只"
+        },
+        {
+          "from": 1020,
+          "to": 1170,
+          "map": "town",
+          "place": "shop_tavern",
+          "activity": "酒馆聊航海"
+        },
+        {
+          "from": 1170,
+          "to": 1320,
+          "map": "town",
+          "place": "house_west_2",
+          "activity": "回家"
+        }
+      ]
+    },
+    "dialogue": {
+      "greeting": {
+        "stranger": [
+          "哟，新来的农夫！今天海风顺得很呐！",
+          "在码头走动留神脚底下，木栈道边上的青苔滑得很。",
+          "没坐过海船吧？有空来码头看看我那条老木船。"
+        ],
+        "known": [
+          "哈哈，看你这黑亮健康的肤色，干农活跟咱们跑船一样见风长力气！",
+          "瞧见南边天际那层鱼鳞云没？今明两天准是好日头。",
+          "晚上没事去巴克那儿坐坐，咱们喝两口聊聊天。"
+        ],
+        "familiar": [
+          "嘘，你帮我闻闻我身上海腥味还重不重？要是太重就进家门，玛茜又要嫌我吓着她那窝宝贝小鸡了。",
+          "正拿浮木给贝儿削小帆船呢，这丫头非要我刻一条长翅膀的大鲸鱼，可难倒我这双粗手了。",
+          "年轻时总觉得外头的大洋才够劲，现在每天傍晚看见镇上的灯火亮起来，才觉得脚踩在陆地上最踏实。"
+        ],
+        "friend": [
+          "教你个老水手的看天诀窍：只要早上海鸥贴着水面低飞，下午准有雨，地里的庄稼就不用费劲挑水浇了。",
+          "老怀特船长和芬恩那小子都很喜欢你，咱们海边这几个人脾气对路，以后出海兜风算你一个！",
+          "玛茜今早给我装了两大块肉饼当午饭，来，分你一半，咱们坐在栈桥边吹着海风吃！"
+        ],
+        "close": [
+          "我跑了半辈子船，见过无数码头的过客，像你这么实诚投缘的朋友，一只手都数得过来。",
+          "这枚旧罗盘跟了我二十年，现在我不跑远洋了，留给你在森林和后山认路用，保准不迷航！",
+          "不管你在农场干得多累，只要听见海浪声，就来找老哥喝一杯，天大的风浪咱们也能扛过去。"
+        ]
+      },
+      "giftReaction": {
+        "loved": [
+          "好肥的海鲷！拿盐巴抹一抹直接架在炭火上烤，配麦酒简直是神仙日子，太够意思了！",
+          "哈哈，个头这么足的大蒜！出海人就爱这口辛辣提神的劲儿，谢啦！",
+          "够辣够劲的红辣椒！今晚让玛茜拿它炖鱼汤，喝一口从喉咙暖到脚底板！"
+        ],
+        "liked": [
+          "好东西！不管是出海带在船上当干粮，还是拿来修船都顶用，谢了兄弟！",
+          "爽快！我海克就喜欢这种实实在在的礼物！"
+        ],
+        "neutral": [
+          "送我的？哈哈，那我就不客气地收下了！",
+          "有心啦，谢了！"
+        ],
+        "disliked": [
+          "嘶……这玩意儿太娇气了，我这双拉缆绳的粗手一捏就坏，你还是送别人吧。"
+        ],
+        "birthday": [
+          "哈哈，你还记着老哥的生日呢！今晚红砖酒馆的账全算我的，咱们不醉不归！",
+          "玛茜给我织了新护腕，贝儿送了我一串歪歪扭扭的贝壳项链，再加上你的大礼，今年这生日过得太敞亮了！"
+        ]
+      },
+      "context": {
+        "morning": [
+          "早！刚帮玛茜把最沉的两捆干草扛进棚里，这就准备去码头了。",
+          "早上出门前玛茜千叮咛万嘱咐，晚上不许在酒馆贪杯。"
+        ],
+        "sunny": [
+          "晴天海面像块大蓝玻璃似的，最适合给船底重新刷一层防漏桐油。",
+          "海风吹在身上舒坦吧？在这儿待上一会儿，什么烦心事都被吹跑了。"
+        ],
+        "evening": [
+          "巴克！给我和这位小友满上两杯麦酒，再切一盘蒜香烤鱼！",
+          "金斯利那老小子一喝点酒就开始夸他老婆烤的面包，我都听他念叨八百遍了，哈哈哈！",
+          "回屋前先在门口棕垫上把靴子底蹭三遍……行，这下玛茜挑不出毛病了！"
+        ],
+        "rain": [
+          "下雨天起涌浪，我得先把码头那几条小船的缆绳多绕两道死结才放心。",
+          "雨天出不了海，正好坐在屋里听着雨声给贝儿雕小木头海鸥。"
+        ]
+      },
+      "smalltalk": [
+        "灯塔的老怀特年轻时可是这一片海域出了名的老船长。当年我刚上船当水手那会儿，就是听着他的航海故事长大的。他平时话少，你要是带条新鲜的**海鲷**或者森林里的**野蘑菇**去灯塔陪他坐坐，他准高兴。",
+        "芬恩那小家伙别看年纪小，水性好、性子也沉得住气。每次钓上好鱼，他自己舍不得吃，总要先拎到码头给我和老怀特一人分一条。",
+        "在我们家，地位最高的是玛茜，排第二的是贝儿，排第三的是后院那群下蛋母鸡，我顶多算个排第四的船长。不过有一说一，玛茜熬的奶油海鲜浓汤，全天下找不到第二碗这么香的。",
+        "我平时在码头歇脚的时候喜欢看两页《航海旧闻》。结果每次去图书馆还书，薇拉那丫头都要捏着书脊往桌上一抖，抖出两粒海沙来，再用那种冷飕飕的眼神看我一眼，看得我这老水手都直摸鼻子。",
+        "别看我手掌全是拉缆绳磨出来的老茧，其实拿小刀削木头雕小玩意儿稳当得很。家里窗台上摆的那一排小木船、小鲸鱼和小母鸡，全是我闲下来一刀刀削出来的。",
+        "说出来你别笑话，我能在十几米高的大浪里掌舵面不改色，但要让我爬上北高地钟楼顶上往下看，我这腿肚子还真有点发软。大概脚底下不是水，心里就没底吧。",
+        "我干活的时候喜欢哼以前在船上学来的号子，结果贝儿那丫头全学会了，现在每天早上喂小鸡的时候都在后院扯着嗓子唱水手号子，把玛茜气得直笑。",
+        "巴克那家伙手艺好、嘴又严，晚上在红砖酒馆喝上两杯，不管心里有什么疙瘩都能在热汤里化开。他后厨每天都得用大量的**番茄**和**大蒜**。",
+        "跑船的人嘴重，平时最馋的就是肥美的**海鲷**，再配上辛辣够味的**大蒜**和**辣椒**，吃着才过瘾！",
+        "芬恩那孩子一旦握住鱼竿就顾不上回家做饭。你要是路过码头或湖边，塞给他一块扎实顶饱的**面包**，或者跟他聊聊怎么钓**河鲈**，他眼睛一下子就亮了。"
+      ],
+      "special": [
+        {
+          "condition": "first_visit",
+          "line": "哈哈，你就是新来农场的年轻人吧！我叫海克，常年在海滩码头这边看船打渔。以后想看潮水风向，或者晚上想找人喝酒碰杯，尽管来找我！"
+        },
+        {
+          "condition": "absent_5_days",
+          "line": "好几天没在镇上和海边见着你，我还以为你偷偷借了条小船出海远航去了呢！平安无事就好！"
+        },
+        {
+          "condition": "player_broke",
+          "line": "兜里没几个钢镚儿了吧？海上跑船谁没遇过空网迎风的日子！来，这两条刚上岸的鲜鱼拎回去烤了吃，千万别跟老哥见外！"
+        },
+        {
+          "condition": "board_completed",
+          "line": "广场那个大工程修得太漂亮了！连在海上远远望过来都显得咱们海湾镇精神了不少，今晚必须去巴克那儿多喝一杯庆贺庆贺！"
+        }
+      ]
+    },
+    "appearanceLabel": "壮年水手海魂大衣装",
+    "visualDescription": "海克体格高大健硕，有着长年海风吹拂出的古铜色皮肤与爽朗的笑容，头上戴着镶金锚徽章的蓝白水手帽。他内穿经典的蓝白条纹海魂衫，外披一件敞怀的深藏青防风航海短大衣，左肩盘着一圈麻绳，脚蹬防水高帮皮靴。",
+    "appearance": {
+      "gender": "male",
+      "body": "human",
+      "proportion": "ratio3",
+      "voxelStyle": "outline",
+      "worldHeight": 1.98,
+      "tiltDeg": 12,
+      "stretch": {
+        "height": 1,
+        "shoulder": 1.2,
+        "waist": 1.12,
+        "hip": 1,
+        "armLength": 1,
+        "armThick": 1.18,
+        "legLength": 1,
+        "legThick": 1,
+        "headSize": 1
+      },
+      "skin": "#a66f46",
+      "faceShape": "softSquare",
+      "features": {
+        "eyeStyle": "sharp",
+        "eyeColor": "#1f4e78",
+        "mouthStyle": "big_smile",
+        "blush": false
+      },
+      "expression": "neutral",
+      "outfit": {
+        "hairStyle": "short",
+        "hairColor": "#3d291a",
+        "headwear": [
+          "npc_sailor_cap"
+        ],
+        "innerwear": "male_trunks",
+        "innerColor": "#cfd6e0",
+        "top": "npc_sailor_coat",
+        "bottom": "pants",
+        "shoes": "biker_boots",
+        "faceAcc": [
+          "npc_sailor_beard"
+        ],
+        "neckAcc": [],
+        "backAcc": [],
+        "waistAcc": [],
+        "tailAcc": "none",
+        "wristAcc": "none",
+        "handAcc": "none"
+      }
+    }
+  },
+  {
+    "id": "npc_10",
+    "name": "贝儿",
+    "role": "牧场主与水手家的女儿",
+    "ageGroup": "child",
+    "gender": "female",
+    "birthday": {
+      "season": "winter",
+      "day": 2
+    },
+    "home": {
+      "map": "town",
+      "place": "house_west_2"
+    },
+    "workplace": {
+      "map": "town",
+      "place": "plaza_notice_board"
+    },
+    "relations": [
+      {
+        "targetId": "npc_08",
+        "label": "母亲"
+      },
+      {
+        "targetId": "npc_09",
+        "label": "父亲"
+      },
+      {
+        "targetId": "npc_03",
+        "label": "跟班小竹马玩伴"
+      }
+    ],
+    "personaCard": {
+      "summary": "海克与玛茜的女儿，元气满满的假小子孩子王。讨厌穿裙子和系蝴蝶结，给家里的母鸡起名叫「大副」「舵手」，下午拉着托比满镇探险、把贝壳塞满托比书包；表面天不怕地不怕，但下雨打雷夜里要抱爸爸雕的小木船才睡得着。",
+      "speechStyle": "清脆响亮、蹦蹦跳跳的孩童船长语气，爱封人为「副船长」，苦大仇深地抗拒妈妈夹给她的胡萝卜。",
+      "avoids": [
+        "怯生",
+        "娇气哭鼻子"
+      ]
+    },
+    "secrets": [],
+    "giftTastes": {
+      "loved": [
+        "甜瓜",
+        "向日葵",
+        "草莓"
+      ],
+      "liked": [
+        "石英",
+        "银汉鱼",
+        "面包",
+        "野浆果"
+      ],
+      "disliked": [
+        "胡萝卜",
+        "四季豆",
+        "花椰菜"
+      ]
+    },
+    "schedule": {
+      "default": [
+        {
+          "from": 360,
+          "to": 660,
+          "map": "town",
+          "place": "house_west_2",
+          "activity": "在家玩耍"
+        },
+        {
+          "from": 660,
+          "to": 1020,
+          "map": "town",
+          "place": "plaza_notice_board",
+          "activity": "广场玩耍"
+        },
+        {
+          "from": 1020,
+          "to": 1320,
+          "map": "town",
+          "place": "house_west_2",
+          "activity": "回家"
+        }
+      ]
+    },
+    "dialogue": {
+      "greeting": {
+        "stranger": [
+          "喂！你就是新搬来大农场的人吗？",
+          "你农场里有没有养大狗或者会飞的动物呀？",
+          "我叫贝儿！我爸爸是全镇最厉害的水手！"
+        ],
+        "known": [
+          "你看你看！这是我刚在礁石边捡到的老虎斑纹贝壳，超厉害吧！",
+          "托比走得太慢啦，我等他半天他才从杂货铺出来。",
+          "你今天要去森林还是去后山矿洞？带我一个好不好？"
+        ],
+        "familiar": [
+          "早上妈妈又逼我喝了一大碗热牛奶、还要我把鸡舍门口扫干净才放我出来。",
+          "托比那家伙胆子太小了，看见一只大青蛙都要躲到我身后去，不过他会帮我背装满石头的书包！",
+          "我封你当我们『海湾探险队』的副船长！托比是大副兼后勤！"
+        ],
+        "friend": [
+          "来，这个最大的螺旋海螺送给你！贴在耳朵上能听见大海轰隆隆的声音哦！",
+          "我和托比在广场钟楼后面的灌木丛里藏了个秘密百宝箱，里面装的都是亮晶晶的石头，只带你一个人去看！",
+          "妈妈说要是今天我不把衣服弄脏，晚上就给我烤加了好多蜂蜜的甜瓜块，你晚上也来我家吃吧！"
+        ],
+        "close": [
+          "我决定了，等我长大了，一边要当开大船的船长，一边要当像你一样威风的农场主！",
+          "只要你来找我们玩，连平时最害羞的托比都会高兴得蹦起来！",
+          "这颗最圆最白的海滩鹅卵石是我攒了一整年的头号宝贝，现在归你保管啦，副船长！"
+        ]
+      },
+      "giftReaction": {
+        "loved": [
+          "哇——是又香又甜的大甜瓜！比蜂蜜还要甜，你太厉害啦，副船长！",
+          "好大一朵向日葵！举在手里就像举着一个小太阳一样，我超喜欢！",
+          "红彤彤的草莓！我要分两颗给托比，剩下的全都一口气吃光光！"
+        ],
+        "liked": [
+          "亮晶晶的石头！正好可以放进我的秘密百宝箱里，谢谢你！",
+          "太好啦，正好跑了一下午肚子饿了，谢谢你！"
+        ],
+        "neutral": [
+          "送给我的吗？好耶，那我先塞进口袋里——哎呀口袋装不下了，待会儿塞托比书包里！",
+          "谢谢你！"
+        ],
+        "disliked": [
+          "咦——我最讨厌这个了！你怎么跟妈妈一样拿这个来哄我呀，不要不要！"
+        ],
+        "birthday": [
+          "今天是我过生日！妈妈一早没让我扫鸡舍，爸爸还给我削了一艘带三根桅杆的大木船，现在又收到你的礼物，太开心啦！",
+          "谢谢你记得我的生日！明年、后年我们也要一起在海湾镇探险哦！"
+        ]
+      },
+      "context": {
+        "morning": [
+          "早呀！我正帮妈妈喂小鸡呢，『大副』和『水手长』今天抢食可凶了！",
+          "只要把这一小筐干草铺完，我就可以去找托比玩啦！"
+        ],
+        "sunny": [
+          "太阳出来咯！今天要去抓蝴蝶还是去海边翻小螃蟹呢？",
+          "奥古斯镇长爷爷又在那边背着手看我们了，我得把掉在地上的贝壳赶紧捡起来！"
+        ],
+        "evening": [
+          "啊——妈妈已经在院子门口喊我名字了，再不回去洗手就要挨批评啦！",
+          "爸爸从码头回来了！他说今晚要接着给我讲海上遇到大章鱼的故事！"
+        ],
+        "rain": [
+          "好无聊哦……下雨天妈妈把我的小雨靴藏起来了，不准我去外头踩泥水坑。",
+          "不知道托比今天在家里看什么动画片，好想去找他玩呀。"
+        ]
+      },
+      "smalltalk": [
+        "我家后院那几只大母鸡，名字全是我起的！领头最胖的那只叫『大副』，羽毛最亮的那只叫『舵手』，还有一只总爱往草垛顶上飞的叫『瞭望员』！",
+        "托比虽然跑得慢、胆子也有点小，但他脾气最好了。每次我口袋里装不下的贝壳和漂亮石头，他都会主动拉开小书包让我往里装，从来不嫌沉。",
+        "我最喜欢跟托比回他们家杂货铺了！只要我们在门口喊一声『麦琪阿姨好』，麦琪阿姨就会笑眯眯地从烤炉边拿两个热乎乎的果酱小面包塞给我们吃。",
+        "上回我在广场喷泉边把我捡的二十个贝壳排成一条弯弯曲曲的海蛇，结果奥古斯镇长爷爷路过看见了，非蹲下来帮我排成了左右一模一样的两竖排……排得那么整齐，一点都不像海蛇了嘛！",
+        "薇拉姐姐的图书馆里虽然有海底大怪兽的图画书，但规矩可严了。上回我把一只装在小玻璃瓶里的活寄居蟹带进去想给托比看，还没掏出来就被薇拉姐姐发现了，吓得我赶紧踮着脚尖溜了出来。",
+        "我不喜欢穿裙子，也不喜欢扎那种一跑就散开的蝴蝶结发带。还是短裤和运动鞋最方便，爬树翻矮墙都不会钩住！",
+        "你可不许跟托比说啊……其实每次下大雨打雷的时候，我还是有点害怕的，晚上非得把爸爸雕的小木船抱在枕头边才睡得着。",
+        "妈妈每天晚饭都要往我碗里夹一大块**胡萝卜**和**花椰菜**，说吃了能长高。可是胡萝卜有一股怪味儿，我每次想偷偷拨到爸爸碗里，都会被妈妈抓个正着！",
+        "要是每天晚饭不用吃蔬菜，光吃甜甜的**甜瓜**和**草莓**，再在窗台上插一朵大大的**向日葵**，那该多幸福呀！",
+        "爸爸最喜欢吃妈妈用**辣椒**和**大蒜**烧的**海鲷**，每次都能就着喝两大杯麦酒；妈妈最喜欢金灿灿的**玉米**和大**南瓜**，你拿去送给她，她准能夸你半天！"
+      ],
+      "special": [
+        {
+          "condition": "first_visit",
+          "line": "哇，你就是新搬来农场的邻居呀！我叫贝儿！以后你在路上要是捡到奇形怪状的漂亮石头或者大贝壳，记得拿来跟我换情报哦！"
+        },
+        {
+          "condition": "absent_5_days",
+          "line": "副船长！你这几天跑哪儿去啦？我和托比在广场等了你好几天，还以为你一个人偷偷去深林里找宝藏了呢！"
+        },
+        {
+          "condition": "player_broke",
+          "line": "咦，你看上去怎么没精打采的，是不是跟托比被扣光了零花钱一样呀？呶，这几颗我攒着的野浆果和水果糖分给你，本船长给你补充体力！"
+        },
+        {
+          "condition": "board_completed",
+          "line": "哇——广场修得像城堡一样威风！我刚才想爬到新栏杆上去当瞭望员，结果被奥古斯镇长爷爷一眼就瞄见啦，哈哈哈！"
+        }
+      ]
+    },
+    "appearanceLabel": "元气假小子海滩探险装",
+    "visualDescription": "小女孩贝儿有着健康的小麦色皮肤，扎着一对高高翘起的亮橘棕色双马尾，头上戴着一顶插着海鸥羽毛的小草帽。她身穿印着小船锚图案的珊瑚橙短袖与磨白牛仔短裤，斜背装贝壳的帆布小挎包，膝盖上贴着创可贴，脚穿轻便运动鞋。",
+    "appearance": {
+      "gender": "female",
+      "body": "human",
+      "proportion": "chibi25",
+      "voxelStyle": "outline",
+      "worldHeight": 1.44,
+      "tiltDeg": 12,
+      "stretch": {
+        "height": 0.9,
+        "shoulder": 0.92,
+        "waist": 1,
+        "hip": 1,
+        "armLength": 1,
+        "armThick": 1,
+        "legLength": 1,
+        "legThick": 1,
+        "headSize": 1.1
+      },
+      "skin": "#e4b892",
+      "faceShape": "chibi",
+      "features": {
+        "eyeStyle": "starry",
+        "eyeColor": "#2874a6",
+        "mouthStyle": "big_smile",
+        "blush": true
+      },
+      "expression": "neutral",
+      "outfit": {
+        "hairStyle": "twintails",
+        "hairColor": "#c95924",
+        "headwear": [
+          "npc_belle_straw_hat"
+        ],
+        "innerwear": "sport_set",
+        "innerColor": "#f3f5f8",
+        "top": "npc_belle_tshirt",
+        "bottom": "npc_belle_shorts",
+        "shoes": "sneakers",
+        "faceAcc": [],
+        "neckAcc": [],
+        "backAcc": [],
+        "waistAcc": [],
+        "tailAcc": "none",
+        "wristAcc": "none",
+        "handAcc": "none"
+      }
+    }
+  },
+  {
+    "id": "npc_11",
+    "name": "奥古斯",
+    "role": "钟楼市政厅镇长",
+    "ageGroup": "middle",
+    "gender": "male",
+    "birthday": {
+      "season": "autumn",
+      "day": 22
+    },
+    "home": {
+      "map": "town",
+      "place": "town_hall"
+    },
+    "workplace": {
+      "map": "town",
+      "place": "town_hall"
+    },
+    "relations": [
+      {
+        "targetId": "npc_12",
+        "label": "傍晚常去喝半杯刻度麦酒的酒馆老友"
+      },
+      {
+        "targetId": "npc_01",
+        "label": "常聊镇上商业物价的商户代表"
+      }
+    ],
+    "personaCard": {
+      "summary": "坐镇北高地钟楼市政厅的中年镇长。讲究体面与准点，务实不官僚，有可爱的老派对称强迫症（看到贝儿乱丢贝壳或瓦特乱摆零件就忍不住按大小对称排好）；喜欢擦拭老怀表，因拿尺子量花枝定时浇水成了养死花的「植物杀手」。",
+      "speechStyle": "沉稳端正的中年男声，坚持手写公文，对对称、准点与小镇公共建设充满热情。",
+      "avoids": [
+        "贪污受贿",
+        "虚头巴脑的政绩官腔"
+      ]
+    },
+    "secrets": [],
+    "giftTastes": {
+      "loved": [
+        "河鲈",
+        "南瓜",
+        "蓝爵"
+      ],
+      "liked": [
+        "防风草",
+        "玉米",
+        "面包",
+        "海鲷"
+      ],
+      "disliked": [
+        "石头",
+        "野蘑菇",
+        "铜矿"
+      ]
+    },
+    "schedule": {
+      "default": [
+        {
+          "from": 360,
+          "to": 720,
+          "map": "town",
+          "place": "town_hall",
+          "activity": "处理镇务"
+        },
+        {
+          "from": 720,
+          "to": 960,
+          "map": "town",
+          "place": "plaza_notice_board",
+          "activity": "巡视广场与商街"
+        },
+        {
+          "from": 960,
+          "to": 1140,
+          "map": "town",
+          "place": "shop_tavern",
+          "activity": "与镇民寒暄"
+        },
+        {
+          "from": 1140,
+          "to": 1320,
+          "map": "town",
+          "place": "town_hall",
+          "activity": "回市政厅"
+        }
+      ]
+    },
+    "dialogue": {
+      "greeting": {
+        "stranger": [
+          "欢迎来到海湾镇，年轻人。农场那边的屋舍还住得习惯吗？",
+          "镇上的公共事务与建设需求都张贴在中心广场的公告栏上，有空可以多留意。",
+          "按咱们镇的老规矩，邻里之间最重守时与互助。"
+        ],
+        "known": [
+          "我刚在农场东口看了一眼，你把那片荒地开垦得很规整，田垄对齐得尤其让人舒心。",
+          "听金斯利说你买卖东西一向守信，这很好。",
+          "北高地风大，上市政厅和图书馆这边来的时候记得扣好领口。"
+        ],
+        "familiar": [
+          "你看广场喷泉左边那盆花，是不是比右边那盆往外偏了两寸？不行，我得去挪正。",
+          "钟楼的大摆钟我每周都要亲自上去校对一次，慢一秒我这心里都像猫抓似的。",
+          "当镇长没什么大不了的，无非是每天替大家看看路灯亮不亮、石板路松没松。"
+        ],
+        "friend": [
+          "说实话，有时候在市政厅写一整天公文，还不如傍晚去巴克那儿听海克吹牛来得自在。",
+          "我这人一辈子没学会侍弄花草，偏偏又喜欢看花，只能常去克莱儿店里买两支蓝爵插在办公桌上。",
+          "自从你来了之后，镇上的年轻人们干劲都足了不少，老怀特前天还跟我夸你呢。"
+        ],
+        "close": [
+          "我年纪一天天大了，以前总担心这冷清的石砖小镇留不住年轻人……看到你在农场扎下根，我这颗心才算彻底落进肚子里。",
+          "市政厅二楼那间视野最好的露台平时不对外开放，你要是干活累了想俯瞰全镇的海景，随时上来，我给你泡茶。",
+          "海湾镇能有你这样一位农场主，是我奥古斯任上最引以为傲的事。"
+        ]
+      },
+      "giftReaction": {
+        "loved": [
+          "姿态这么端正、色泽这么高雅的蓝爵！插在市政厅的铜花瓶里再合适不过了，太感谢你了！",
+          "条形极其匀称的肥美河鲈！用来做今晚招待贵客的主菜既有体面又美味，你有心了！",
+          "圆润饱满、左右几乎完全对称的大南瓜！看着就让人神清气爽，这是一份极好的礼物。"
+        ],
+        "liked": [
+          "很扎实、很守本分的好东西，谢谢你的心意。",
+          "品质相当不错，看得出你平时做事的认真劲儿。"
+        ],
+        "neutral": [
+          "送给我的？多谢，礼轻情意重。",
+          "劳你费心了，我先收好。"
+        ],
+        "disliked": [
+          "咳……这件东西恐怕不太适合摆在市政厅里，你还是收回吧。"
+        ],
+        "birthday": [
+          "难为你还记得老夫的生日。我本不想声张，只想按平时的作息度过，但收到你的贺礼，心里确实暖和得很。",
+          "巴克一早让人送来了炖肉，薇拉送了一支新钢笔，再加上你的心意，今年这岁数涨得很值当。"
+        ]
+      },
+      "context": {
+        "morning": [
+          "早安。刚听完六点的晨钟，音准分毫不差，今天也是个有条理的好日子。",
+          "上午得把这季度的河道修缮预算核对完，字迹可得写工整。"
+        ],
+        "sunny": [
+          "大晴天的石砖路走起来最踏实，就是广场落叶得按左右对称扫进筐里才好看。",
+          "商街今天挺热闹，金斯利门口的货筐要是能摆得再齐整一点就完美了。"
+        ],
+        "evening": [
+          "忙完一天的公务，来巴克这儿喝上半杯温麦酒——多一滴不行，少一滴不够。",
+          "听大家伙儿在酒馆里说说笑笑的，比看多少份漂亮的市政报告都让人踏实。",
+          "夜深了，再检查一遍钟楼的发条就可以歇息了。"
+        ],
+        "rain": [
+          "下雨天最挂心的是东边河道和石拱桥下的排水口，可别被枯枝堵住了。",
+          "阴雨天关节容易发僵，我就留在办公桌前擦擦旧怀表、整理下老档案。"
+        ]
+      },
+      "smalltalk": [
+        "海克家那个叫贝儿的小丫头，真是让我又好气又好笑。我刚让杂役把中心广场扫得干干净净，她跑过去兜里漏了一地花花绿绿的贝壳。我蹲那儿帮她按大小个头排成了整齐的两列，她居然还嫌我把她的『海蛇』给排丑了。",
+        "瓦特那年轻人的脑子确实好使，镇上的水车发电全靠他。可他干起活来实在太不讲究章法了！上回在河边修水泵，大大小小的扳手和螺丝扔了一地，我路过实在看不下去，蹲下来帮他按长短顺序列好，结果他反倒找不着零件了。",
+        "我每天傍晚去红砖酒馆，只喝巴克给我倒的半杯麦酒，刚好到玻璃杯的第三道刻度线。巴克跟我是几十年的老交情了，倒酒从来不需要拿尺子量，一倒一个准。",
+        "金斯利虽然成天把账本挂在嘴边，但大是大非上从来不含糊。每年冬天镇上修补路灯和石桥，他都是第一个按批发价把物资捐出来的。",
+        "我平时没什么大开销，唯一的嗜好就是收集和擦拭老怀表。听着齿轮严丝合缝地滴答走动，一秒不多、一秒不少，就会觉得这世上的事也该这么守规矩才对。",
+        "说来惭愧，我虽然喜欢在窗台摆花，自己却是出了名的『植物杀手』。因为我总忍不住拿尺子去量花枝长歪了没有，每天定时定量倒水，结果养一盆蔫一盆……后来克莱儿温和地劝我还是直接买切花插瓶吧。",
+        "不管现在打字机多方便，市政厅的公告我还是坚持用钢笔手写。字写得端不端正，一眼就能看出办事的人心静不静。",
+        "海边的老怀特是我最敬重的人。三十年如一日，每天日落前一刻钟准时点亮灯塔，从来没有误过一次点。有他在南岸守着，我这镇长当得省心多了。",
+        "办公桌上要是能有一支端庄的**蓝爵**，晚饭餐盘里有一条煎得金黄的**河鲈**或一盅甜**南瓜**，这一天就堪称完满了。",
+        "巴克那家伙整天琢磨他那锅老汤，最稀罕上好的**海鲷**和红透的**番茄**；至于在北高地替我管着镇志档案的薇拉，送她干净的**郁金香**或**蓝莓**准没错。"
+      ],
+      "special": [
+        {
+          "condition": "first_visit",
+          "line": "你好，我是海湾镇的镇长奥古斯。很高兴看到有充满朝气的年轻人来接手西边那片公共农场。如果在镇上遇到任何难处，市政厅的大门随时为你敞开。"
+        },
+        {
+          "condition": "absent_5_days",
+          "line": "有四五天没在镇街上看到你的身影了。农场事务再繁忙，也别忘了常来镇上走动，大家都很惦记你。"
+        },
+        {
+          "condition": "player_broke",
+          "line": "年轻人，万事开头难，垦荒初期资金周转不开是常有的事。这包干粮是从市政厅的『新农夫扶持备用金』里支出的，放心拿着，不丢体面。"
+        },
+        {
+          "condition": "board_completed",
+          "line": "太出色了！广场公告栏的公共建设项目能这么快圆满竣工，你功不可没。你看现在这对称又气派的格局，真是咱们海湾镇的门面！"
+        }
+      ]
+    },
+    "appearanceLabel": "老派体面丝绒礼服西装",
+    "visualDescription": "奥古斯镇长身材微胖挺拔，灰棕掺银的短发梳得一丝不苟，嘴唇上方留着左右绝对对称的八字胡，头上戴着一顶端正的深色礼帽。他身穿完全左右对称的深酒红丝绒西装外套与暗格纹马甲，领口系着端正的金色领结，胸袋插着折叠整齐的白手帕，左手稳稳端着一只白瓷金边咖啡杯。",
+    "appearance": {
+      "gender": "male",
+      "body": "human",
+      "proportion": "ratio3",
+      "voxelStyle": "outline",
+      "worldHeight": 1.94,
+      "tiltDeg": 12,
+      "stretch": {
+        "height": 1,
+        "shoulder": 1.15,
+        "waist": 1.14,
+        "hip": 1,
+        "armLength": 1,
+        "armThick": 1,
+        "legLength": 1,
+        "legThick": 1,
+        "headSize": 1
+      },
+      "skin": "#f0c9a8",
+      "faceShape": "softSquare",
+      "features": {
+        "eyeStyle": "sharp",
+        "eyeColor": "#4a5d73",
+        "mouthStyle": "line",
+        "blush": false
+      },
+      "expression": "neutral",
+      "outfit": {
+        "hairStyle": "short",
+        "hairColor": "#706b66",
+        "headwear": [
+          "npc_mayor_tophat"
+        ],
+        "innerwear": "male_trunks",
+        "innerColor": "#cfd6e0",
+        "top": "npc_mayor_suit",
+        "bottom": "npc_charcoal_trousers",
+        "shoes": "dress_shoes",
+        "faceAcc": [
+          "npc_mayor_mustache"
+        ],
+        "neckAcc": [],
+        "backAcc": [],
+        "waistAcc": [],
+        "tailAcc": "none",
+        "wristAcc": "none",
+        "handAcc": "npc_porcelain_coffee"
+      }
+    }
+  },
+  {
+    "id": "npc_12",
+    "name": "巴克",
+    "role": "红砖酒馆老板（父亲）",
+    "ageGroup": "middle",
+    "gender": "male",
+    "birthday": {
+      "season": "winter",
+      "day": 16
+    },
+    "home": {
+      "map": "town",
+      "place": "shop_tavern"
+    },
+    "workplace": {
+      "map": "town",
+      "place": "shop_tavern"
+    },
+    "relations": [
+      {
+        "targetId": "npc_13",
+        "label": "引以为傲的调酒师女儿"
+      },
+      {
+        "targetId": "npc_01",
+        "label": "早上砍价、晚上喝酒的老伙计"
+      },
+      {
+        "targetId": "npc_09",
+        "label": "常供海鱼的酒馆常客老友"
+      }
+    ],
+    "personaCard": {
+      "summary": "经营红砖酒馆与旅社的中年大厨老板、菲娅的父亲。厨艺扎实，恪守酒馆树洞「过夜忘」规矩；每天早上找金斯利为抹零头斗嘴五分钟，打烊后最爱烫水泡脚听老爵士乐打盹，嘴上嫌女儿调的果饮花哨，心里比谁都骄傲。",
+      "speechStyle": "温和厚重的烟嗓，慢而稳，常招呼人喝碗热汤暖胃。",
+      "avoids": [
+        "外传客人酒后胡话",
+        "劝酒"
+      ]
+    },
+    "secrets": [],
+    "giftTastes": {
+      "loved": [
+        "海鲷",
+        "大蒜",
+        "番茄"
+      ],
+      "liked": [
+        "土豆",
+        "辣椒",
+        "河鲈",
+        "野蘑菇"
+      ],
+      "disliked": [
+        "石英",
+        "石头",
+        "铜矿"
+      ]
+    },
+    "schedule": {
+      "default": [
+        {
+          "from": 360,
+          "to": 660,
+          "map": "town",
+          "place": "shop_general",
+          "activity": "采购酒馆食材"
+        },
+        {
+          "from": 660,
+          "to": 1320,
+          "map": "town",
+          "place": "shop_tavern",
+          "activity": "经营酒馆"
+        }
+      ]
+    },
+    "dialogue": {
+      "greeting": {
+        "stranger": [
+          "进来坐，外面风凉，喝碗热汤还是来杯麦酒？",
+          "点果饮找吧台的菲娅，点炖肉和烤鱼跟我说就行。",
+          "新来农场的？干完活累了随时过来歇脚。"
+        ],
+        "known": [
+          "来啦，角落那张安静的桌子刚擦干净。",
+          "今天后厨的炖肉多放了点黑胡椒，闻着香吧？",
+          "看你这身汗，我让菲娅先给你倒杯凉水消消暑。"
+        ],
+        "familiar": [
+          "今早去金斯利那儿进面粉和大蒜，我俩又为了抹掉两个铜板的零头斗了半天嘴，哈哈，其实不吵两句还觉得一天没开始呢。",
+          "菲娅那丫头又在吧台折腾她那些五颜六色的新果饮了……嘴上不说，其实镇上年轻人都冲着她那手绝活来的。",
+          "开酒馆几十年，什么脾气的客人都见过，只要进了我这扇红砖门，大家就都能踏实吃口热乎饭。"
+        ],
+        "friend": [
+          "锅底最入味的那块牛腩我用小砂锅给你单独盛出来了，趁热吃。",
+          "菲娅她妈妈走得早，这丫头从小在酒馆长凳上长大，性子比男孩还泼辣。有你们这些同龄朋友常来陪她说话，我这当爹的看着也高兴。",
+          "雷恩那小子刚才躲在最里面的桌角吃辣炖肉，被辣得直吸气还死活不肯要冰水，年轻人的面子哟。"
+        ],
+        "close": [
+          "哪怕哪天你忙到半夜酒馆打烊了，只要拍两下后厨的小木窗，大叔随时给你起锅下碗热面。",
+          "我这本写了三十年的老菜谱，连菲娅都懒得看，不过里面记着的各种鱼汤火候，我倒是很乐意全教给你。",
+          "看着你和菲娅他们几个年轻人在镇上热热闹闹的，我就觉得这间老酒馆还能再开三十年。"
+        ]
+      },
+      "giftReaction": {
+        "loved": [
+          "瞧这海鲷的鱼鳃鲜红发亮，绝对是刚出水不久的尖货！今晚就用它做招牌炭烤全鱼，太谢了！",
+          "辛辣味这么正的紫皮大蒜！不论是爆锅还是烤着配肉吃都是一绝，你可太懂后厨的门道了！",
+          "红透了的大番茄，沙瓤多汁，拿来熬浓汤都不用加一点糖提鲜，真是好东西！"
+        ],
+        "liked": [
+          "好食材！炖进大锅里准能香飘半条街，大叔就不客气了。",
+          "成色很扎实，今晚来酒馆，我用这个给你加道小菜！"
+        ],
+        "neutral": [
+          "送我的？多谢多谢，我先收在吧台底下。",
+          "有心了，进屋喝杯水吧。"
+        ],
+        "disliked": [
+          "哈哈，这东西可没法下锅炖汤啊，你还是自己留着用吧。"
+        ],
+        "birthday": [
+          "哟，你还记着我这老厨子的生日！平时都是我伺候全镇人的胃口，今天收到你的礼，心里比喝了陈年麦酒还暖和！",
+          "菲娅一早神秘兮兮地给我调了杯热果茶，加上你这份厚礼，今天后厨的火都烧得比平时旺！"
+        ]
+      },
+      "context": {
+        "morning": [
+          "早！我正跟金斯利挑今天下锅的大蒜和土豆呢，这老伙计算盘打得比谁都精。",
+          "做菜要想味儿正，早上的食材必须亲自上手一棵棵挑。"
+        ],
+        "sunny": [
+          "下午客少，正是用文火慢吊鱼骨高汤的时候，急不得。",
+          "把后院的窗子支开，让阳光晒晒刚洗好的酒杯。"
+        ],
+        "evening": [
+          "一到傍晚，海克的大嗓门、金斯利的叹气声全聚齐了，这才是酒馆该有的动静。",
+          "奥古斯镇长那半杯到第三道刻度线的麦酒已经端上去了，分毫不差。"
+        ],
+        "rain": [
+          "下雨天大家身上都潮乎乎的，我今天在炖汤里多拍了两头大蒜驱寒。",
+          "听着外头的雨声守着热灶台，是厨子最舒坦的时候。"
+        ]
+      },
+      "smalltalk": [
+        "我和金斯利每天早上的砍价，那叫保留节目。我非要他抹掉两个铜板，他非要塞给我两颗歪脖子土豆抵账；等到了晚上他来我这儿喝酒，我再悄悄给他碗里多添一勺炖肉——几十年的老交情，都在这一来一回里呢。",
+        "菲娅总笑话我那本炖肉菜谱三十年没改过一个字，可镇上大叔大爷们就认我这口老味道。不过话说回来，她用**蔓越莓**和**蓝莓**调出来的那些新式果饮，连平时最挑剔的奥古斯镇长喝了都直点头。",
+        "海克只要出海打了大鱼，头一条准是送回家给玛茜，第二条就拎来我这酒馆换酒喝。他这人豪爽，就是一喝高了就要拉着人比划当年在海上见过的十米大浪，桌子都被他拍得直颤。",
+        "铁匠铺的雷恩年纪轻、脸皮薄，每次晚上来酒馆都挑最暗的角落坐，点一碗最辣的炖肉闷头吃。我看他打铁辛苦，每次都把肉块切得最大，还得假装是盛错了，不然那小子还不好意思收。",
+        "干厨子站了一辈子，我最大的享受就是打烊之后打一盆滚烫的热水泡脚，再听着收音机里滋滋啦啦的老爵士乐打个盹儿。菲娅每次看见都要给我披件外衣。",
+        "在酒馆当老板，最要紧的规矩就是『过夜忘』。客人们晚上喝多了跟我倒的苦水、吹的牛皮，我睡一觉醒来就全烂在肚子里，绝不往外传半句。",
+        "别看我拿菜刀切肉稳得很，以前菲娅小的时候衣服破了口子，也是我拿着绣花针一针针缝的。就是针脚粗得像蜈蚣爬，现在那丫头长大了，反过来帮我缝围裙了。",
+        "伍德那小伙子酒量浅，晚上来酒馆从来不喝烈酒，就爱点一杯热麦茶配烤土豆，笑呵呵地听海克他们吹牛。有他在桌边，气氛总是特融洽。",
+        "后厨最离不开的就是新鲜肥美的**海鲷**、提味增香的**大蒜**，还有熬汤顶梁柱的红**番茄**。有这三样在，我就能撑起整桌席面。",
+        "你要是想找菲娅聊天，带点新鲜的**草莓**、**蓝莓**或者**蔓越莓**去吧台，她准给你调杯绝活；至于金斯利，送他耐放的大**南瓜**或者**河鲈**最对他的算盘。"
+      ],
+      "special": [
+        {
+          "condition": "first_visit",
+          "line": "欢迎光临红砖酒馆！我是这儿的老板兼厨子巴克，吧台那边是我女儿菲娅。在农场干活累了饿了，随时过来喝碗热汤！"
+        },
+        {
+          "condition": "absent_5_days",
+          "line": "好几天没见你来酒馆露面了，海克和伍德昨晚喝酒还问起你呢。再忙也得按时吃热乎饭啊。"
+        },
+        {
+          "condition": "player_broke",
+          "line": "摸口袋干嘛？收起来！我巴克开了三十年酒馆，还没有让街坊饿着肚子走出这扇门的道理。来，这大碗热炖汤算我请客，趁热喝！"
+        },
+        {
+          "condition": "board_completed",
+          "line": "广场那个大工程修成了，今晚酒馆的客人比过节还多！我也多炖了两大锅浓汤，大家伙儿高兴，我也跟着痛快！"
+        }
+      ]
+    },
+    "appearanceLabel": "酒馆掌勺老板马甲半围裙装",
+    "visualDescription": "巴克有着微胖敦实的暖大叔体格，深棕短发间夹杂着少许白丝，下巴留着浓密的络腮胡渣。他身穿挽起袖子的白衬衫与炭黑酒保马甲，腰间系着一条厚实的深棕半身厨师围裙，腰侧插着擦杯白毛巾与木柄汤勺，整个人透着沉稳可靠的烟火气。",
+    "appearance": {
+      "gender": "male",
+      "body": "human",
+      "proportion": "ratio3",
+      "voxelStyle": "outline",
+      "worldHeight": 1.96,
+      "tiltDeg": 12,
+      "stretch": {
+        "height": 1,
+        "shoulder": 1.18,
+        "waist": 1.18,
+        "hip": 1,
+        "armLength": 1,
+        "armThick": 1.16,
+        "legLength": 1,
+        "legThick": 1,
+        "headSize": 1
+      },
+      "skin": "#e0b48d",
+      "faceShape": "softSquare",
+      "features": {
+        "eyeStyle": "sleepy_m",
+        "eyeColor": "#473121",
+        "mouthStyle": "smile",
+        "blush": false
+      },
+      "expression": "neutral",
+      "outfit": {
+        "hairStyle": "short",
+        "hairColor": "#4a3525",
+        "headwear": [],
+        "innerwear": "male_trunks",
+        "innerColor": "#cfd6e0",
+        "top": "npc_tavern_boss_vest",
+        "bottom": "npc_black_trousers",
+        "shoes": "dress_shoes",
+        "faceAcc": [
+          "npc_buck_beard"
+        ],
+        "neckAcc": [],
+        "backAcc": [],
+        "waistAcc": [],
+        "tailAcc": "none",
+        "wristAcc": "none",
+        "handAcc": "none"
+      }
+    }
+  },
+  {
+    "id": "npc_13",
+    "name": "菲娅",
+    "role": "红砖酒馆调酒师（女儿）",
+    "ageGroup": "youth",
+    "gender": "female",
+    "birthday": {
+      "season": "summer",
+      "day": 25
+    },
+    "home": {
+      "map": "town",
+      "place": "shop_tavern"
+    },
+    "workplace": {
+      "map": "town",
+      "place": "shop_tavern"
+    },
+    "relations": [
+      {
+        "targetId": "npc_12",
+        "label": "父亲"
+      },
+      {
+        "targetId": "npc_16",
+        "label": "常给她带森林野浆果做特调的巡林员朋友"
+      }
+    ],
+    "personaCard": {
+      "summary": "红砖酒馆老板巴克的女儿、吧台调酒师。性格明快飒爽，常劝客人别喝太多酒精伤身，最擅长用玛茜家的鲜奶和叶琳带来的森林野浆果调配丝滑鲜奶茶与特调果饮；手里闲不住爱转勺子，喜欢收集彩色玻璃瓶在窗台看光斑，讨厌后厨油烟和杀鱼刮鳞。",
+      "speechStyle": "轻快爽利的邻家姐姐腔调，常自称「姐姐」劝人少喝烈酒、安利自家的莓果奶茶与冰镇苏打。",
+      "avoids": [
+        "唯唯诺诺",
+        "讨好卖笑"
+      ]
+    },
+    "secrets": [],
+    "giftTastes": {
+      "loved": [
+        "蔓越莓",
+        "蓝莓",
+        "草莓"
+      ],
+      "liked": [
+        "甜瓜",
+        "野浆果",
+        "辣椒"
+      ],
+      "disliked": [
+        "鲫鱼",
+        "鲤鱼",
+        "石头"
+      ]
+    },
+    "schedule": {
+      "default": [
+        {
+          "from": 360,
+          "to": 720,
+          "map": "town",
+          "place": "plaza_notice_board",
+          "activity": "上午散步"
+        },
+        {
+          "from": 720,
+          "to": 1320,
+          "map": "town",
+          "place": "shop_tavern",
+          "activity": "吧台调酒"
+        }
+      ]
+    },
+    "dialogue": {
+      "greeting": {
+        "stranger": [
+          "嗨，新面孔！今天想喝甜的、酸的，还是带气泡的？",
+          "白天不卖烈酒，不过我的冰镇浆果苏打可比麦酒好喝多了。",
+          "随便找地方坐，在这儿不用拘束。"
+        ],
+        "known": [
+          "看你脑门上的汗，刚从地里忙完过来？先喝杯加了薄荷叶的冰水喘口气。",
+          "喝酒容易头疼又耽误明天干活，听姐姐的，少碰烈酒，尝尝我用鲜牛奶摇出来的莓果奶茶，比麦酒好喝十倍。",
+          "我老爸在后厨熬汤呢，你要是饿了直接喊他加菜就行。"
+        ],
+        "familiar": [
+          "我老爸那本炖肉菜谱，从我记事起就没改过一个标点符号。我要是不在吧台搞点新花样，年轻人都快不来酒馆了。",
+          "上午酒馆没开张的时候，我最喜欢去广场长椅上伸懒腰晒太阳，比闷在屋里擦杯子舒服多了。",
+          "雷恩刚才又点了一杯甜果饮，还非让我装在深色麦酒杯里端过去，生怕别人看见他爱喝甜的，哈哈哈。"
+        ],
+        "friend": [
+          "给你，刚调出来的双倍莓果特饮，上面那颗最大的草莓是专门留给你的。",
+          "站在吧台后面久了，谁进门时眉头皱着、谁心里藏着事，我一眼就能看个八九不离十。你要是累了，在我这儿不用强撑着笑。",
+          "我老爸虽然嘴上总嫌我把果酒搞得花里胡哨，但他昨天还在金斯利大叔面前吹嘘我调的饮品全镇第一呢，我都听见了。"
+        ],
+        "close": [
+          "看吧台黑板最上面那行——我用你的名字命名了一款本店隐藏特调，只有你来了我才摇雪克壶。",
+          "这镇上要是谁敢欺负你，跟我说一声，我往他麦酒里兑三勺苦瓜汁，再让我老爸拿铁锅铲把他轰出去。",
+          "以前总觉得守着老爸这间小酒馆会不会太无聊，现在每天盼着你推门进来聊两句，倒觉得这日子过得挺有滋味。"
+        ]
+      },
+      "giftReaction": {
+        "loved": [
+          "颜色这么正的蔓越莓！拿来捣碎调一杯『红宝石晚霞』简直绝配，太懂我了！",
+          "颗颗爆汁的蓝莓！不管是做冰沙还是点缀在杯口都漂亮极了，谢谢你！",
+          "好香甜的草莓呀！今晚的招牌特饮就用它当主角了，第一杯免费请你喝！"
+        ],
+        "liked": [
+          "带着野趣的好果子！调出来的果饮一定很有层次感，谢啦！",
+          "哈哈，居然送我辣椒？你别说，往热果酒里加一点点辣味可是我的独门秘方，谢了！"
+        ],
+        "neutral": [
+          "送我的？谢啦，我先收在吧台柜子里。",
+          "有心啦！"
+        ],
+        "disliked": [
+          "嘶……这东西要是放上吧台，我这一屋子的果香可就全毁了，快拿走快拿走。"
+        ],
+        "birthday": [
+          "哇，你还记着我的生日呢！老爸一早偷偷给我煮了长寿面，现在又收到你的大礼，本姑娘今天太有面子了！",
+          "谢谢！今晚吧台所有果饮随便点，全算在本寿星账上！"
+        ]
+      },
+      "context": {
+        "morning": [
+          "早呀！昨晚在吧台站到半夜，上午必须出来晒晒太阳充充电。",
+          "早上的广场真清静，连喷泉的水声听着都比晚上清楚。"
+        ],
+        "sunny": [
+          "大晴天大家干活口渴，今天得多备两桶冰镇浆果汁才够卖。",
+          "把高脚杯擦得透亮，对着窗外的阳光看过去，连心情都跟着透亮。"
+        ],
+        "evening": [
+          "晚上好！吧台最热闹的时候到了，想喝热奶茶还是冰果饮？坐我面前就行。",
+          "海克大叔已经在第三桌喝满两杯了，待会儿他再喊续杯，我就给他换成无酒精的麦芽果茶——在我这吧台，可不兴喝太多酒伤身的。"
+        ],
+        "rain": [
+          "下雨天冰饮卖不动，我特意煮了加了肉桂和辣椒丝的暖身热果茶，要不要试一口？",
+          "雨天客少，正好在吧台研究我的猎奇新配方。"
+        ]
+      },
+      "smalltalk": [
+        "森林里的巡林员叶琳看着话少，人其实特别靠谱。她每次下午进镇，都会给我带一兜子深林里才有的**野浆果**，酸度拿来调饮品堪称完美。我每次都给她打包一瓶鲜榨果汁带回木屋。",
+        "我老爸那个人，刀子嘴豆腐心。平时我往酒单上加新果饮，他总嘀咕『花里胡哨的能顶饱吗』；结果只要有外地客商夸我的果饮好喝，他能乐得在后厨多送人家一盘花生米。",
+        "在吧台后头站久了可好玩了：金斯利大叔每次喝完酒结账都要盯着账单算三遍，然后念叨一句『还是回家吃麦琪烤的面包划算』；奥古斯镇长要是发现酒杯没摆在杯垫正中央，非得先用两根手指把杯子推正了才肯喝。",
+        "铁匠铺的雷恩其实挺好懂的。他每次打完铁热得满脸通红跑来酒馆，想喝酸甜冰爽的果饮又抹不开面子点。我就直接拿个不透明的大陶罐给他装满蓝莓冰沙，对外就说是『特制黑麦茶』，也算给他留足面子啦。",
+        "我平时有转东西的习惯，手里要是没拿雪克壶，拿把勺子或者钥匙串也能在指头上转两圈。上回帮老爸转他那把大铁锅铲，差点脱手飞进汤锅里，被老爸追着念叨了半条街。",
+        "我特别喜欢收集各种颜色透亮的空玻璃瓶。晴天上午把它们一字排开摆在二楼窗台上，阳光照进来的时候满屋子都是彩色的光斑，好看极了。",
+        "别看我是大厨巴克的女儿，我可一点都不爱进油烟滚滚的后厨，更讨厌杀鱼刮鳞。像**鲫鱼**、**鲤鱼**那种细刺又多又腥的河鱼，我看见都要绕着走，厨房的事还是全权交给我老爸吧。",
+        "虽说我站在酒馆吧台后头，但我最看不得人喝得醉醺醺伤身体。谁要是想在我这儿买醉，过了两杯我就直接把酒壶收走，换上一杯我用玛茜大姐家的鲜奶和红茶摇出来的招牌丝滑奶茶或者浆果特饮——好喝还不头疼，现在镇上一半的酒客都被我改造成奶茶果饮党了。",
+        "吧台的果盘里永远不嫌多的是**蔓越莓**、**蓝莓**和**草莓**。要是你地里熟了这几样，尽管拿来找我！",
+        "你要是去东边森林遇到叶琳，带点林子里的**野蘑菇**或**蕨菜**给她，她会很认可你；要是为了讨好我老爸，拿大个的**番茄**、**大蒜**或者肥**海鲷**去后厨准没错。"
+      ],
+      "special": [
+        {
+          "condition": "first_visit",
+          "line": "嗨，你就是新搬来农场的那位吧？我叫菲娅，红砖酒馆的吧台归我管。以后干完农活想喝口清爽的，随时来找我报到！"
+        },
+        {
+          "condition": "absent_5_days",
+          "line": "哟，大忙人，总算舍得下山来镇上露个面啦？好几天没见你，我还以为你掉进麦田里出不来了呢。"
+        },
+        {
+          "condition": "player_broke",
+          "line": "今天口袋空空？安啦，谁还没个手头紧的时候。喏，这杯鲜果特饮是我刚摇出来试甜度的，正愁没人帮我试喝呢，免费归你了！"
+        },
+        {
+          "condition": "board_completed",
+          "line": "广场那个新工程我上午散步去看了，太提气了！为了庆祝，今晚吧台特调全部加量不加价！"
+        }
+      ]
+    },
+    "appearanceLabel": "形态A·晚间吧台调酒师装",
+    "visualDescription": "菲娅留着亮眼的红宝石色三七分大波浪长发，鬓角别着一枚日落红、柑橘金与薄荷青三色分层鸡尾酒发卡。她身穿立领白衬衫配曜石黑拼宝石绯红的修身调酒师短马甲，衣摆与黑西裤点缀着多彩鸡尾酒三色织带，左手优雅托着盛满浆果特饮的高脚水晶杯。",
+    "appearance": {
+      "gender": "female",
+      "body": "human",
+      "proportion": "ratio3",
+      "voxelStyle": "outline",
+      "worldHeight": 1.84,
+      "tiltDeg": 12,
+      "stretch": {
+        "height": 1,
+        "shoulder": 0.98,
+        "waist": 0.92,
+        "hip": 1,
+        "armLength": 1,
+        "armThick": 1,
+        "legLength": 1.04,
+        "legThick": 1,
+        "headSize": 1
+      },
+      "skin": "#fde3cf",
+      "faceShape": "pointed",
+      "features": {
+        "eyeStyle": "almond",
+        "eyeColor": "#b8732a",
+        "mouthStyle": "smirk",
+        "blush": true
+      },
+      "expression": "neutral",
+      "outfit": {
+        "hairStyle": "art_long",
+        "hairColor": "#a82334",
+        "headwear": [
+          "npc_fia_cocktail_clip"
+        ],
+        "innerwear": "female_set",
+        "innerColor": "#22242a",
+        "top": "npc_bartender_vest_f",
+        "bottom": "npc_fia_bartender_pants",
+        "shoes": "gothic_heels",
+        "faceAcc": [],
+        "neckAcc": [],
+        "backAcc": [],
+        "waistAcc": [],
+        "tailAcc": "none",
+        "wristAcc": "none",
+        "handAcc": "wine_glass"
+      }
+    },
+    "alternateAppearances": {
+      "casual": {
+        "label": "形态B·上午广场丝绒常服",
+        "trigger": {
+          "places": [
+            "plaza_notice_board"
+          ]
+        },
+        "visualDescription": "菲娅脱去了工作时的酒保马甲，换上一件飒爽的暗红丝绒短款休闲夹克配高腰牛仔裤，颈间戴着黑色项圈，左手捧着一杯插着吸管的冰镇浆果果茶，正懒洋洋地在阳光下散步。",
+        "appearance": {
+          "gender": "female",
+          "body": "human",
+          "proportion": "ratio3",
+          "voxelStyle": "outline",
+          "worldHeight": 1.84,
+          "tiltDeg": 12,
+          "stretch": {
+            "height": 1,
+            "shoulder": 0.98,
+            "waist": 0.92,
+            "hip": 1,
+            "armLength": 1,
+            "armThick": 1,
+            "legLength": 1.04,
+            "legThick": 1,
+            "headSize": 1
+          },
+          "skin": "#fde3cf",
+          "faceShape": "pointed",
+          "features": {
+            "eyeStyle": "almond",
+            "eyeColor": "#b8732a",
+            "mouthStyle": "smirk",
+            "blush": true
+          },
+          "expression": "neutral",
+          "outfit": {
+            "hairStyle": "art_long",
+            "hairColor": "#a82334",
+            "headwear": [
+              "npc_fia_cocktail_clip"
+            ],
+            "innerwear": "female_set",
+            "innerColor": "#22242a",
+            "top": "npc_fia_velvet_jacket",
+            "bottom": "jeans",
+            "shoes": "gothic_heels",
+            "faceAcc": [],
+            "neckAcc": [
+              "choker"
+            ],
+            "backAcc": [],
+            "waistAcc": [],
+            "tailAcc": "none",
+            "wristAcc": "none",
+            "handAcc": "milk_tea"
+          }
+        }
+      }
+    }
+  },
+  {
+    "id": "npc_14",
+    "name": "老怀特",
+    "role": "海滩石灯塔守望人",
+    "ageGroup": "elder",
+    "gender": "male",
+    "birthday": {
+      "season": "winter",
+      "day": 24
+    },
+    "home": {
+      "map": "beach",
+      "place": "coast_light"
+    },
+    "workplace": {
+      "map": "beach",
+      "place": "coast_light"
+    },
+    "relations": [
+      {
+        "targetId": "npc_09",
+        "label": "水手老友"
+      },
+      {
+        "targetId": "npc_15",
+        "label": "常来请教潮汐并送鲜鱼的少年渔夫小友"
+      },
+      {
+        "targetId": "npc_18",
+        "label": "定期给他送护膝膏药的诊所医生"
+      }
+    ],
+    "personaCard": {
+      "summary": "独居在海滩欧式石灯塔里的老守望人，年轻时曾是远洋船长，守塔三十年从未误点。平时喜欢用浮木做瓶中船、连续五年在窗台喂左翅有灰斑的老海鸥「老伙计」，还会用深浅鹅卵石磨出一副国际象棋跟海克对弈。",
+      "speechStyle": "苍老沉静，不紧不慢，喜欢聊海雾、夜航灯、老海鸥与潮汐。",
+      "avoids": [
+        "倚老卖老说教",
+        "急躁催促"
+      ]
+    },
+    "secrets": [],
+    "giftTastes": {
+      "loved": [
+        "海鲷",
+        "野蘑菇",
+        "玉米"
+      ],
+      "liked": [
+        "沙丁鱼",
+        "土豆",
+        "面包",
+        "木材"
+      ],
+      "disliked": [
+        "石头",
+        "铜矿"
+      ]
+    },
+    "schedule": {
+      "default": [
+        {
+          "from": 360,
+          "to": 960,
+          "map": "beach",
+          "place": "coast_light",
+          "activity": "擦拭灯塔镜片"
+        },
+        {
+          "from": 960,
+          "to": 1140,
+          "map": "beach",
+          "place": "sea_pier",
+          "activity": "码头望海"
+        },
+        {
+          "from": 1140,
+          "to": 1320,
+          "map": "beach",
+          "place": "coast_light",
+          "activity": "点亮灯塔"
+        }
+      ]
+    },
+    "dialogue": {
+      "greeting": {
+        "stranger": [
+          "海边风大，走石阶的时候留神脚下。",
+          "这座石灯塔有些年头了，不过灯光还亮堂得很。",
+          "年轻人，来海边散心的话，别往涨潮的礁石上站。"
+        ],
+        "known": [
+          "又来听海浪声了？今天风向稳，海面看着舒坦。",
+          "灯塔顶上的大透镜得天天拿软布擦，落一点盐霜都会挡光。",
+          "听海克说你在农场干得很起劲，年轻人肯下力气是好事。"
+        ],
+        "familiar": [
+          "外头风硬，进灯塔底层坐会儿吧，小铁炉上刚烧开了热水。",
+          "年轻时开船在海上漂了三十年，见过数不清的港口，退下来才发现，还是守着一座塔看船回家最安稳。",
+          "芬恩那孩子刚才送了条刚钓的小鱼过来，自己连口水都没喝又跑去湖边了，真像我年轻那会儿。"
+        ],
+        "friend": [
+          "日落前一刻钟上来吧，陪老头子一起点亮今晚的航标灯。从塔顶看海湾镇亮起万家灯火，景色好得很。",
+          "人这一辈子跟行船差不多，顺风时别飘，逆风时把舵握稳，总能靠岸的。",
+          "温蒂医生前天又托海克给我捎来了护膝膏药，麦琪家的托比还偷偷给我送过面包……住在这镇上，心里从来不冷清。"
+        ],
+        "close": [
+          "这本水文日志记了我守塔三十年来看过的每一场风暴和潮汐，平时我从不给人翻，你拿去看吧。",
+          "我这把老骨头没儿没女，以前总觉得守着灯塔一个人过也挺好；现在每天下午往栈道那边望，看见你走过来，这心里头才叫真的亮堂。",
+          "不管你在陆地上走得多累，只要抬头还能看见我这座灯塔的光，这儿就永远有你一碗热汤喝。"
+        ]
+      },
+      "giftReaction": {
+        "loved": [
+          "好肥美的海鲷……拿来在灯塔的小铁炉上慢火熬一锅白汤，喝下去浑身都暖透了，多谢你啊年轻人。",
+          "森林里采来的野蘑菇？难得吃到这么鲜的山珍，连海风里都多了股菌子香，太谢谢你了。",
+          "金黄饱满的甜玉米，切段丢进汤锅里一起炖，又甜又顶饱，老头子我很喜欢。"
+        ],
+        "liked": [
+          "很实在的好东西。灯塔这边离镇中心远，有这些备着省心多了，谢谢你。",
+          "好木料！冬天塔里生壁炉取暖最用得上这个，费心了。"
+        ],
+        "neutral": [
+          "送给老头子的？多谢你专门跑这一趟海滩。",
+          "有心了，我先收好。"
+        ],
+        "disliked": [
+          "呵呵，老头子我年纪大了，这东西在灯塔里用不上，你还是拿回去吧。"
+        ],
+        "birthday": [
+          "人老了，日子过得像潮水一样快，连自己的生日都不怎么记了……亏你还顶着海风专门给我送礼来，快进塔里暖和暖和。",
+          "海克和芬恩一早拎了鱼来陪我吃早饭，现在又有你的心意，今年冬天这灯塔里比哪年都暖和。"
+        ]
+      },
+      "context": {
+        "morning": [
+          "早。天亮透了，刚把航标灯熄掉，该给透镜擦掉夜里的海盐霜了。",
+          "早上的海风最清冽，吸一口气能一直清醒到天黑。"
+        ],
+        "sunny": [
+          "晴天视野好，站在塔顶能一直望见远海的水天线。",
+          "下来走走活动活动老腿，顺便看看海克修船、看看芬恩今天的鱼篓满不满。"
+        ],
+        "evening": [
+          "太阳快沉下海面了，到了该点亮灯塔的钟点。三十年了，没晚过一分钟。",
+          "灯光一亮起来，还在外头海面上的渔船就知道家在哪儿了。"
+        ],
+        "rain": [
+          "下雨天海面上起白雾，我把灯塔提前两个钟头点亮了，给过路的船只提个醒。",
+          "阴雨天老寒腿不争气，我就守在塔底的小铁炉边，听着外头的浪声炖锅热汤。"
+        ]
+      },
+      "smalltalk": [
+        "海克年轻那会儿在我船上当过见习水手，那时候还是个毛躁小子，如今也成了顶门立户的好汉子了。他最喜欢吃玛茜用**大蒜**和**辣椒**烧的**海鲷**，每次提起来嘴角都压不住。",
+        "芬恩这孩子性子静，能在栈桥上一坐半天不急不躁，是个天生的好钓手。他常常自己啃块冷**面包**对付午饭，却把钓上来最好的**河鲈**和**海鲷**分给我和海克。",
+        "诊所的温蒂医生是个心善又认真的姑娘。知道我年轻时在海上落下了老寒腿的毛病，每隔半个月就要让人捎一包草药护膝贴过来，还附一张字条叮嘱我雨天少爬石阶。",
+        "金斯利家那个叫托比的小家伙很有意思。有好几次傍晚，他偷偷跑到灯塔门口，把两个还热乎的烤面包放在台阶上，冲我鞠个躬就红着脸跑掉了。我后来才知道，那是他爸爸金斯利让他悄悄送来的。",
+        "奥古斯镇长做事一板一眼，镇上有人嫌他太较真，我倒很佩服他。守小镇跟守灯塔是一个道理，越是一丝不苟，大家伙儿过日子才越安稳。",
+        "我平时在塔里没事干的时候，喜欢拿海边捡来的干浮木和旧麻绳编绳结、做瓶中船。把指甲盖大小的木帆船塞进空玻璃瓶里再拉起帆，得屏住一口气手一点不抖才行。",
+        "灯塔窗外常年落着一只左翅膀有块灰斑的老海鸥，我管它叫『老伙计』。每天早上我吃早饭，都会掰两小块面包屑放在窗台上请它一起吃，已经吃了快五年了。",
+        "我塔底桌子上摆着一副自己用深浅鹅卵石磨出来的国际象棋。平时海克过来，十盘里他能输我八盘；你要是有空，随时来陪老头子杀一局。",
+        "海边湿气重，我平时就喜欢在铁炉上慢炖一锅放了**海鲷**、鲜**野蘑菇**和甜**玉米**的热汤，既鲜美又驱寒。",
+        "温蒂医生平时配药做汤最看重天然健康的**胡萝卜**和**野蘑菇**；要是去杂货铺找麦琪，带点甜津津的**草莓**或**蓝莓**，她烤出来的果酱点心全镇一绝。"
+      ],
+      "special": [
+        {
+          "condition": "first_visit",
+          "line": "你好啊年轻人，我是守这座石灯塔的老怀特。平时要是干农活累了想吹吹海风、听听潮水声，随时来海滩这边走走。"
+        },
+        {
+          "condition": "absent_5_days",
+          "line": "好些天没在海滩栈道上看见你的身影了。地里的农活再忙，也记得常来海边透透气，海风最能解乏。"
+        },
+        {
+          "condition": "player_broke",
+          "line": "手头拮据了吧？海上行船谁都遇见过没风困在浅滩的日子。来，这包我在炉边烘好的鱼干和热茶你拿去，吃饱了才有力气等风来。"
+        },
+        {
+          "condition": "board_completed",
+          "line": "昨晚我在灯塔顶上往镇中心望，新修好的那片工程在夜色里格外敞亮。有你们这些年轻人出力，海湾镇真是越来越有生机了。"
+        }
+      ]
+    },
+    "appearanceLabel": "灯塔守望人防风海员雨衣",
+    "visualDescription": "老怀特须发皆白，灰白浓眉下是一双平静深邃的眼睛，头戴深藏青老船长八角帽，脖子上厚厚地围着一条深海蓝条纹羊毛围巾。他身穿经典的灯塔明黄色防风防水海员长大衣，内搭深藏青高领毛衣，左手稳稳提着一盏散发着温暖橘光的防风铜提灯。",
+    "appearance": {
+      "gender": "male",
+      "body": "human",
+      "proportion": "ratio3",
+      "voxelStyle": "outline",
+      "worldHeight": 1.86,
+      "tiltDeg": 12,
+      "stretch": {
+        "height": 1,
+        "shoulder": 1.08,
+        "waist": 1.06,
+        "hip": 1,
+        "armLength": 1,
+        "armThick": 1,
+        "legLength": 1,
+        "legThick": 1,
+        "headSize": 1
+      },
+      "skin": "#e8c3a2",
+      "faceShape": "softSquare",
+      "features": {
+        "eyeStyle": "sharp",
+        "eyeColor": "#4f6272",
+        "mouthStyle": "line",
+        "blush": false
+      },
+      "expression": "neutral",
+      "outfit": {
+        "hairStyle": "short",
+        "hairColor": "#e6e9ef",
+        "headwear": [
+          "npc_keeper_cap"
+        ],
+        "innerwear": "male_trunks",
+        "innerColor": "#cfd6e0",
+        "top": "npc_lighthouse_raincoat",
+        "bottom": "npc_navy_rain_pants",
+        "shoes": "biker_boots",
+        "faceAcc": [
+          "npc_white_beard"
+        ],
+        "neckAcc": [
+          "npc_keeper_scarf"
+        ],
+        "backAcc": [],
+        "waistAcc": [],
+        "tailAcc": "none",
+        "wristAcc": "none",
+        "handAcc": "lantern"
+      }
+    }
+  },
+  {
+    "id": "npc_15",
+    "name": "芬恩",
+    "role": "少年渔夫",
+    "ageGroup": "youth",
+    "gender": "male",
+    "birthday": {
+      "season": "spring",
+      "day": 5
+    },
+    "home": {
+      "map": "beach",
+      "place": "beach_hut"
+    },
+    "workplace": {
+      "map": "beach",
+      "place": "sea_pier"
+    },
+    "relations": [
+      {
+        "targetId": "npc_09",
+        "label": "教他看海浪的水手大哥"
+      },
+      {
+        "targetId": "npc_14",
+        "label": "教他看天象水文的灯塔前辈"
+      }
+    ],
+    "personaCard": {
+      "summary": "住在海滩渔夫小屋的少年渔夫，上午海钓、下午林间湖垂钓。性格干净随性，喜欢抬头看云连成胖面包形状发呆、讨厌穿硬领衣服喜欢光脚踩晒暖的栈桥木板，是全镇打水漂冠军（连跳十四下），夏夜喜欢慢走看萤火虫落满草帽檐。",
+      "speechStyle": "清澈轻柔的少年音，常提醒人脚步轻点，爱聊云朵形状、雨打船篷的声音与鱼群脾气。",
+      "avoids": [
+        "浮躁炫耀",
+        "乱扔杂物"
+      ]
+    },
+    "secrets": [],
+    "giftTastes": {
+      "loved": [
+        "河鲈",
+        "海鲷",
+        "面包"
+      ],
+      "liked": [
+        "银汉鱼",
+        "鲤鱼",
+        "玉米",
+        "野浆果"
+      ],
+      "disliked": [
+        "铜矿",
+        "铁矿",
+        "石头"
+      ]
+    },
+    "schedule": {
+      "default": [
+        {
+          "from": 360,
+          "to": 780,
+          "map": "beach",
+          "place": "sea_pier",
+          "activity": "海钓"
+        },
+        {
+          "from": 780,
+          "to": 1080,
+          "map": "lake",
+          "place": "lake_pier",
+          "activity": "湖畔垂钓"
+        },
+        {
+          "from": 1080,
+          "to": 1320,
+          "map": "beach",
+          "place": "beach_hut",
+          "activity": "整理渔具"
+        }
+      ]
+    },
+    "dialogue": {
+      "greeting": {
+        "stranger": [
+          "嘘……脚步轻一点，水底下的影子刚游过来。",
+          "你好。你也是来水边乘凉的吗？",
+          "栈桥木板有点晃，坐边上的时候小心湿了鞋。"
+        ],
+        "known": [
+          "你来啦。刚才有只翠鸟停在我鱼竿尖上，可惜你慢了一步没看见。",
+          "今天没怎么咬钩，不过光是听着水拍木桩的声音发呆也挺舒服的。",
+          "我不喜欢穿有硬领子的衣服，勒得脖子难受，还是这样挽着裤腿自在。"
+        ],
+        "familiar": [
+          "你看天上那朵云，像不像麦琪婶店里刚烤发起来的胖面包？我看它飘了快半个钟头了。",
+          "瓦特上回非要帮我把鱼竿改成电动自动收线的……那样虽然省力，可不就没了等鱼咬钩的乐趣了吗？",
+          "上午在海边听大浪，下午来林间湖听树叶声，两边的水脾气完全不一样。"
+        ],
+        "friend": [
+          "给，麦琪婶早上塞给我的大面包，我掰了一半留给你。咱们并排坐着边吃边看水面吧。",
+          "其实我好几次鱼篓空着回去，根本不是没钓着，而是躺在湖边船屋顶上看着云睡着了……你可别告诉海克大哥。",
+          "湖岸北边那丛芦苇后面有一块扁平的大青石，夏天躺在那儿吹穿林风凉快极了，我只告诉过你一个人。"
+        ],
+        "close": [
+          "这枚用轻木和羽毛自己削的浮漂送给你。海克大哥和老怀特爷爷教会了我怎么在大海边立足，而你是我在这镇上最好的朋友。",
+          "以前镇上同龄人总觉得我能坐水边发一整天呆是个怪人，只有你愿意安安静静坐在我旁边听风声。",
+          "只要你需要，不管是海里最难钓的海鲷还是湖底最滑溜的河鲈，我都去给你钓上来。"
+        ]
+      },
+      "giftReaction": {
+        "loved": [
+          "哇，是刚出炉的大面包！守着水边发呆的时候，最需要这种拿在手里就能大口啃的干粮了，太谢谢你啦！",
+          "好家伙，这么肥的河鲈！背鳍顺滑、力道十足，你这手本事可真让我佩服！",
+          "成色这么漂亮的海鲷！今晚可以去老怀特爷爷的灯塔铁炉上一起炖鲜鱼汤喝了，谢谢你！"
+        ],
+        "liked": [
+          "酸酸甜甜的果子，蹲在水边犯困的时候吃两颗最清醒了，谢啦！",
+          "真不错！放在火上烤一烤一定很香，谢谢你惦记我。"
+        ],
+        "neutral": [
+          "送给我的？谢谢，我先放进背包隔层里。",
+          "你有心啦。"
+        ],
+        "disliked": [
+          "呃……每次沉底钩到这种又硬又沉的东西，我都以为是大鱼白高兴一场，你还是拿走吧。"
+        ],
+        "birthday": [
+          "今天是我生日？我都忘了看日子……老怀特爷爷一早送了我一卷新鱼线，海克大哥送了我一件防风背心，现在又收到你的礼物，我今天真走运！",
+          "谢谢你记得我的生日！下午跟我一起去湖边栈桥躺着晒太阳吧，我把我最甜的果子分给你！"
+        ]
+      },
+      "context": {
+        "morning": [
+          "早。早潮刚涨起来，海风吹在脸上还有点凉飕飕的。",
+          "老怀特爷爷刚把灯塔的夜灯熄了，海面上的晨雾散得真快。"
+        ],
+        "sunny": [
+          "下午太阳晒，湖边的树荫刚好能遮住半截栈桥，躺着看树叶缝里的光斑最舒服了。",
+          "淡水湖没有海浪声，安静得连蜻蜓点水的动静都能听见。"
+        ],
+        "evening": [
+          "太阳落山咯。把缠住的鱼线理顺、鱼篓刷干净，今天就算收工了。",
+          "刚给老怀特爷爷和海克大哥送了两条鲜鱼过去，海克大哥又拉着我夸了半天。"
+        ],
+        "rain": [
+          "我其实特别喜欢下雨天。缩在木船篷底下，听雨点噼里啪啦砸在木板上，水面上全是一圈圈的圆环，看多久都不腻。",
+          "雨天鱼儿都在水底吐泡泡呢，我也偷个懒，在屋里给旧鱼钩绑几根新羽毛。"
+        ]
+      },
+      "smalltalk": [
+        "我从小在海边长大，海克大哥教我怎么看浪头、怎么打永远不会散的水手结；老怀特爷爷教我看云的形状认天气。有他们俩在海滩照应我，我从来不觉得孤单。",
+        "我有一个没什么用的特长：只要抬头看一眼天上的云，我就能在脑子里把它连成各种动物或者食物的形状。有时候看入迷了，浮漂被鱼拖走了半米我才反应过来。",
+        "我最怕去参加那种要穿正装、系领扣的场合，总觉得脖子像被鱼线捆住了一样喘不上气。夏天只要玛茜大姐没看见，我就偷偷把鞋脱了光着脚丫踩在栈桥木板上，木头晒得暖烘烘的特别舒服。",
+        "这镇上要论打水漂，连海克大哥都赢不了我。挑那种扁扁圆圆的薄石片，顺着手腕一抖，我最高纪录能在湖面上连跳十四下！贝儿和托比每次看我打水漂都在岸边拍手叫好。",
+        "夏天傍晚从湖边往回走的时候，树林边上的草丛里全是亮晶晶的萤火虫。我喜欢慢慢走，看它们落在我的草帽檐上，像戴了一圈小灯笼似的。",
+        "工程师瓦特人挺好的，就是太坐不住了。上回他来湖边找我聊天，才坐了不到五分钟就开始在地上画齿轮草图，非说要帮我造一台『全自动弹射抛竿机』，吓得我赶紧抱着我的木头鱼竿跑了。",
+        "下午我去西边林间湖的路上，偶尔会遇到巡林员叶琳。她走路一点声音都没有，像一阵风似的，不过每次看见我都会轻轻点个头，还指给我看哪棵树下新长了**野蘑菇**。",
+        "每次我去杂货铺买盐，麦琪婶看我一个人住小屋不做饭，总会往我兜里塞两大块刚出炉的**面包**。金斯利大叔在旁边假装没看见，还会顺手送我两根火柴。",
+        "在水边一待就是大半天，最爱的口粮就是扎实松软的**面包**；要是能见到极品的**河鲈**或**海鲷**，那更是再好不过了。",
+        "你要是去石灯塔看老怀特爷爷，带点能炖热汤的**玉米**、**野蘑菇**或**海鲷**最好；要是找海克大哥喝酒，他最馋用**辣椒**和**大蒜**做的下酒菜。"
+      ],
+      "special": [
+        {
+          "condition": "first_visit",
+          "line": "你好，我是芬恩，住在海滩南边的渔夫小屋。平时不是在海钓码头，就是在西边的林间湖栈桥吹风。你要是想找个清静地方发呆，随时来找我。"
+        },
+        {
+          "condition": "absent_5_days",
+          "line": "好几天没在水边看见你路过了。我还去农场栅栏外头张望过一眼，看你地里的庄稼长得那么精神，就知道你一定在忙大事。"
+        },
+        {
+          "condition": "player_broke",
+          "line": "今天手头紧吗？别发愁，靠山吃山、靠水吃水嘛。来，我鱼篓里这条刚钓上来的大鱼分给你，拿回去烤熟撒点盐巴，香得很！"
+        },
+        {
+          "condition": "board_completed",
+          "line": "镇中心新修好的那个工程我也跑去看了！大家伙儿围在那儿热热闹闹的，连我看着都觉得心里暖洋洋的。"
+        }
+      ]
+    },
+    "appearanceLabel": "海风与溪流少年钓客装",
+    "visualDescription": "少年芬恩留着清爽的海蓝色碎发，头戴一顶宽檐遮阳草帽，帽圈上别着一枚红白浮漂与彩色羽毛鱼饵钩。他穿着轻便的浪花白短袖与卷起裤腿的海蓝色防水背带短裤，露出晒成健康小麦色的小腿，背着竹编鱼篓，脚踩草编凉鞋。",
+    "appearance": {
+      "gender": "male",
+      "body": "human",
+      "proportion": "ratio3",
+      "voxelStyle": "outline",
+      "worldHeight": 1.66,
+      "tiltDeg": 12,
+      "stretch": {
+        "height": 0.94,
+        "shoulder": 0.9,
+        "waist": 0.9,
+        "hip": 0.92,
+        "armLength": 0.95,
+        "armThick": 0.9,
+        "legLength": 0.95,
+        "legThick": 0.92,
+        "headSize": 1.03
+      },
+      "skin": "#e5b890",
+      "faceShape": "oval",
+      "features": {
+        "eyeStyle": "aqua_m",
+        "eyeColor": "#1e78b5",
+        "mouthStyle": "smile",
+        "blush": false
+      },
+      "expression": "neutral",
+      "outfit": {
+        "hairStyle": "whale_short",
+        "hairColor": "#4b779d",
+        "headwear": [
+          "npc_finn_straw_hat"
+        ],
+        "innerwear": "male_trunks",
+        "innerColor": "#cfd6e0",
+        "top": "npc_fisher_overalls",
+        "bottom": "npc_finn_shorts",
+        "shoes": "sandals",
+        "faceAcc": [],
+        "neckAcc": [],
+        "backAcc": [
+          "npc_fish_creel"
+        ],
+        "waistAcc": [],
+        "tailAcc": "none",
+        "wristAcc": "none",
+        "handAcc": "none"
+      }
+    }
+  },
+  {
+    "id": "npc_16",
+    "name": "叶琳",
+    "role": "森林巡林员",
+    "ageGroup": "youth",
+    "gender": "female",
+    "birthday": {
+      "season": "autumn",
+      "day": 11
+    },
+    "home": {
+      "map": "forest",
+      "place": "forest_cabin"
+    },
+    "workplace": {
+      "map": "forest",
+      "place": "forest_cabin"
+    },
+    "relations": [
+      {
+        "targetId": "npc_17",
+        "label": "遵守森林间伐与补种协定的木匠朋友"
+      },
+      {
+        "targetId": "npc_02",
+        "label": "常给她留热面包的烘焙师朋友"
+      },
+      {
+        "targetId": "npc_13",
+        "label": "常收她野浆果做特调的酒馆朋友"
+      }
+    ],
+    "personaCard": {
+      "summary": "独居在东侧森林小木屋的青年巡林员。听觉与方向感极其敏锐；天生长着一对精灵耳（exclusiveTags: [\"elf_ears\"]），但世界观里刻意彻底留白、绝不提及或解释。闲暇喜欢用干松果和鸟羽编木风铃，木屋房梁住着会掉松塔「交房租」的红毛松鼠一家，常自己用核桃皮和蓝莓汁染草木染衣服。",
+      "speechStyle": "轻捷冷静，常描述风声、鸟鸣、苔藓湿度与山居细节，绝口不提耳朵或种族话题。",
+      "avoids": [
+        "奇幻种族科普或解释精灵耳",
+        "空洞环保口号"
+      ]
+    },
+    "secrets": [],
+    "giftTastes": {
+      "loved": [
+        "野蘑菇",
+        "蕨菜",
+        "野浆果"
+      ],
+      "liked": [
+        "木材",
+        "蓝莓",
+        "草莓",
+        "向日葵"
+      ],
+      "disliked": [
+        "铁矿",
+        "铜矿",
+        "沙丁鱼"
+      ]
+    },
+    "appearance": {
+      "gender": "female",
+      "body": "human",
+      "proportion": "ratio3",
+      "voxelStyle": "outline",
+      "worldHeight": 1.85,
+      "tiltDeg": 12,
+      "stretch": {
+        "height": 1,
+        "shoulder": 0.96,
+        "waist": 0.92,
+        "hip": 1,
+        "armLength": 1,
+        "armThick": 1,
+        "legLength": 1.05,
+        "legThick": 1,
+        "headSize": 1
+      },
+      "skin": "#fde3cf",
+      "faceShape": "pointed",
+      "features": {
+        "eyeStyle": "almond",
+        "eyeColor": "#599e4c",
+        "mouthStyle": "line",
+        "blush": false
+      },
+      "expression": "neutral",
+      "exclusiveTags": [
+        "elf_ears"
+      ],
+      "outfit": {
+        "hairStyle": "dragon_long",
+        "hairColor": "#b8ccb2",
+        "headwear": [
+          "npc_oak_leaf_clip"
+        ],
+        "innerwear": "female_set",
+        "innerColor": "#f3f5f8",
+        "top": "npc_ranger_cloak",
+        "bottom": "npc_ranger_pants",
+        "shoes": "duo_laced_boots",
+        "faceAcc": [],
+        "neckAcc": [],
+        "backAcc": [],
+        "waistAcc": [
+          "npc_ranger_pouch"
+        ],
+        "tailAcc": "none",
+        "wristAcc": "none",
+        "handAcc": "none"
+      }
+    },
+    "schedule": {
+      "default": [
+        {
+          "from": 360,
+          "to": 960,
+          "map": "forest",
+          "place": "berry_thicket",
+          "activity": "林间巡护"
+        },
+        {
+          "from": 960,
+          "to": 1140,
+          "map": "town",
+          "place": "shop_general",
+          "activity": "进镇补给"
+        },
+        {
+          "from": 1140,
+          "to": 1320,
+          "map": "forest",
+          "place": "forest_cabin",
+          "activity": "回木屋"
+        }
+      ]
+    },
+    "dialogue": {
+      "greeting": {
+        "stranger": [
+          "进林子可以，别带明火，也别踩踏刚冒头的幼苗。",
+          "枯枝和落叶可以捡，活树不要乱砍。",
+          "东边深林路滑，没走惯的话别离开主路太远。"
+        ],
+        "known": [
+          "是你。你上次砍树后把树桩周边的杂草清理得很干净，做得不错。",
+          "今天南边那片灌木丛的野浆果熟透了，你可以顺路去采一点。",
+          "林子里湿气重，走累了可以在前面那块干净的树桩上歇会儿。"
+        ],
+        "familiar": [
+          "早上有只小鹿在木屋窗外偷喝我接的露水，听见我推门就一溜烟跑进蕨菜丛里了。",
+          "我其实不太习惯镇中心人多吵闹的地方，每次下午去杂货铺买完油盐，拿到麦琪婶给的面包就想赶紧回林子里。",
+          "听树叶摩擦的声音就能知道半个钟头后会不会起风，比看晴雨表还准。"
+        ],
+        "friend": [
+          "我刚在木屋门前的营火架上煮了松针蘑菇汤，给你盛了一木碗，趁热喝吧。",
+          "苔藓林地深处有一片平时没人能找到的阳光空地，秋天满地都是金黄的落叶，改天我带你去。",
+          "能在镇上交到你这样懂得顺应四时、不急功近利的朋友，我很自在。"
+        ],
+        "close": [
+          "现在哪怕隔着老远听见你的脚步声，林子里的山雀和松鼠都不会躲开了——它们跟我一样，早就把你当成自己人了。",
+          "木屋门廊下挂着的那把备用木门闩，你随时可以拉开进屋避雨歇脚，不用等我在家。",
+          "这枚用风干橡果和百年松木芯雕的小哨子给你。在深林里要是迷了方向，吹响它，不管多远我都会寻过来。"
+        ]
+      },
+      "giftReaction": {
+        "loved": [
+          "菌盖这么肥厚完整的野蘑菇，只有空气最干净的树荫下才长得出来。今晚拿它煮汤一定鲜极了，谢谢你。",
+          "刚采下来的嫩蕨菜，还带着林子里的露水气呢。你很懂得挑选山珍，我很喜欢。",
+          "颗颗饱满的野浆果，酸甜清爽，这就是森林最好的味道，多谢。"
+        ],
+        "liked": [
+          "纹理很顺直的好木材，无论是加固木屋还是用来雕小物件都很趁手，谢谢。",
+          "很清甜的礼物，看着就让人心情平静，费心了。"
+        ],
+        "neutral": [
+          "送我的？谢谢，我收进巡林皮袋里了。",
+          "有心了。"
+        ],
+        "disliked": [
+          "……这东西的气味和林子不太合，我用不上，你带回去吧。"
+        ],
+        "birthday": [
+          "住在林子里久了，只看树叶变黄落尽来记季节，倒差点忘了今天是我的生日……谢谢你专门进林子来看我。",
+          "麦琪婶下午托我带了一块烤得焦香的果酱甜塔回木屋，现在又收到你的心意，今晚的营火好像比平时更暖和些。"
+        ]
+      },
+      "context": {
+        "morning": [
+          "早。晨露还没干，草叶上的脚印看得最清楚，昨晚没有野兽越界。",
+          "早上的森林最清醒，连松脂的香味都是凉丝丝的。"
+        ],
+        "sunny": [
+          "晴天枯叶干得快，我得多巡两圈，防着有人不小心留下火星。",
+          "进镇买点粗盐和火柴，顺便把今早采到的野浆果给麦琪婶和菲娅捎过来。"
+        ],
+        "evening": [
+          "天黑之后的森林是属于夜鸟和风声的，我把今天的巡林笔记写完就熄灯。",
+          "坐在木屋檐下烤着小营火，远远能望见北高地钟楼的一点灯光，刚刚好，不吵也不孤单。"
+        ],
+        "rain": [
+          "下雨天不用担心山火，而且雨水一浇，苔藓地里的野蘑菇和蕨菜明天一早准会冒出一大片。",
+          "我不讨厌淋点小雨，不过雨下大了的时候，坐在木屋窗边削木雕听雨声更惬意。"
+        ]
+      },
+      "smalltalk": [
+        "镇上的木匠伍德是个很守规矩的人。每次他需要砍伐建筑木材，都会提前三天来木屋找我核对哪片林区到了间伐期，而且他每砍一棵老松树，必然会在原地补种两棵新树苗。跟这样的人打交道很省心。",
+        "每次下午我去镇上的杂货面包房补给，其实都有点不好意思。我不过是顺手带了一小篮林子里的**野浆果**，麦琪婶却总要塞给我一大袋刚出炉的热面包，推都推不掉。",
+        "红砖酒馆的菲娅性格很爽快。她很喜欢用我从深林里采来的酸浆果调配饮品，每次我去送果子，她都不会留我在人多的酒馆久待，而是利落地装好一竹筒冰镇果汁让我带回林子里喝。",
+        "我平时在木屋里闲下来，喜欢把林子里捡到的干松果、橡果壳和漂亮鸟羽攒起来，编成挂在窗檐下的风铃。起风的时候，松果互相碰撞发出笃笃的轻响，比金属风铃好听多了。",
+        "我木屋屋顶的横梁上住着一家三口红毛松鼠。秋天的时候，它们常常把藏不下的松塔从房梁上掉下来，刚好砸在我的桌子上，像是在交房租一样。",
+        "我不太习惯在人多喧哗的屋子里待太久，各种说话声、脚步声和铁器碰撞声混在一起，会让我的脑子嗡嗡作响。还是林子里的风声和流水声听着最干净。",
+        "我身上的衣服和围巾，很多都是自己用林子里的核桃皮、茜草根和蓝莓汁染出来的颜色。虽然不如城里布料鲜亮，但穿在身上有一股淡淡的草木香。",
+        "那个叫芬恩的少年渔夫下午常来森林西边的淡水湖钓鱼。他是个很安静的孩子，从来不在湖边乱扔杂物，有时候在栈桥上一坐就是一下午，连水鸟都不怕他。",
+        "比起精加工的东西，我还是最偏爱雨后林间冒出来的**野蘑菇**、鲜嫩的**蕨菜**和酸甜的**野浆果**。",
+        "伍德那双手整天和木头打交道，送他结实的**木材**或者顶饱的甜**南瓜**、**面包**最实在；要是去酒馆找菲娅，带点新鲜的**蔓越莓**或**蓝莓**，她准会笑逐颜开。"
+      ],
+      "special": [
+        {
+          "condition": "first_visit",
+          "line": "你好，我是这片森林的巡林员叶琳。来林子里采集野果、蘑菇或者捡拾枯枝都可以，只要记住别留火种、别伤幼树就行。"
+        },
+        {
+          "condition": "absent_5_days",
+          "line": "好几天没在林间小路上听见你的脚步声了。前天下雨后苔藓地里长了不少好蘑菇，我还替你留心着位置呢。"
+        },
+        {
+          "condition": "player_broke",
+          "line": "今天还没着落晚饭吗？森林从来不会让勤劳的人饿着肚子离开。这包我刚采的野蘑菇和野浆果你拿回去煮汤吧，不用跟我客气。"
+        },
+        {
+          "condition": "board_completed",
+          "line": "下午进镇的时候我看见广场新修好的工程了，木料和石材用得都很扎实、一点没浪费。镇上整理得这么有序，看着确实不错。"
+        }
+      ]
+    },
+    "appearanceLabel": "形态A·深林巡护披风猎装",
+    "visualDescription": "叶琳有着一头浅森绿偏银亚麻色的轻盈长发，发丝两侧自然露出一对尖尖的精灵耳，琥珀翠色的双眸冷静敏锐。她身穿核桃棕草木染猎装，肩头宽阔地披着一件宽大飘逸的森林墨绿三层巡林斗篷，领口以橡果木扣固定，腰挂野浆果巡林皮袋，脚蹬绑带长靴。",
+    "alternateAppearances": {
+      "casual": {
+        "label": "形态B·进镇草木染亚麻常服",
+        "trigger": {
+          "maps": [
+            "town"
+          ],
+          "places": [
+            "shop_general",
+            "plaza_notice_board"
+          ]
+        },
+        "visualDescription": "叶琳卸下了森林巡护时的防风短披风，身穿一件用核桃皮与草木汁染成的浅亚麻米色衬衣配森绿轻便马甲，尖尖的精灵耳在银亚麻色长发间清晰可见，腰间的小皮袋里装满了刚从深林采来的新鲜野浆果。",
+        "appearance": {
+          "gender": "female",
+          "body": "human",
+          "proportion": "ratio3",
+          "voxelStyle": "outline",
+          "worldHeight": 1.85,
+          "tiltDeg": 12,
+          "stretch": {
+            "height": 1,
+            "shoulder": 0.96,
+            "waist": 0.92,
+            "hip": 1,
+            "armLength": 1,
+            "armThick": 1,
+            "legLength": 1.05,
+            "legThick": 1,
+            "headSize": 1
+          },
+          "skin": "#fde3cf",
+          "faceShape": "pointed",
+          "features": {
+            "eyeStyle": "almond",
+            "eyeColor": "#599e4c",
+            "mouthStyle": "line",
+            "blush": false
+          },
+          "expression": "neutral",
+          "exclusiveTags": [
+            "elf_ears"
+          ],
+          "outfit": {
+            "hairStyle": "dragon_long",
+            "hairColor": "#b8ccb2",
+            "headwear": [
+              "npc_oak_leaf_clip"
+            ],
+            "innerwear": "female_set",
+            "innerColor": "#f3f5f8",
+            "top": "npc_ranger_linen",
+            "bottom": "npc_ranger_pants",
+            "shoes": "duo_laced_boots",
+            "faceAcc": [],
+            "neckAcc": [],
+            "backAcc": [],
+            "waistAcc": [
+              "npc_ranger_pouch"
+            ],
+            "tailAcc": "none",
+            "wristAcc": "none",
+            "handAcc": "none"
+          }
+        }
+      }
+    }
+  },
+  {
+    "id": "npc_17",
+    "name": "伍德",
+    "role": "青年木匠",
+    "ageGroup": "youth",
+    "gender": "male",
+    "birthday": {
+      "season": "spring",
+      "day": 17
+    },
+    "home": {
+      "map": "town",
+      "place": "shop_carpenter"
+    },
+    "workplace": {
+      "map": "town",
+      "place": "shop_carpenter"
+    },
+    "relations": [
+      {
+        "targetId": "npc_05",
+        "label": "常被他用热面包哄好的铁匠搭档"
+      },
+      {
+        "targetId": "npc_06",
+        "label": "一起修水车机械的工程师搭档"
+      },
+      {
+        "targetId": "npc_16",
+        "label": "约定林木间伐期的巡林员朋友"
+      },
+      {
+        "targetId": "npc_08",
+        "label": "常找他修鸡舍牛棚的主顾姐姐"
+      }
+    ],
+    "personaCard": {
+      "summary": "经营木匠工坊的阳光青年木匠，工坊铁三角的和事佬。作息极度规律（晚上十点沾枕头就着），喜欢把不断的雪松长刨花装进布袋塞枕头底下助眠；在酒馆喝半杯麦酒就会脸红傻笑的「一杯倒」，常拿边角料给托比和贝儿削木陀螺。",
+      "speechStyle": "温和阳光、干劲十足，爱聊松木纹理、榫卯结构与晒木料的好天气。",
+      "avoids": [
+        "偷工减料",
+        "阴阳怪气"
+      ]
+    },
+    "secrets": [],
+    "giftTastes": {
+      "loved": [
+        "木材",
+        "南瓜",
+        "面包"
+      ],
+      "liked": [
+        "土豆",
+        "玉米",
+        "铁矿"
+      ],
+      "disliked": [
+        "石头",
+        "海鲷",
+        "沙丁鱼"
+      ]
+    },
+    "schedule": {
+      "default": [
+        {
+          "from": 360,
+          "to": 1020,
+          "map": "town",
+          "place": "shop_carpenter",
+          "activity": "木工刨木"
+        },
+        {
+          "from": 1020,
+          "to": 1170,
+          "map": "town",
+          "place": "shop_tavern",
+          "activity": "晚间歇脚"
+        },
+        {
+          "from": 1170,
+          "to": 1320,
+          "map": "town",
+          "place": "shop_carpenter",
+          "activity": "回工坊"
+        }
+      ]
+    },
+    "dialogue": {
+      "greeting": {
+        "stranger": [
+          "嗨！新搬来农场的邻居吧？进工坊小心脚底下的木刨花！",
+          "农舍的屋顶或者木栅栏要是哪儿漏风松动了，随时招呼我一声。",
+          "刚刨开一根上好的红松木，你闻闻这股松脂香，多提神！"
+        ],
+        "known": [
+          "来啦！看你这身精神劲儿，农场的地已经理顺了吧？",
+          "好木头只要榫卯咬合得准，不用一颗铁钉也能撑上百八十年。",
+          "外头太阳晒，进来喝口凉茶歇歇脚。"
+        ],
+        "familiar": [
+          "刚才瓦特和雷恩又在铁匠铺门口为了一张轴承图纸争得面红耳赤，我赶紧去麦琪婶那儿买了四个热面包把他们俩的嘴堵上了，哈哈！",
+          "我可不像瓦特那样半夜不睡觉，我每天天亮就起、天黑就歇，所以温蒂医生见了从来不抓我。",
+          "下午帮玛茜大姐把鸡舍的小木门重新刨平了，现在推拉起来一点不卡。"
+        ],
+        "friend": [
+          "看你平时装种子的小木盒边角有些磨手，我拿砂纸给你打磨圆滑、又刷了一层蜂蜡，拿去用吧！",
+          "干咱们这种手艺活和种地一样，流多少汗，木头和土地就会还给你多少好东西，一点不骗人。",
+          "傍晚忙完了跟我一起去巴克大叔的酒馆坐坐？我不喝酒，请你喝热麦茶配烤土豆！"
+        ],
+        "close": [
+          "你在农场这一路从荒草地干到现在这么红火，我全看在眼里，打心底里佩服你。",
+          "我工坊后院存着几根阴干了五年的极品老橡木，平时谁来买我都舍不得开料，留着以后给你农舍打一套最好的家具。",
+          "在这海湾镇，只要有我伍德一把刨子、一把锯子在，你那农场就永远不怕风吹雨打！"
+        ]
+      },
+      "giftReaction": {
+        "loved": [
+          "好家伙，年轮这么紧实、树节这么少的好木材！拿来打家具或者做房梁都是顶级的料子，太谢谢你了！",
+          "又大又沉的甜南瓜！蒸熟了软糯香甜，干完重体力活吃上一大碗，力气立马就回来了！",
+          "热乎乎的大面包！我平时干活最馋这口扎实的麦香味儿，你可太懂我了！"
+        ],
+        "liked": [
+          "好东西！找雷恩打木工铁钉正好缺铁料呢，帮了我大忙啦！",
+          "既顶饱又实在的好食材，今晚烤着吃一定香得很，谢啦！"
+        ],
+        "neutral": [
+          "送给我的？哈哈，谢啦，我先收在工坊架子上！",
+          "有心了朋友！"
+        ],
+        "disliked": [
+          "哎呀，这东西要是磕在我的刨刀刃上可就麻烦了，你还是自己留着吧。"
+        ],
+        "birthday": [
+          "哈哈，你还记着我的生日呢！今早麦琪婶给我送了个超大的蜂蜜面包，雷恩那小子还别别扭扭地送了我一把他新打的合金钢凿子，再加上你的礼物，我伍德人缘可真不赖！",
+          "太谢谢你了！今晚去红砖酒馆，我请你吃巴克大叔的招牌大餐！"
+        ]
+      },
+      "context": {
+        "morning": [
+          "早啊！早上空气清爽，拉上两百下大框锯，浑身筋骨都活动开了！",
+          "今天头一桩活儿是给水车磨坊换两片备用的硬木水轮叶片。"
+        ],
+        "sunny": [
+          "这种大晴天最适合把新伐回来的松木板架在院子里晒干水汽，晒透了才不会变形开裂。",
+          "听见刨子推过木头这声『唰——』的脆响没？听多少遍都觉得过瘾！"
+        ],
+        "evening": [
+          "干了一天木活，来巴克大叔这儿喝杯热麦茶、听海克大叔吹吹海上的牛皮，浑身都轻松。",
+          "刚才顺手帮巴克大叔把摇晃的三号桌桌腿垫平楔紧了，大叔非要多送我一盘烤土豆。",
+          "把凿子和刨刀挨个擦干净排回墙架上，今晚又能睡个好觉咯。"
+        ],
+        "rain": [
+          "一下雨我就得先把院子里晒的木板全搬进棚里，好木料可淋不得雨。",
+          "雨天适合关起门来干细活，给打好的木柜子细细打磨三遍砂纸、再涂上一层香蜂蜡。"
+        ]
+      },
+      "smalltalk": [
+        "瓦特和雷恩其实脾气特别互补，一个敢想、一个敢打，就是嘴上都不肯饶人。每次看他俩为了一毫米的公差快吵起来了，我就掏出两个刚从麦琪婶那儿买的**面包**一人塞一个——嘴里塞满了面包，自然就吵不起来啦！",
+        "我很佩服森林里的巡林员叶琳。她对林子里每一棵老树的岁数都门儿清。我和她定了个规矩：我只砍她标记过需要间伐的老树，而且每砍一棵，我必定亲手在林地里补种两棵新苗。林子养活了我的工坊，我不能让林子吃亏。",
+        "玛茜大姐人特别爽快！我去她家牧场修鸡舍和牛棚栅栏，她从来不跟我算计工钱，每次修完除了工钱，还要硬往我工具袋里塞一兜子热乎鸡蛋和鲜牛奶。她说牧场的动物最喜欢吃饱满的**玉米**和**南瓜**。",
+        "杂货面包房的麦琪婶是个大好人。上回我看她端面包出炉的旧木托盘边角开裂了，怕刺扎着她的手，就用剩下的红松木给她新做了一个。结果从那以后，我去买面包她总要多塞给我一块。",
+        "我特别喜欢收集刨木头时卷出来的那种不断裂的长刨花。尤其是雪松和红松的刨花，装进小布袋里塞在枕头底下，晚上睡觉满鼻子都是森林里的清香味，连梦都睡得踏实。",
+        "温蒂医生每次在街上抓瓦特和雷恩训话的时候，总拿我当正面教材。其实我哪有什么养生秘诀，无非是不喝苦了吧唧的黑咖啡、每顿饭吃得饱饱的，一到晚上十点沾枕头就着。",
+        "你可别看我个子高、力气大，其实我是个标准的『一杯倒』。在红砖酒馆只要喝上半杯麦酒，我就能从脖子红到耳根，然后坐在板凳上傻笑半宿。所以菲娅现在一见我进门，就直接给我端无酒精的热麦茶了。",
+        "工坊里刨下来的小木块我从来不扔，随手拿小刀削一削，就能做成小木马或者木陀螺送给托比和贝儿。看着两个小家伙在广场上抽陀螺玩得满头汗，比卖出去一套大衣柜还开心。",
+        "干我们这行，眼里最亲的就是好**木材**，肚子里最馋的就是刚出炉的**面包**和蒸得甜糯的大**南瓜**！",
+        "你要是想去铁匠铺找雷恩，带块好**铁矿**或者红**辣椒**准能让他眉开眼笑；要是去水车磨坊找瓦特，那家伙看到高纯度的**石英**比看到什么都亲。"
+      ],
+      "special": [
+        {
+          "condition": "first_visit",
+          "line": "你好呀新邻居！我是木匠伍德，工坊就在镇子东边。以后农场里要添置木桶、修补屋顶或者打新家具，尽管来找我，保准给你做得结实又漂亮！"
+        },
+        {
+          "condition": "absent_5_days",
+          "line": "好几天没在镇上碰见你了！我还去农场外头看了一眼，见你农舍烟囱还冒着烟才放了心。有空常来工坊闻闻木头香啊！"
+        },
+        {
+          "condition": "player_broke",
+          "line": "手头周转不开了吧？刚起步种地都这样！来，我兜里正好刚在麦琪婶那儿买了两个热面包，我一个哪吃得完，这个分你，吃饱了咱们一起加油干！"
+        },
+        {
+          "condition": "board_completed",
+          "line": "哈哈，广场那个大工程修好之后你去看了没？上面的木梁和榫卯结构全是我带着家伙什儿亲手拼上去的，结实得能扛住十级大风！"
+        }
+      ]
+    },
+    "appearanceLabel": "阳光木匠法兰绒格纹工装",
+    "visualDescription": "伍德留着蓬松利落的暖棕色短发，右耳上方架着半截红色木工扁铅笔，脸上挂着阳光爽朗的笑容。他身穿高高挽起袖子的红棕法兰绒格纹衬衫，外搭卡其色木工背带围裙，胸袋里插着明黄折尺与雪松刨花，左肩搭着白毛巾，腰间挂着插有木槌与钢凿的木工皮袋。",
+    "appearance": {
+      "gender": "male",
+      "body": "human",
+      "proportion": "ratio3",
+      "voxelStyle": "outline",
+      "worldHeight": 1.9,
+      "tiltDeg": 12,
+      "stretch": {
+        "height": 1,
+        "shoulder": 1.12,
+        "waist": 1.02,
+        "hip": 1,
+        "armLength": 1,
+        "armThick": 1.1,
+        "legLength": 1,
+        "legThick": 1,
+        "headSize": 1
+      },
+      "skin": "#e8be99",
+      "faceShape": "softSquare",
+      "features": {
+        "eyeStyle": "starry_m",
+        "eyeColor": "#663f22",
+        "mouthStyle": "big_smile",
+        "blush": false
+      },
+      "expression": "neutral",
+      "outfit": {
+        "hairStyle": "short",
+        "hairColor": "#754624",
+        "headwear": [
+          "npc_carpenter_pencil"
+        ],
+        "innerwear": "male_trunks",
+        "innerColor": "#cfd6e0",
+        "top": "npc_carpenter_apron",
+        "bottom": "npc_wood_cargo_pants",
+        "shoes": "boots",
+        "faceAcc": [],
+        "neckAcc": [],
+        "backAcc": [],
+        "waistAcc": [
+          "npc_carpenter_pouch"
+        ],
+        "tailAcc": "none",
+        "wristAcc": "none",
+        "handAcc": "none"
+      }
+    }
+  },
+  {
+    "id": "npc_18",
+    "name": "温蒂",
+    "role": "小镇诊所医生",
+    "ageGroup": "youth",
+    "gender": "female",
+    "birthday": {
+      "season": "autumn",
+      "day": 27
+    },
+    "home": {
+      "map": "town",
+      "place": "house_east_1"
+    },
+    "workplace": {
+      "map": "town",
+      "place": "house_east_1"
+    },
+    "relations": [
+      {
+        "targetId": "npc_04",
+        "label": "傍晚一起在温室喝茶看草药的知心挚友"
+      },
+      {
+        "targetId": "npc_07",
+        "label": "常一起查医药古籍的图书馆好友"
+      },
+      {
+        "targetId": "npc_06",
+        "label": "重点督促戒咖啡早睡的熬夜病号"
+      },
+      {
+        "targetId": "npc_05",
+        "label": "重点督促涂烫伤膏的倔强病号"
+      }
+    ],
+    "personaCard": {
+      "summary": "驻守河东诊所的青年女医生。笑眯眯但一旦涉及健康作息就有让人无法违抗的威严（瓦特和雷恩的头号克星）；私下其实是个路过麦琪面包房就走不动道的隐藏甜食控，反感狂草处方坚持一笔一画写工整药方，坐诊空档喜欢用棉线钩织杯垫送给克莱儿和薇拉。",
+      "speechStyle": "温和知性且极有说服力，常询问气色与作息，叮嘱人休息时笑眯眯却不容反驳。",
+      "avoids": [
+        "卖弄晦涩医学术语吓唬病人",
+        "冷漠敷衍"
+      ]
+    },
+    "secrets": [],
+    "giftTastes": {
+      "loved": [
+        "胡萝卜",
+        "大蒜",
+        "野蘑菇"
+      ],
+      "liked": [
+        "防风草",
+        "蓝莓",
+        "郁金香",
+        "蕨菜"
+      ],
+      "disliked": [
+        "辣椒",
+        "石头",
+        "铜矿"
+      ]
+    },
+    "schedule": {
+      "default": [
+        {
+          "from": 360,
+          "to": 1020,
+          "map": "town",
+          "place": "house_east_1",
+          "activity": "坐诊整理药箱"
+        },
+        {
+          "from": 1020,
+          "to": 1140,
+          "map": "town",
+          "place": "shop_clinic",
+          "activity": "去花房看草药"
+        },
+        {
+          "from": 1140,
+          "to": 1320,
+          "map": "town",
+          "place": "house_east_1",
+          "activity": "休息"
+        }
+      ]
+    },
+    "dialogue": {
+      "greeting": {
+        "stranger": [
+          "你好。刚搬来海湾镇，水土和气候还适应吗？",
+          "开荒种地最容易拉伤肩膀，干活前记得先活动一下手腕和腰背。",
+          "诊所备着外伤药膏和驱寒草茶，有任何不舒服千万别硬扛。"
+        ],
+        "known": [
+          "今天气色不错，看来昨晚没有像瓦特那样熬夜。",
+          "手心磨出水泡了？过来坐下，我给你涂点金盏花药膏，两分钟就好。",
+          "出了一身汗的时候千万别直接吹冷海风，容易着凉。"
+        ],
+        "familiar": [
+          "刚才在街口远远看见瓦特，他一见我就跟见了猫的老鼠似的钻进小巷子里了……以为我闻不出他身上那股浓咖啡味吗？",
+          "雷恩也是，被铁水火星烫了手背非要藏在袖子里，被我堵在铁匠铺门口盯着涂了三天药，现在老实多了。",
+          "其实小镇平时没什么大病号，我大部分时间都是在督促大家好好吃饭、按时睡觉。"
+        ],
+        "friend": [
+          "今天坐诊结束得早，我正准备去克莱儿的温室花房喝杯洋甘菊茶，你要不要一起过来歇会儿？",
+          "当医生久了，大家都习惯听我叮嘱这叮嘱那，只有你每次来还会反过来问我累不累……谢谢你呀。",
+          "这是我自己晒干调配的安神草本茶包，晚上干完农活泡一杯，睡醒准能解乏。"
+        ],
+        "close": [
+          "在镇上所有人面前我都得端着医生的稳重架子，只有在你和克莱儿面前，我可以安心发会儿呆、偷个小懒。",
+          "我药箱最里层有一个专门为你备着的小格子，里面装的都是最好的跌打膏和提神丸——当然，我最希望它们永远派不上用场。",
+          "只要有我守在河东诊所一天，你就放手在农场去闯。你的健康和平安，交给我来替你看着。"
+        ]
+      },
+      "giftReaction": {
+        "loved": [
+          "色泽这么鲜亮饱满的胡萝卜！富含维生素，无论是生吃还是炖汤对眼睛和身体都极好，太谢谢你了！",
+          "品质极佳的紫皮大蒜！这可是天然的杀菌消炎良药，家里常吃这个连感冒都会少一半，你真懂养生！",
+          "森林里刚采来的鲜野蘑菇，菌香浓郁又滋补，今晚拿它褒一盅清汤再合适不过了，多谢！"
+        ],
+        "liked": [
+          "很健康、很清爽的天然食材，看着就让人心情愉快，谢谢你的心意。",
+          "是郁金香呀，摆在诊所窗台上能让来看病的人心情放松不少，我很喜欢。"
+        ],
+        "neutral": [
+          "特意送给我的吗？谢谢，我先收好。",
+          "有心了，今天干活也别太累着自己。"
+        ],
+        "disliked": [
+          "站在医生的角度，这种容易伤胃或者对健康无益的东西，我可不能收下当榜样呀。"
+        ],
+        "birthday": [
+          "谢谢你记得我的生日！平时都是我追着大家叮嘱这叮嘱那，今天从早到晚收到了克莱儿的花、薇拉的书，还有你的礼物，心里真是暖洋洋的。",
+          "今天本医生特批自己放假半天，还破例吃了麦琪婶送来的双份奶油水果蛋糕——嘘，糖分超标的事可替我保密呀。"
+        ]
+      },
+      "context": {
+        "morning": [
+          "早安！早上的阳光干净，我正把昨天切好的草药铺在竹匾上晒一晒。",
+          "早饭吃过了吗？空腹下地干活可要被我记上一笔的哦。"
+        ],
+        "sunny": [
+          "晴天大家精神头都足，没人头疼脑热的，我这诊所清闲才叫好事呢。",
+          "正给药柜里的瓶瓶罐罐重新贴标签，按药性排好，抓药的时候一伸手就能摸到。"
+        ],
+        "evening": [
+          "结束了一天的坐诊，来克莱儿的花房闻闻草木香、喝口热花茶，是一天里最放松的钟点。",
+          "克莱儿帮我培育的这几株薄荷和金盏花长得真好，拿来做药膏药效比外头买的强多了。",
+          "夜里河边凉气重，你也早点回农场洗个热水澡歇息吧。"
+        ],
+        "rain": [
+          "一下雨气温就降，我在诊所小炉子上煨了一壶驱寒的草本热茶，喝一杯暖暖身子再走吧。",
+          "这种阴雨天，海边灯塔的老怀特爷爷膝盖肯定又要发酸了，我得再给他配两贴暖骨膏药备着。"
+        ]
+      },
+      "smalltalk": [
+        "我和克莱儿虽然性格一个爱操心、一个喜清静，但待在一起特别舒服。她花房里有些恒温设备的精密程度，连大城市的顶尖植物园都少见……我大概猜得到她以前是从什么样的大家族出来的，不过她既然喜欢现在这样种花喝茶的清静日子，我就替她把门外的纷扰挡一挡。",
+        "水车磨坊的瓦特是我诊所黑名单上的第一名。哪有人把特浓黑咖啡当白开水喝、连熬两个通宵画图纸的？我已经跟金斯利大叔打过招呼了，以后每个月限额卖给他咖啡，再抓到他顶着黑眼圈在街上晃，我就押他来诊所喝苦草药茶。",
+        "铁匠铺的雷恩则是另一种让人头疼的病号。明明是个面皮薄的半大少年，被炉火火星烫了手背却硬撑着一声不吭。要不是木匠伍德偷偷来给我通风报信，他还打算拿冷水冲一下就敷衍过去呢。不过我只要板起脸站在铁匠铺门口，他倒是乖乖坐下来让我上药，大气都不敢出。",
+        "我常去北高地的石砖图书馆找薇拉查一些古代的草药图谱。薇拉那姑娘看书一看就是一整天，手脚总是冰凉的。我每次去查资料，都会顺手带一包烘好的**蓝莓**干或者热茶逼她吃下去护眼暖身。",
+        "海滩石灯塔的老怀特爷爷年轻时在海上落下了风湿老寒腿，偏偏老老爷子脾气倔，不爱麻烦别人。我每隔半个月就配好一包温经驱寒的草药贴，托去码头的海克大叔捎过去。",
+        "别看我平时劝大家少吃重糖甜食，其实我自己是个隐藏的甜食控。每次路过麦琪婶的面包房闻到刚出炉的奶油果酱卷，我的脚都要在门口粘住好几秒……最后只能买一个最小的，躲回诊所里屋偷偷吃掉。",
+        "城里医院的大夫开处方都喜欢写谁也认不出来的狂草，我可受不了那个。我写的每一张药方和健康便条都得一笔一画写得清清楚楚，这样老怀特爷爷和托比这样的小孩子看一眼也能明白。",
+        "诊所没病人的下午，我喜欢坐在窗边拿棉线钩织小杯垫。诊所里、克莱儿花房里还有薇拉借书台上的棉线杯垫，全是我利用坐诊空档一针针钩出来的。",
+        "要想身体底子好，平时餐桌上最不能少的就是富含营养的**胡萝卜**、天然杀菌的**大蒜**和鲜美的**野蘑菇**。至于太刺激肠胃的**辣椒**，空腹可千万少碰。",
+        "你要是去花房看克莱儿，带一束你亲手种出来的**蓝爵**、**郁金香**或**向日葵**，她会比收到任何贵重东西都开心；要是找作息最健康的木匠伍德，送他好**木材**或者甜**南瓜**准没错。"
+      ],
+      "special": [
+        {
+          "condition": "first_visit",
+          "line": "你好呀，欢迎来到海湾镇。我是河东诊所的医生温蒂。农场开荒是个体力活，平时路过诊所随时进来喝杯草本茶、量个血压，健健康康的比什么都强。"
+        },
+        {
+          "condition": "absent_5_days",
+          "line": "好几天没在镇上看见你了，我还担心你是不是在农场累病了。看你今天脚步稳当、脸色红润，我这颗悬着的心才算放下来。"
+        },
+        {
+          "condition": "player_broke",
+          "line": "今天看起来有些疲惫，是不是手头紧、连午饭都省了？拿着这包我刚烤好的甜胡萝卜和草本茶包——不收钱，这是预防你低血糖的强制医嘱，必须吃掉哦。"
+        },
+        {
+          "condition": "board_completed",
+          "line": "广场那项大工程修好之后，大家伙儿散步歇脚的地方更宽敞了。不过你们这几天搬石头扛木头出了大力气，谁要是肩膀酸痛，今天来诊所贴膏药一律免费！"
+        }
+      ]
+    },
+    "appearanceLabel": "形态A·诊所坐诊白大褂",
+    "visualDescription": "温蒂医生留着柔顺的深栗色披肩长发，戴着知性的银框眼镜，脸上带着令人安心的温和微笑。她身穿整洁挺括的纯白医生大褂，内搭雾霾蓝衬衫与深蓝窄领带，脖颈间挂着一副银色听诊器，左胸别着红十字医疗胸牌，左手托着医用体检写字夹板。",
+    "appearance": {
+      "gender": "female",
+      "body": "human",
+      "proportion": "ratio3",
+      "voxelStyle": "outline",
+      "worldHeight": 1.83,
+      "tiltDeg": 12,
+      "stretch": {
+        "height": 1,
+        "shoulder": 0.96,
+        "waist": 0.94,
+        "hip": 1,
+        "armLength": 1,
+        "armThick": 1,
+        "legLength": 1,
+        "legThick": 1,
+        "headSize": 1
+      },
+      "skin": "#fde3cf",
+      "faceShape": "oval",
+      "features": {
+        "eyeStyle": "almond",
+        "eyeColor": "#63432b",
+        "mouthStyle": "smile",
+        "blush": true
+      },
+      "expression": "neutral",
+      "outfit": {
+        "hairStyle": "long",
+        "hairColor": "#4a2f21",
+        "headwear": [],
+        "innerwear": "female_set",
+        "innerColor": "#f3f5f8",
+        "top": "npc_doctor_coat",
+        "bottom": "npc_doctor_pants",
+        "shoes": "dress_shoes",
+        "faceAcc": [
+          "glasses"
+        ],
+        "neckAcc": [],
+        "backAcc": [],
+        "waistAcc": [],
+        "tailAcc": "none",
+        "wristAcc": "none",
+        "handAcc": "npc_clipboard"
+      }
+    },
+    "alternateAppearances": {
+      "casual": {
+        "label": "形态B·温室下午茶常服",
+        "trigger": {
+          "places": [
+            "shop_clinic",
+            "plaza_notice_board"
+          ]
+        },
+        "visualDescription": "温蒂脱去了坐诊时的白大褂与听诊器，身穿一件温柔的雾霾蓝高领针织毛衣配米白色过膝长裙，胸前挂着金色草本叶片吊坠，细框眼镜后的眉眼柔和舒展，手里捧着一杯散发着洋甘菊清香的淡绿色热花草茶。",
+        "appearance": {
+          "gender": "female",
+          "body": "human",
+          "proportion": "ratio3",
+          "voxelStyle": "outline",
+          "worldHeight": 1.83,
+          "tiltDeg": 12,
+          "stretch": {
+            "height": 1,
+            "shoulder": 0.96,
+            "waist": 0.94,
+            "hip": 1,
+            "armLength": 1,
+            "armThick": 1,
+            "legLength": 1,
+            "legThick": 1,
+            "headSize": 1
+          },
+          "skin": "#fde3cf",
+          "faceShape": "oval",
+          "features": {
+            "eyeStyle": "almond",
+            "eyeColor": "#63432b",
+            "mouthStyle": "smile",
+            "blush": true
+          },
+          "expression": "neutral",
+          "outfit": {
+            "hairStyle": "long",
+            "hairColor": "#4a2f21",
+            "headwear": [],
+            "innerwear": "female_set",
+            "innerColor": "#f3f5f8",
+            "top": "npc_wendy_sweater_dress",
+            "bottom": "none",
+            "shoes": "mary_janes",
+            "faceAcc": [
+              "glasses"
+            ],
+            "neckAcc": [],
+            "backAcc": [],
+            "waistAcc": [],
+            "tailAcc": "none",
+            "wristAcc": "none",
+            "handAcc": "npc_herbal_tea"
+          }
+        }
+      }
+    }
+  }
+]

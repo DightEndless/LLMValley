@@ -1,0 +1,13 @@
+{
+  "mcpServers": {
+    "valley": {
+      "type": "stdio",
+      "command": "node",
+      "args": ["src/server/valley-visit.ts"],
+      "env": {
+        "VALLEY_MCP_URL": "${VALLEY_MCP_URL}",
+        "VALLEY_MCP_TOKEN": "${VALLEY_MCP_TOKEN}"
+      }
+    }
+  }
+}

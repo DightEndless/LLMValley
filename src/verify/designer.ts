@@ -1,0 +1,190 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import {createServer} from "node:http";
+import {mkdtempSync} from "node:fs";
+import {tmpdir} from "node:os";
+import {join} from "node:path";
+import {ActionPlan,GameWorld} from "../core/world.ts";
+import {createTown} from "../core/new-town.ts";
+import {executeTool} from "../agent/tools.ts";
+import {itemStack,catalogItem} from "../data/items.ts";
+import {deserializeWorld,serializeWorld} from "../core/save.ts";
+import {claimMailboxAttachments,readMailbox,enqueueMail} from "../core/mailbox.ts";
+import {arriveAtTailor,finishAt,permissions,quality,proofs,placeOrder,decide} from "../core/tailoring.ts";
+import {budget,designerRequest,pump,buildPiece} from "../server/designer.ts";
+import type {ServerState} from "../server/web.ts";
+import {samples} from "../../client/modules/ui/tailor.ts";
+import {brief,study} from "../../client/modules/character/design-brief.ts";
+import {parsePattern} from "../../client/modules/character/pattern.ts";
+import {proofBuild} from "../../client/modules/ui/resident-preview.ts";
+import {defaultAppearance as clientAppearance} from "../../client/modules/character/skeleton.ts";
+import {reflected} from "../../client/modules/character/reflection.ts";
+import {createTownDraft,serializeTownDraft} from "../../client/modules/ui/town-draft.ts";
+import {defaultAppearance} from "../character/appearance.ts";
+
+const opts={agent:async()=>({nextWakeIn:120}),weatherRoller:()=>({type:"sunny" as const,temp:18})};
+test("按部位与需求选择一件可导入的工艺范例，保留默认示例",()=>{
+  const ideas={layer:["水袖","轻纱","铠甲","晚礼裙","夹克","风衣","长衫","制服"],hair:["卷发","盘发","长发","短发"],fins:["鲸鳍"],mantle:["尾巴","翅膀"]};
+  const designs=new Set<string>();
+  for(const slot of Object.keys(ideas) as (keyof typeof ideas)[]){
+    for(const idea of ideas[slot]){
+      const piece=parsePattern(brief(slot,idea).split("\n").at(-1)!);
+      assert.equal(piece.slot,slot);
+      assert.deepEqual(piece,study(slot,idea).piece);
+      assert.notEqual(piece.name,samples[slot].name);
+      designs.add(JSON.stringify(piece.boxes));
+    }
+    assert.deepEqual(study(slot,"").piece,samples[slot]);
+  }
+  assert.equal(designs.size,15);
+});
+test("试样体型不被照影覆盖，不改动本人、血统或自制图纸",()=>{
+  const app=clientAppearance();
+  app.reflection={figure:"sturdy",lineage:"whale"};
+  app.outfit.customParts={layer:samples.layer};
+  const before=structuredClone(app);
+  for(const figure of ["chibi","tall"] as const){
+    const variant=reflected(proofBuild(app,figure));
+    assert.equal(variant.proportion,figure==="chibi"?"chibi25":"ratio4");
+    assert.equal(variant.reflection?.lineage,"whale");
+    assert.deepEqual(variant.outfit.customParts,app.outfit.customParts);
+  }
+  assert.deepEqual(app,before);
+});
+test("只允许有图有原稿的复核提前通过，返工必须返回可穿的同部位图纸",async()=>{
+  const fit=defaultAppearance(),old=samples.layer,png="iVBORw0KGgo=";
+  const approve=async()=>({content:'{"approved":true}',toolCalls:[]});
+  await assert.rejects(buildPiece(approve,fit,"layer","青花",old));
+  await assert.rejects(buildPiece(approve,fit,"layer","青花",undefined,undefined,png));
+  assert.equal(await buildPiece(approve,fit,"layer","青花",old,undefined,png),old);
+  const updated={...old,color:"#133878"};
+  const result=await buildPiece(async req=>{
+    const msg=req.messages[0];
+    assert.ok(msg.role==="user"&&msg.images?.[0].data===png);
+    assert.match(String(msg.content),/青花水袖/);
+    assert.match(String(msg.content),/娇小 · 迈步、高挑 · 斜后/);
+    return {content:JSON.stringify(updated),toolCalls:[]};
+  },fit,"layer","青花",old,undefined,png);
+  assert.deepEqual(result,updated);
+});
+const load=(w:GameWorld)=>new GameWorld(deserializeWorld(serializeWorld(w)),opts);
+function town(){
+  const result=createTown({residents:[{name:"小奇"},{name:"小鱼"}]});
+  assert.ok(result.ok,JSON.stringify(!result.ok&&result.error));
+  const world=new GameWorld(result.world,opts);
+  world.time=600;
+  const [bot,friend]=world.bots.values();
+  bot.bag=[itemStack(catalogItem("wool_cloth")!,2)];
+  const ctx={world,bot,plan:new ActionPlan(world.time,240)};
+  return {world,bot,friend,ctx};
+}
+test("独立模型：建镇免游戏费用、到店才调、审稿、跨存档赠衣与重穿",async t=>{
+  let calls=0,reply=JSON.stringify(samples.layer);
+  const server=createServer((req,res)=>{
+    calls++;req.resume();
+    res.setHeader("content-type","application/json");
+    res.end(JSON.stringify({id:"atelier",created:1,model:"demo",choices:[{index:0,finish_reason:"stop",message:{role:"assistant",content:reply}}]}));
+  });
+  await new Promise<void>(r=>server.listen(0,"127.0.0.1",r));
+  t.after(()=>{server.close()});
+  const address=server.address();assert.ok(address&&typeof address==="object");
+  const {world,bot,friend,ctx}=town();
+  const s={world,started:false,recordUsage:()=>{},llmConfig:{presets:[{id:"studio",model:"demo",apiKey:"mock",baseURL:"http://127.0.0.1:"+address.port,protocol:"openai-compatible"}]}} as unknown as ServerState;
+  const draft=createTownDraft();
+  const r=await designerRequest(s,{action:"make",preset:"studio",slot:"layer",fit:draft.residents[0].appearance,idea:"短披肩"},new AbortController().signal);
+  assert.ok(r.piece);
+  draft.residents[0].appearance.outfit.customParts={layer:r.piece};
+  const {slot,autoStart,...params}=serializeTownDraft(draft);
+  const created=createTown(params);
+  assert.ok(created.ok,JSON.stringify(!created.ok&&created.error));
+  const first=load(new GameWorld(created.world,opts)).bots.get("bot_1")!;
+  assert.deepEqual((first.appearance.outfit as any).customParts.layer,samples.layer);
+  assert.equal(first.wallet,params.initialCoins);
+  const firstId=Object.keys(first.garments!)[0];
+  first.bag=[];
+  const firstCtx={bot:first,world,plan:new ActionPlan(600)};
+  assert.ok(executeTool(firstCtx,"wardrobe",{action:"save",pattern:"layer"}).ok);
+  assert.ok(executeTool(firstCtx,"wardrobe",{action:"save",designId:firstId}).ok);
+  assert.equal(first.wallet,params.initialCoins);
+  const visit=()=>executeTool(ctx,"visit",{place:"语花",action:"design",slot:"layer",text:"短披肩",recipient:friend.id});
+  assert.equal(visit().ok,false);
+  permissions.set(world,new Map([[bot.id,"studio"]]));
+  quality.set(world,new Map([[bot.id,2]]));
+  const res=visit();assert.ok(res.ok,String(res.error));
+  const order=bot.tailoring![0];
+  assert.equal(order.state,"赴约");assert.equal(ctx.plan.actions.at(-1)?.args?.orderId,order.id);
+  let used=0;
+  const run=()=>pump(s,()=>++used);
+  await run();assert.equal(used,0);
+  world.queue=[];
+  for(const action of ctx.plan.actions)world.schedule({at:action.until,type:"action_done",bot:bot.id,action});
+  while(world.queue.length && world.queue[0].at<=ctx.plan.cursor)await world.step();
+  assert.equal(order.state,"排队");
+  const job=run();await run();await job;
+  assert.equal(calls,2);assert.equal(used,1);
+  assert.equal(order.state,"缝制");
+  proofs.set(order,"iVBORw0KGgo=");
+  await run();
+  assert.equal(order.version,2);assert.equal(used,2);assert.equal(proofs.has(order),false);
+  world.time=order.ready;
+  await run();
+  assert.equal(order.state,"待审");
+  const before=bot.wallet;
+  bot.wallet=0;
+  assert.throws(()=>decide(world,bot,order.id,"approve",""),/织物/);
+  bot.wallet=before;
+  decide(world,bot,order.id,"approve","");
+  assert.throws(()=>decide(world,bot,order.id,"approve",""));
+  assert.equal(bot.wallet,before-80);assert.equal(bot.bag.length,0);
+  const saved=load(world),a=saved.bots.get(bot.id)!,b=saved.bots.get(friend.id)!;
+  assert.ok(!readMailbox(saved,a.id).some(m=>m.designId));
+  assert.equal(claimMailboxAttachments(saved,a).claimedCount,0);
+  const letter=readMailbox(saved,b.id).find(m=>m.designId===order.id)!;
+  assert.ok(letter&&!letter.claimed);
+  assert.equal(claimMailboxAttachments(saved,b).claimedCount,1);
+  assert.equal(claimMailboxAttachments(saved,b).claimedCount,0);
+  assert.deepEqual(b.garments?.[order.id],samples.layer);
+  assert.ok(!(b.appearance.outfit as any).customParts?.layer);
+  const wear=executeTool({world:saved,bot:b,plan:new ActionPlan(saved.time)},"wardrobe",{action:"save",designId:order.id});
+  assert.ok(wear.ok,String(wear.error));
+  assert.equal(b.wallet,friend.wallet);
+  enqueueMail(saved,{day:1,fromName:"花店",fromId:"npc_04",subject:"公共",body:"礼物",gold:10});
+  assert.equal(claimMailboxAttachments(saved,a).gold,10);
+  for(const response of ['{"approved":true}',"bad"]){
+    const next=town();
+    s.world=next.world;
+    const id=next.bot.id;
+    permissions.set(s.world,new Map([[id,"studio"]]));
+    quality.set(s.world,new Map([[id,3]]));
+    const o=placeOrder(s.world,next.bot,"layer","披肩","",600);
+    arriveAtTailor(s.world,next.bot,o.id);
+    reply=JSON.stringify(samples.layer);
+    const start:number=used;
+    await run();
+    reply=response;
+    proofs.set(o,"iVBORw0KGgo=");
+    await run();await run();
+    assert.equal(used-start,2);
+    assert.equal(o.version,1);assert.equal(o.reviews,0);
+    assert.equal(o.state,"缝制");assert.ok(proofs.has(o));
+    assert.deepEqual(o.piece,samples.layer);
+    assert.equal(!!o.reason,response==="bad");
+    s.world.time=o.ready;
+    await run();assert.equal(o.state,"待审");
+  }
+});
+test("预算与异常：不盲重试，跳过休店日",async()=>{
+  const path=join(mkdtempSync(join(tmpdir(),"atelier-")),"count.json");
+  for(let i=1;i<=10;i++)assert.equal(budget(path,true),i);
+  assert.throws(()=>budget(path,true),/10/);
+  assert.equal(finishAt(1070,60),2880+540+50);
+  const {world,bot}=town();
+  permissions.set(world,new Map([[bot.id,"studio"]]));
+  const o=placeOrder(world,bot,"layer","披肩","",600);
+  assert.throws(()=>placeOrder(world,bot,"layer","披肩","",600),/满单/);
+  arriveAtTailor(world,bot,o.id);
+  o.state="搭建";
+  assert.equal(load(world).bots.get(bot.id)?.tailoring?.[0].state,"暂停");
+  await assert.rejects(buildPiece(async()=>({content:"bad",toolCalls:[]}),defaultAppearance(),"hair","test"),/JSON/);
+  await assert.rejects(buildPiece(async()=>({content:JSON.stringify(samples.layer),toolCalls:[]}),defaultAppearance(),"hair","test"),/部位/);
+});

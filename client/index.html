@@ -1,0 +1,1198 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>拉拉米山谷 · 精细体素农场</title>
+    <link rel="stylesheet" href="/styles.css" />
+    <link rel="stylesheet" href="/modules/ui/title-screen.css" data-lv-title-style />
+    <style>
+      body.title-active .hud-layer > :not(#start-screen):not(#manage-modal):not(#conn-modal) {
+        display: none !important;
+      }
+      body.title-pending .hud-layer > :not(#start-screen):not(#manage-modal):not(#conn-modal) {
+        visibility: hidden !important;
+        pointer-events: none !important;
+      }
+    </style>
+  </head>
+  <body class="title-pending">
+    <div id="viewport"></div>
+
+    <div class="hud-layer">
+      <!-- 左上角纵向堆叠容器（杜绝时钟卡与公告栏重叠） -->
+      <div class="hud-top-left-stack">
+        <!-- 左上角：拉拉米铜框怀表气象历（实体嵌木仪表盘） -->
+        <section class="almanac-widget hud-top-left">
+          <div class="almanac-shell">
+            <!-- 左侧外凸黄铜天球怀表盘 -->
+            <div class="chrono-dial" title="山谷怀表日晷仪">
+              <svg class="chrono-svg" viewBox="0 0 88 88" aria-hidden="true">
+                <defs>
+                  <linearGradient id="brassRim" x1="0" y1="0" x2="1" y2="1">
+                    <stop offset="0%" stop-color="#f2d488"/>
+                    <stop offset="45%" stop-color="#b68032"/>
+                    <stop offset="100%" stop-color="#6d4716"/>
+                  </linearGradient>
+                  <linearGradient id="skyDawn" x1="0" y1="0" x2="0" y2="1">
+                    <stop offset="0%" stop-color="#5d78a6"/>
+                    <stop offset="60%" stop-color="#e5a074"/>
+                    <stop offset="100%" stop-color="#f7d794"/>
+                  </linearGradient>
+                  <linearGradient id="skyNoon" x1="0" y1="0" x2="0" y2="1">
+                    <stop offset="0%" stop-color="#3c82bd"/>
+                    <stop offset="100%" stop-color="#a8dcf2"/>
+                  </linearGradient>
+                  <linearGradient id="skyDusk" x1="0" y1="0" x2="0" y2="1">
+                    <stop offset="0%" stop-color="#483d73"/>
+                    <stop offset="55%" stop-color="#cc6b4e"/>
+                    <stop offset="100%" stop-color="#f2b96d"/>
+                  </linearGradient>
+                  <linearGradient id="skyNight" x1="0" y1="0" x2="0" y2="1">
+                    <stop offset="0%" stop-color="#141e38"/>
+                    <stop offset="100%" stop-color="#2a3f6b"/>
+                  </linearGradient>
+                  <clipPath id="dialUpperClip">
+                    <path d="M 9 48 A 35 35 0 0 1 79 48 Z"/>
+                  </clipPath>
+                  <clipPath id="dialLowerClip">
+                    <circle cx="44" cy="44" r="34.6"/>
+                  </clipPath>
+                </defs>
+                <!-- 外铜环与内凹表底 -->
+                <circle cx="44" cy="44" r="42" fill="url(#brassRim)" stroke="#44290d" stroke-width="2"/>
+                <circle cx="44" cy="44" r="36" fill="#2d2015" stroke="#8c622b" stroke-width="1.4"/>
+                <!-- 下半凹槽表盘底（严格裁切在内圆 34.6 半径内，完美贴合圆弧） -->
+                <g clip-path="url(#dialLowerClip)">
+                  <rect x="8" y="48" width="72" height="36" fill="#f3e5c5"/>
+                </g>
+                <!-- 上半天球视窗 -->
+                <g clip-path="url(#dialUpperClip)">
+                  <rect id="chrono-sky-rect" x="8" y="8" width="72" height="42" fill="url(#skyDawn)"/>
+                  <!-- 旋转日月轨 -->
+                  <g id="chrono-hand-group" transform="rotate(-70 44 46)">
+                    <line x1="44" y1="46" x2="44" y2="18" stroke="rgba(255,244,210,0.65)" stroke-width="1.3" stroke-dasharray="2 2"/>
+                    <circle id="chrono-orb" cx="44" cy="18" r="6" fill="#ffe169" stroke="#b87314" stroke-width="1.4"/>
+                  </g>
+                </g>
+                <!-- 表盘刻度 -->
+                <path d="M 9.5 48 H 78.5" stroke="#c89a4b" stroke-width="1.6"/>
+                <line x1="44" y1="10" x2="44" y2="14" stroke="#f5dfa2" stroke-width="1.4"/>
+                <line x1="14" y1="44" x2="18" y2="44" stroke="#f5dfa2" stroke-width="1.2"/>
+                <line x1="70" y1="44" x2="74" y2="44" stroke="#f5dfa2" stroke-width="1.2"/>
+                <!-- 中心黄铜表轴 -->
+                <circle cx="44" cy="48" r="3.6" fill="#f0ce7c" stroke="#5c3a12" stroke-width="1.2"/>
+              </svg>
+              <span id="phase-icon" class="sr-only">🌅</span>
+              <span id="hud-clock" class="chrono-clock">06:00</span>
+            </div>
+
+            <!-- 右侧胡桃木嵌羊皮纸历牌 -->
+            <div class="almanac-body">
+              <div class="almanac-top-slot">
+                <span id="season-seal" class="season-seal season-spring"><img id="season-seal-img" class="ui-ico" src="/assets/ui/season_spring.png" alt="春" /></span>
+                <span id="hud-date" class="almanac-date">春 · 第 1 天 · 周一</span>
+              </div>
+              <div class="almanac-bottom-row">
+                <div class="almanac-weather-slot" title="当前天气与气温">
+                  <span id="weather-svg-slot" class="weather-svg-slot"><img class="ui-ico" src="/assets/ui/weather_sunny.png" alt="" /></span>
+                  <span id="hud-weather" class="almanac-weather-text">晴朗 16°C</span>
+                </div>
+                <div id="hud-gold" class="almanac-gold-trough" title="居民随身资金">
+                  <img id="hud-gold-icon" class="hud-gold-icon" src="/assets/items/icon_gold_pouch.png" alt="" />
+                  <span id="hud-gold-val" class="almanac-gold-val">500 G</span>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- 悬挂在历牌底部的燕尾布艺书签条（暂停/AI思考/节庆时才垂出） -->
+          <div class="almanac-ribbons">
+            <div id="hud-run-status" class="hud-run-status almanac-ribbon" style="display: none"></div>
+            <div id="hud-calendar-badge" class="hud-calendar-badge almanac-ribbon" style="display: none"></div>
+          </div>
+        </section>
+
+        <!-- 左上角下方：广场公告栏共同项目（默认收起为紧凑木牌，点击展开） -->
+        <section id="community-card" class="hud-card hud-community collapsed">
+          <div class="community-head" id="community-toggle" title="点击折叠或展开公告栏任务">
+            <div class="community-title-row">
+              <span class="community-icon"><img class="ui-ico ui-ico-sm" src="/assets/ui/board.png" alt="" /></span>
+              <span id="board-summary" class="community-summary">广场公告栏 · 加载中…</span>
+            </div>
+            <span id="community-caret" class="community-caret">▾</span>
+          </div>
+          <div id="community-body" class="community-body">
+            <div id="board-panel" class="board-panel">
+              <div class="board-top">
+                <span id="board-title" class="board-title">暂无共同项目</span>
+                <span id="board-completed" class="board-done-pill">已完成 0</span>
+              </div>
+              <div id="board-desc" class="board-desc">居民们会共同收集材料建设小镇</div>
+              <div id="board-reqs" class="board-reqs"></div>
+            </div>
+          </div>
+        </section>
+
+        <!-- 左上角独立对话窗口：最近居民对话流（与公告栏拆开，展开后加宽加高便于阅读） -->
+        <section id="dialogue-card" class="hud-card hud-community hud-dialogue-card collapsed">
+          <div class="community-head" id="dialogue-toggle" title="点击折叠或展开最近居民对话">
+            <div class="community-title-row">
+              <span class="community-icon"><img class="ui-ico ui-ico-sm" src="/assets/ui/chat.png" alt="" /></span>
+              <span id="dialogue-summary" class="community-summary">最近居民对话</span>
+            </div>
+            <span id="dialogue-caret" class="community-caret">▾</span>
+          </div>
+          <div id="dialogue-body" class="community-body">
+            <div class="dlg-channel-tabs" id="dlg-channel-tabs">
+              <button type="button" class="dlg-ch-tab active" data-dlg-channel="all">全部</button>
+              <button type="button" class="dlg-ch-tab" data-dlg-channel="team">👥 队友</button>
+              <button type="button" class="dlg-ch-tab" data-dlg-channel="npc">🏘 镇民</button>
+            </div>
+            <div class="dialogue-section">
+              <ul id="dialogue-list" class="dialogue-list">
+                <li class="muted">居民们还没开始聊天…</li>
+              </ul>
+            </div>
+          </div>
+        </section>
+      </div>
+
+      <!-- 顶部居中：当前地图名称胶囊（点击展开带预览图的室外地图面板；室内需点击地图建筑或定位角色进入） -->
+      <section id="map-pill-wrap" class="hud-map-center">
+        <div class="map-pill-bar">
+          <button type="button" id="btn-map-switcher" class="hud-card map-switcher-btn" title="点击展开世界地图预览并切换室外区域">
+            <span id="current-map-icon" class="map-pill-icon">🌾</span>
+            <span id="current-map-name" class="map-pill-name">农场</span>
+            <span id="map-pill-caret" class="map-pill-caret">▾</span>
+          </button>
+          <button type="button" id="btn-exit-interior" class="hud-card hud-btn exit-interior-btn" style="display: none" title="返回该建筑所在的室外地图"><img class="ui-ico ui-ico-sm" src="/assets/ui/exit_door.png" alt="" />走出室内</button>
+        </div>
+
+        <div id="map-switcher-popover" class="hud-card map-switcher-popover" aria-hidden="true">
+          <div class="map-popover-head">
+            <span class="map-popover-title">拉拉米山谷 · 室外区域</span>
+            <span class="map-popover-tip">点击建筑可进入室内查看</span>
+          </div>
+          <div class="map-preview-grid">
+            <button type="button" class="map-preview-card active" data-view="farm">
+              <div class="map-thumb"><img data-map-thumb="farm" alt="农场实景" /></div>
+              <div class="map-card-label">农场</div>
+            </button>
+            <button type="button" class="map-preview-card" data-view="town">
+              <div class="map-thumb"><img data-map-thumb="town" alt="海湾镇实景" /></div>
+              <div class="map-card-label">海湾镇</div>
+            </button>
+            <button type="button" class="map-preview-card" data-view="beach">
+              <div class="map-thumb"><img data-map-thumb="beach" alt="海滩实景" /></div>
+              <div class="map-card-label">海滩</div>
+            </button>
+            <button type="button" class="map-preview-card" data-view="lake">
+              <div class="map-thumb"><img data-map-thumb="lake" alt="湖区实景" /></div>
+              <div class="map-card-label">湖区</div>
+            </button>
+            <button type="button" class="map-preview-card" data-view="forest">
+              <div class="map-thumb"><img data-map-thumb="forest" alt="森林实景" /></div>
+              <div class="map-card-label">森林</div>
+            </button>
+            <button type="button" class="map-preview-card" data-view="mountain">
+              <div class="map-thumb"><img data-map-thumb="mountain" alt="山区实景" /></div>
+              <div class="map-card-label">山区</div>
+            </button>
+            <button type="button" id="btn-annex-view" class="map-preview-card" data-view="north_annex" style="display: none">
+              <div class="map-thumb"><img data-map-thumb="north_annex" alt="北方新田实景" /></div>
+              <div class="map-card-label">北方新田</div>
+            </button>
+          </div>
+        </div>
+      </section>
+
+      <!-- 右上角：精简观景控制条（运行控制 + 手册/互动/设置） -->
+      <div class="hud-top-right">
+        <section class="hud-card hud-top-row">
+          <button id="btn-pause" class="hud-btn pause-btn"><img class="ui-ico ui-ico-sm" src="/assets/ui/pause.png" alt="" /><span>暂停</span></button>
+          <button id="btn-speed-toggle" class="hud-btn speed-toggle-btn" title="开关倍速调试悬浮窗">
+            <span id="speed-toggle-label">1×</span>
+          </button>
+          <div class="hud-divider"></div>
+          <button id="btn-handbook" class="hud-btn handbook-btn" title="打开山谷手册（今日与邮箱 / 任务与建设 / 农牧 / 图鉴 / 镇民）">
+            <img class="ui-ico" src="/assets/ui/handbook.png" alt="" /><span>手册</span><span id="handbook-unread-dot" class="unread-dot" style="display: none"></span>
+          </button>
+          <button id="btn-chat-drawer" class="hud-btn chat-toggle-btn" title="与居民聊天（不中断 AI 动作）">
+            <img class="ui-ico" src="/assets/ui/chat.png" alt="" /><span>聊天</span><span id="chat-unread-dot" class="unread-dot" style="display: none"></span>
+          </button>
+          <button id="btn-char-studio" class="hud-btn" title="角色工坊与试衣间">
+            <img class="ui-ico" src="/assets/ui/wardrobe.png" alt="" /><span>角色</span>
+          </button>
+          <button id="btn-trace-drawer" class="hud-btn" title="查看 AI 思考与碎碎念">
+            <img class="ui-ico" src="/assets/ui/thought.png" alt="" /><span>思维</span>
+          </button>
+          <button id="btn-catchup-digest" class="hud-btn hide-sm" title="查看离开后小镇发生了什么">
+            <span>📌 回顾</span>
+          </button>
+          <div class="hud-divider hide-sm"></div>
+          <button id="btn-save" class="hud-btn hide-sm" title="立即保存当前进度">
+            <img class="ui-ico" src="/assets/ui/save.png" alt="" /><span>保存</span>
+          </button>
+          <button id="btn-hud-return-title" class="hud-btn hide-sm" title="保存并返回主起始页">
+            <span>🏠 主页</span>
+          </button>
+          <button id="btn-desktop-companion" class="hud-btn hide-sm" style="display: none" title="请当前居民到桌面陪伴（可与主窗口同台显示）">
+            <span>🐾 桌面陪伴</span>
+          </button>
+          <button id="btn-audio-toggle" class="hud-btn hide-sm" title="切换环境声与音效（右键可静音）">
+            <span id="audio-toggle-icon">🔊</span>
+          </button>
+          <button id="btn-photo-mode" class="hud-btn hide-sm" title="明信片摄影模式（快捷键 P）">
+            <span>📷</span>
+          </button>
+          <button type="button" class="hud-btn hide-sm" data-enhanced-light aria-pressed="false" title="开启或关闭近景柔和光影">柔光：关</button>
+          <button id="btn-manage-modal" class="hud-btn" title="存档管理与大模型设置">
+            <img class="ui-ico" src="/assets/ui/settings.png" alt="" /><span>设置</span>
+          </button>
+          <button id="btn-pure" class="hud-btn hide-sm" title="隐藏全部 UI（快捷键 H）">
+            <img class="ui-ico" src="/assets/ui/pure.png" alt="纯净" />
+          </button>
+          <button id="btn-conn-status" class="hud-btn conn-pill" title="查看或配置后端服务器连接">
+            <span id="conn-dot" class="conn-dot warn"></span>
+            <span id="conn-label" class="hide-sm">重连中</span>
+          </button>
+        </section>
+
+        <!-- 独立倍速调试悬浮窗（默认收起，点右上角倍速开关展开） -->
+        <section id="speed-debug-popover" class="hud-card speed-debug-popover" style="display: none" aria-label="倍速调试悬浮窗">
+          <div class="speed-debug-header">
+            <span class="speed-debug-title">倍速调试</span>
+            <button type="button" id="btn-speed-close" class="hud-btn speed-debug-close" title="收起倍速调试悬浮窗">×</button>
+          </div>
+          <div class="speed-group">
+            <button class="hud-btn active" data-speed="1">1×</button>
+            <button class="hud-btn" data-speed="4">4×</button>
+            <button class="hud-btn" data-speed="12">12×</button>
+            <button class="hud-btn" data-speed="30">30×</button>
+          </div>
+        </section>
+      </div>
+
+      <!-- 室内子房间快捷切换条（仅在当前室内存在连通子房间时显示） -->
+      <section id="interior-banner" class="hud-card interior-banner" style="display: none"></section>
+
+      <!-- 矿洞战报轻量提示胶囊（居民下井归来时非侵入提醒） -->
+      <button type="button" id="mine-notify-pill" class="hud-card mine-notify-pill" style="display: none">
+        <span id="mine-notify-text">⛏ 完成矿洞探险 · 查看 3D 播片</span>
+      </button>
+
+      <!-- 矿洞 3D 自动播片控制栏（仅在 mine 视图显示） -->
+      <section id="mine-playback-hud" class="hud-card mine-playback-hud" style="display: none">
+        <div class="mine-hud-top">
+          <div class="mine-hud-title-wrap">
+            <span id="mine-hud-title" class="mine-hud-title">⛏ 第 4 层 · 晶簇石厅</span>
+            <span id="mine-hud-zone" class="mine-hud-zone">浅岩铜脉区</span>
+          </div>
+          <div class="mine-hp-wrap">
+            <span class="mine-hp-label">HP</span>
+            <div class="mine-hp-track"><div id="mine-hud-hp-fill" class="mine-hp-fill" style="width: 100%"></div></div>
+            <span id="mine-hud-hp-text" class="mine-hp-text">100/100</span>
+          </div>
+        </div>
+        <div class="mine-hud-mid">
+          <span id="mine-hud-step" class="mine-hud-step">准备进入矿道…</span>
+          <span id="mine-hud-detail" class="mine-hud-detail"></span>
+        </div>
+        <div class="mine-progress-track"><div id="mine-hud-progress" class="mine-progress-fill" style="width: 0%"></div></div>
+        <div class="mine-hud-actions">
+          <div id="mine-demo-zones" class="mine-demo-zones">
+            <button type="button" class="hud-btn active" data-mine-demo-group="mine" data-mine-demo-zone="shallow">1-4F 铜脉</button>
+            <button type="button" class="hud-btn" data-mine-demo-group="mine" data-mine-demo-zone="azure">5-8F 幽蓝</button>
+            <button type="button" class="hud-btn" data-mine-demo-group="mine" data-mine-demo-zone="thermal">9-12F 热泉</button>
+            <button type="button" class="hud-btn" data-mine-demo-group="wt" data-mine-demo-zone="wt_roots" style="display: none">浅层·根窟</button>
+            <button type="button" class="hud-btn" data-mine-demo-group="wt" data-mine-demo-zone="wt_heart" style="display: none">中层·树心</button>
+            <button type="button" class="hud-btn" data-mine-demo-group="wt" data-mine-demo-zone="wt_canopy" style="display: none">深层·树冠</button>
+          </div>
+          <div class="mine-hud-spacer"></div>
+          <button type="button" id="btn-mine-speed" class="hud-btn">1× 播片</button>
+          <button type="button" id="btn-mine-replay" class="hud-btn">↺ 重播</button>
+          <button type="button" id="btn-mine-exit" class="hud-btn exit-interior-btn">← 返回地面</button>
+        </div>
+      </section>
+
+      <!-- 右侧：视角微调与一键全貌 -->
+      <aside class="hud-card hud-side-tools">
+        <button id="btn-zoom-in" class="icon-btn" title="拉近视角">＋</button>
+        <button id="btn-zoom-out" class="icon-btn" title="拉远视角">－</button>
+        <button id="btn-reset-view" class="icon-btn" title="回到农场全貌">⊞</button>
+        <button id="btn-follow-bot" class="icon-btn follow-btn" aria-pressed="false" title="近景自动跟随当前居民（拖动画面停止跟随）">🎥</button>
+        <button id="btn-focus-bot" class="icon-btn" title="定位到居民">◎</button>
+      </aside>
+
+      <!-- 左下角：多居民切换、状态与关系/承诺/日记（移动端支持折叠为底栏胶囊） -->
+      <section id="bot-card" class="hud-card hud-bottom-left">
+        <div class="bot-card-top-bar">
+          <div id="bot-pills" class="bot-pills">
+            <button type="button" id="btn-open-add-bot" class="bot-pill add-pill">＋ 添加</button>
+          </div>
+          <button type="button" id="btn-bot-card-toggle" class="bot-card-toggle" title="展开或收起居民详情">▾</button>
+        </div>
+        <div class="bot-header">
+          <div class="bot-title-wrap">
+            <span id="bot-name" class="bot-name">农场居民</span>
+            <span id="bot-housing" class="bot-housing-tag">🏠 合住</span>
+          </div>
+          <div class="bot-header-right">
+            <span id="bot-activity" class="bot-badge">准备中</span>
+            <button type="button" id="btn-locate-bot" class="bot-locate-btn" title="切换到该居民所在地图并聚焦镜头"><img class="ui-ico ui-ico-sm" src="/assets/ui/compass.png" alt="" /><span>定位</span></button>
+          </div>
+        </div>
+        <div class="bars">
+          <div class="bar-row">
+            <span class="bar-label-ico"><img class="ui-ico ui-ico-sm" src="/assets/ui/stat_energy.png" alt="" />体力</span>
+            <div class="bar-track"><div id="bar-energy" class="bar-fill energy" style="width: 100%"></div></div>
+          </div>
+          <div class="bar-row">
+            <span class="bar-label-ico"><img class="ui-ico ui-ico-sm" src="/assets/ui/stat_hunger.png" alt="" />饱腹</span>
+            <div class="bar-track"><div id="bar-hunger" class="bar-fill hunger" style="width: 80%"></div></div>
+          </div>
+          <div class="bar-row">
+            <span class="bar-label-ico"><img class="ui-ico ui-ico-sm" src="/assets/ui/stat_hp.png" alt="" />健康</span>
+            <div class="bar-track"><div id="bar-hp" class="bar-fill hp" style="width: 100%"></div></div>
+          </div>
+        </div>
+        <div class="bot-subtabs">
+          <button type="button" class="bot-subtab" data-bot-modal="actions" title="打开居民近期动态时间轴"><img class="ui-ico ui-ico-xs" src="/assets/ui/actions.png" alt="" />动态</button>
+          <button type="button" class="bot-subtab" data-bot-modal="bag" title="打开居民随身背包"><img class="ui-ico ui-ico-xs" src="/assets/ui/bag.png" alt="" />背包</button>
+          <button type="button" class="bot-subtab" data-bot-modal="relations" title="打开居民人际关系手账"><img class="ui-ico ui-ico-xs" src="/assets/ui/relations.png" alt="" />关系</button>
+          <button type="button" class="bot-subtab" data-bot-modal="commitments" title="打开计划与约定"><img class="ui-ico ui-ico-xs" src="/assets/ui/commitments.png" alt="" />计划</button>
+          <button type="button" class="bot-subtab" data-bot-modal="diary" title="翻阅居民田园日记本"><img class="ui-ico ui-ico-xs" src="/assets/ui/diary.png" alt="" />日记</button>
+        </div>
+        <div id="bot-tab-panel" class="bot-tab-panel" style="display: none">
+          <ul id="recent-actions" class="actions-list">
+            <li class="muted">等待新的农事活动…</li>
+          </ul>
+        </div>
+      </section>
+
+      <!-- 底部留白给观景画面（柔光开关已收进右上角「更多」折叠菜单） -->
+
+      <!-- 独立 3D 试衣间弹窗 / 左侧独立 3D 转台 + 右侧 4 标签清爽分页 -->
+      <aside id="char-drawer" class="hud-card char-drawer">
+        <div class="drawer-head">
+          <span id="char-drawer-title">👗 独立试衣间</span>
+          <div class="drawer-head-actions">
+            <button id="tailor-peek" class="hud-btn" aria-pressed="false" hidden>看效果</button>
+            <button id="btn-sync-wardrobe-ai" class="hud-btn btn-sync-wardrobe" title="把 3D 灰模衣柜图鉴同步到后端，供 AI 看图选装">📷 同步图鉴</button>
+            <button id="btn-close-char" class="drawer-close">✕</button>
+          </div>
+        </div>
+
+        <div class="char-studio-split">
+          <div class="char-stage-pane">
+            <div id="char-preview-host" class="char-preview-host"></div>
+          </div>
+          <div class="char-controls-pane">
+            <!-- 顶部常驻区：身体切换 -->
+            <div class="drawer-pinned">
+              <div class="pill-row">
+                <button class="hud-btn active" data-body="human">🧑 人形</button>
+                <button class="hud-btn" data-body="orca">🐋 虎鲸</button>
+                <button class="hud-btn" data-body="crab">🦀 螃蟹</button>
+              </div>
+              <div class="pill-row wrap" hidden>
+                <button class="hud-btn active" data-facing="">自动</button>
+                <button class="hud-btn" data-facing="frontRight">右下</button>
+                <button class="hud-btn" data-facing="frontLeft">左下</button>
+                <button class="hud-btn" data-facing="backRight">右上</button>
+                <button class="hud-btn" data-facing="backLeft">左上</button>
+                <button class="hud-btn" data-facing="turntable">🔄 转台</button>
+              </div>
+            </div>
+
+        <!-- 角色工坊分页导航 -->
+        <div class="drawer-tabs">
+          <button class="drawer-tab active" data-tab="presets">🌟 预设</button>
+          <button class="drawer-tab" data-tab="body">🧑 素体</button>
+          <button class="drawer-tab" data-tab="clothes">👗 服装</button>
+          <button class="drawer-tab" data-tab="acc">🎀 配饰</button>
+          <button class="drawer-tab" data-tab="tailor">裁缝铺</button>
+        </div>
+
+        <div class="drawer-body">
+          <div class="drawer-pane" data-pane="tailor" id="tailor">
+            <div class="pattern-actions">
+              <select id="tailor-slot" aria-label="制作部位"></select>
+              <input id="tailor-idea" maxlength="280" placeholder="想做什么？比如松绿短披肩" aria-label="设计想法">
+            </div>
+            <div class="pattern-actions">
+              <button class="hud-btn" id="tailor-copy">复制 AI 委托词</button>
+              <button class="hud-btn" id="tailor-sample">试穿示例</button>
+            </div>
+            <textarea id="tailor-fallback" readonly hidden aria-label="手动复制委托词"></textarea>
+            <textarea id="tailor-text" rows="2" spellcheck="false" placeholder="把委托词发给你的 AI，在这里粘贴它返回的 JSON，或直接导入文件。" aria-label="图纸 JSON"></textarea>
+            <div class="pattern-actions">
+              <button class="hud-btn" id="tailor-try">试穿图纸</button>
+              <input type="file" accept=".json,application/json" id="tailor-file" hidden>
+              <button class="hud-btn" id="tailor-import">导入 JSON</button>
+            </div>
+            <div role="status" id="tailor-status">首次解锁每款用 1 块织物，试穿免费。</div>
+            <div id="tailor-worn"></div>
+            <details open><summary id="tailor-count">本机图纸册</summary>
+              <div id="tailor-library"></div>
+              <small>点色块染色。收藏只留在本浏览器，导出可分享。</small>
+            </details>
+          </div>
+          <!-- 分页 1：AI 一键预设 & 基础显示设置 -->
+          <div class="drawer-pane active" data-pane="presets">
+            <div class="drawer-section" id="human-presets-box">
+              <div class="sec-label">预设穿搭</div>
+              <div class="preset-grid">
+                <button class="hud-btn" data-aipreset="whale_f">🐋 深海鲸娘</button>
+                <button class="hud-btn" data-aipreset="whale_m">🤵 深海执事</button>
+                <button class="hud-btn" data-aipreset="noble_f">👑 暖橘大小姐</button>
+                <button class="hud-btn" data-aipreset="noble_m">🎨 典雅艺术家</button>
+                <button class="hud-btn" data-aipreset="starcat_f">🐱 星云魔术猫</button>
+                <button class="hud-btn" data-aipreset="starcat_m">🎩 灿阳魔术猫</button>
+                <button class="hud-btn" data-aipreset="dragon_f">🐉 白龙少女</button>
+                <button class="hud-btn" data-aipreset="dragon_m">⚔️ 白龙男骑士</button>
+                <button class="hud-btn" data-aipreset="night_f">🦇 暗夜大小姐</button>
+                <button class="hud-btn" data-aipreset="night_m">🏍️ 叛逆机车手</button>
+                <button class="hud-btn" data-aipreset="fox_f">🦊 睡眼黑狐娘</button>
+                <button class="hud-btn" data-aipreset="fox_m">🧪 科研黑狐郎</button>
+                <button class="hud-btn" data-aipreset="moon_f">🌙 月影乐手</button>
+                <button class="hud-btn" data-aipreset="moon_m">🌃 星月吉他手</button>
+                <button class="hud-btn" data-aipreset="porcelain_f">🌸 青花仙子</button>
+                <button class="hud-btn" data-aipreset="porcelain_m">🎐 青花公子</button>
+              </div>
+            </div>
+
+            <div class="drawer-section">
+              <div class="sec-label">体素质感</div>
+              <div class="pill-row wrap">
+                <button class="hud-btn active" data-vstyle="outline">轻描边体素</button>
+                <button class="hud-btn" data-vstyle="clean">纯净体素</button>
+              </div>
+            </div>
+
+            <div class="drawer-section">
+              <div class="sec-label">高度倍率：<span id="val-height">1.85</span> 格</div>
+              <input id="rng-height" type="range" min="1.2" max="2.5" step="0.05" value="1.85" />
+            </div>
+
+            <div class="drawer-section">
+              <div class="sec-label">角色迎镜倾角：<span id="val-tilt">12</span>°</div>
+              <input id="rng-tilt" type="range" min="0" max="25" step="1" value="12" />
+            </div>
+
+            <div class="drawer-section">
+              <div class="sec-label">表情 & 干活工具模拟</div>
+              <div class="pill-row wrap">
+                <button class="hud-btn active" data-expr="neutral">平静</button>
+                <button class="hud-btn" data-expr="happy">开心</button>
+                <button class="hud-btn" data-expr="angry">生气</button>
+                <button class="hud-btn" data-expr="sad">哭哭</button>
+                <button class="hud-btn" data-expr="question">问号</button>
+                <button class="hud-btn" data-expr="sleepy">困困</button>
+                <button class="hud-btn" data-expr="shy">害羞</button>
+                <button class="hud-btn" data-expr="derpy">呆萌</button>
+              </div>
+              <div class="pill-row wrap" style="margin-top:4px">
+                <button class="hud-btn active" data-act="">跟随 AI</button>
+                <button class="hud-btn" data-act="开垦">开垦</button>
+                <button class="hud-btn" data-act="浇水">浇水</button>
+                <button class="hud-btn" data-act="播种">播种</button>
+                <button class="hud-btn" data-act="收获">收获</button>
+              </div>
+            </div>
+          </div>
+
+          <!-- 分页 2：素体、肤色、脸型五官 -->
+          <div class="drawer-pane" data-pane="body" id="human-only-controls">
+            <div class="drawer-section">
+              <div class="sec-label">体型预设</div>
+              <div class="pill-row wrap">
+                <button class="hud-btn" data-bodypreset="chibi">萌系2.5头</button>
+                <button class="hud-btn" data-bodypreset="petite">娇小3头</button>
+                <button class="hud-btn active" data-bodypreset="standard">标准3头</button>
+                <button class="hud-btn" data-bodypreset="sturdy">健壮3头</button>
+                <button class="hud-btn" data-bodypreset="tall">高挑4头</button>
+              </div>
+              <div style="display:grid;grid-template-columns:1fr 1fr;gap:6px 10px;margin-top:8px;font-size:11px;color:var(--text-sub)">
+                <label>身高 <span id="val-st-height">1.00</span><input id="rng-st-height" type="range" min="0.80" max="1.25" step="0.02" value="1.00" /></label>
+                <label>肩宽 <span id="val-st-shoulder">1.00</span><input id="rng-st-shoulder" type="range" min="0.80" max="1.25" step="0.02" value="1.00" /></label>
+                <label>头大小 <span id="val-st-head">1.00</span><input id="rng-st-head" type="range" min="0.85" max="1.20" step="0.02" value="1.00" /></label>
+                <label>腿长 <span id="val-st-leg">1.00</span><input id="rng-st-leg" type="range" min="0.85" max="1.20" step="0.02" value="1.00" /></label>
+              </div>
+            </div>
+
+            <div class="drawer-section">
+              <div class="sec-label">肤色</div>
+              <div class="pill-row wrap">
+                <button class="hud-btn" data-skin="#fff0e5" style="border-left:8px solid #fff0e5">冷白</button>
+                <button class="hud-btn active" data-skin="#fde3cf" style="border-left:8px solid #fde3cf">自然</button>
+                <button class="hud-btn" data-skin="#f0c9a8" style="border-left:8px solid #f0c9a8">暖杏</button>
+                <button class="hud-btn" data-skin="#d49a6a" style="border-left:8px solid #d49a6a">小麦</button>
+                <button class="hud-btn" data-skin="#a66f46" style="border-left:8px solid #a66f46">古铜</button>
+              </div>
+            </div>
+
+            <div class="drawer-section">
+              <div class="sec-label">脸型</div>
+              <div class="pill-row wrap">
+                <button class="hud-btn active" data-faceshape="chibi">幼态肉颊</button>
+                <button class="hud-btn" data-faceshape="round">圆脸</button>
+                <button class="hud-btn" data-faceshape="oval">鹅蛋</button>
+                <button class="hud-btn" data-faceshape="pointed">瓜子</button>
+                <button class="hud-btn" data-faceshape="softSquare">方圆</button>
+              </div>
+            </div>
+
+            <div class="drawer-section">
+              <div class="sec-label">眼型</div>
+              <div class="pill-row wrap">
+                <button class="hud-btn active" data-eye="round">圆眼</button>
+                <button class="hud-btn" data-eye="almond">清冷杏眼</button>
+                <button class="hud-btn" data-eye="sleepy">慵懒圆眼</button>
+                <button class="hud-btn" data-eye="sleepy_m">慵懒细眼</button>
+                <button class="hud-btn" data-eye="starry">星光大眼</button>
+                <button class="hud-btn" data-eye="starry_m">星光细眼</button>
+                <button class="hud-btn" data-eye="aqua">深海大眼</button>
+                <button class="hud-btn" data-eye="aqua_m">深海细眼</button>
+                <button class="hud-btn" data-eye="dot">豆豆眼</button>
+                <button class="hud-btn" data-eye="sharp">锐利细眼</button>
+              </div>
+            </div>
+
+            <div class="drawer-section">
+              <div class="sec-label">嘴型</div>
+              <div class="pill-row wrap">
+                <button class="hud-btn active" data-mouth="smile">微笑</button>
+                <button class="hud-btn" data-mouth="line">一字</button>
+                <button class="hud-btn" data-mouth="cat">猫嘴 ω</button>
+                <button class="hud-btn" data-mouth="small">小嘴</button>
+                <button class="hud-btn" data-mouth="smirk">微扬笑</button>
+                <button class="hud-btn" data-mouth="big_smile">大笑</button>
+              </div>
+            </div>
+
+            <div class="drawer-section">
+              <div class="sec-label">瞳色（支持异色瞳）</div>
+              <div class="pill-row wrap" style="align-items:center">
+                <button class="hud-btn" data-eyecol="#3a2e39" style="border-left:8px solid #3a2e39">黑棕</button>
+                <button class="hud-btn" data-eyecol="#2452e0" style="border-left:8px solid #2452e0">深海</button>
+                <button class="hud-btn" data-eyecol="#b55a2e" style="border-left:8px solid #b55a2e">琥珀</button>
+                <button class="hud-btn" data-eyecol="#6858c4" style="border-left:8px solid #6858c4">紫罗兰</button>
+                <button class="hud-btn" data-eyecol="#10a37f" style="border-left:8px solid #10a37f">翡翠</button>
+                <button class="hud-btn" data-eyecol="#e84c90" style="border-left:8px solid #e84c90">玫红</button>
+              </div>
+              <div class="pill-row wrap" style="align-items:center;margin-top:4px;font-size:11px;color:var(--text-sub)">
+                <span>左眼</span>
+                <input id="pick-eye-l" type="color" value="#3a2e39" title="左眼瞳色" style="width:26px;height:22px;border:none;border-radius:5px;background:transparent;cursor:pointer" />
+                <span>右眼</span>
+                <input id="pick-eye-r" type="color" value="#3a2e39" title="右眼瞳色（异色瞳）" style="width:26px;height:22px;border:none;border-radius:5px;background:transparent;cursor:pointer" />
+                <button id="btn-eye-sync" class="hud-btn">双眸同色</button>
+              </div>
+            </div>
+
+            <div class="drawer-section">
+              <div class="sec-label">发型</div>
+              <div class="pill-row wrap" data-wardrobe-slot="hair"></div>
+            </div>
+
+            <div class="drawer-section">
+              <div class="sec-label">发色</div>
+              <div class="pill-row wrap" style="align-items:center">
+                <button class="hud-btn active" data-haircol="#42587a" style="border-left:8px solid #42587a">雾蓝</button>
+                <button class="hud-btn" data-haircol="#26242c" style="border-left:8px solid #26242c">乌黑</button>
+                <button class="hud-btn" data-haircol="#6e4736" style="border-left:8px solid #6e4736">栗棕</button>
+                <button class="hud-btn" data-haircol="#e5b85c" style="border-left:8px solid #e5b85c">蜜金</button>
+                <button class="hud-btn" data-haircol="#f29eb8" style="border-left:8px solid #f29eb8">樱粉</button>
+                <button class="hud-btn" data-haircol="#dce2ec" style="border-left:8px solid #dce2ec">银白</button>
+                <button class="hud-btn" data-haircol="#8c6ec4" style="border-left:8px solid #8c6ec4">薰紫</button>
+                <button class="hud-btn" data-haircol="#c94a52" style="border-left:8px solid #c94a52">绯红</button>
+                <input id="pick-hair-color" type="color" value="#42587a" title="自定义任意发色" style="width:28px;height:24px;border:none;border-radius:6px;background:transparent;cursor:pointer" />
+              </div>
+            </div>
+          </div>
+
+          <!-- 分页 3：上衣、下装、鞋子、内衣 -->
+          <div class="drawer-pane" data-pane="clothes">
+            <div class="drawer-section">
+              <div class="sec-label">上衣</div>
+              <div class="pill-row wrap" id="dye-top"></div>
+              <div class="pill-row wrap" data-wardrobe-slot="top"></div>
+            </div>
+
+            <div class="drawer-section">
+              <div class="sec-label">裤子 / 裙子</div>
+              <div class="pill-row wrap" id="dye-bottom"></div>
+              <div class="pill-row wrap" data-wardrobe-slot="bottom"></div>
+            </div>
+
+            <div class="drawer-section">
+              <div class="sec-label">鞋子</div>
+              <div class="pill-row wrap" data-wardrobe-slot="shoes"></div>
+            </div>
+
+            <div class="drawer-section">
+              <div class="sec-label">内衣 / 泳衣</div>
+              <div class="pill-row wrap" data-wardrobe-slot="inner"></div>
+              <div class="pill-row wrap" style="margin-top:4px;align-items:center">
+                <button class="hud-btn active" data-innercol="#f3f5f8" style="border-left:8px solid #f3f5f8">纯白</button>
+                <button class="hud-btn" data-innercol="#cfd6e0" style="border-left:8px solid #cfd6e0">浅灰</button>
+                <button class="hud-btn" data-innercol="#35589a" style="border-left:8px solid #35589a">海蓝</button>
+                <button class="hud-btn" data-innercol="#f08a9a" style="border-left:8px solid #f08a9a">珊瑚粉</button>
+                <button class="hud-btn" data-innercol="#5fb49c" style="border-left:8px solid #5fb49c">薄荷绿</button>
+                <button class="hud-btn" data-innercol="#26242c" style="border-left:8px solid #26242c">墨黑</button>
+                <input id="pick-inner-color" type="color" value="#f3f5f8" title="自定义内衣配色" style="width:28px;height:24px;border:none;border-radius:6px;background:transparent;cursor:pointer" />
+              </div>
+            </div>
+          </div>
+
+          <!-- 分页 4：头饰与五区小配饰（全支持多选叠加） -->
+          <div class="drawer-pane" data-pane="acc">
+            <div class="drawer-section">
+              <div class="sec-label">头饰 / 帽子（支持多选叠加）</div>
+              <div class="pill-row wrap" data-wardrobe-slot="headwear"></div>
+            </div>
+
+            <div class="drawer-section">
+              <div class="sec-label">面部配饰（多选）</div>
+              <div class="pill-row wrap" data-wardrobe-slot="faceacc"></div>
+            </div>
+
+            <div class="drawer-section">
+              <div class="sec-label">颈部配饰（多选）</div>
+              <div class="pill-row wrap" data-wardrobe-slot="neckacc"></div>
+            </div>
+
+            <div class="drawer-section">
+              <div class="sec-label">背部配饰（多选）</div>
+              <div class="pill-row wrap" data-wardrobe-slot="backacc"></div>
+            </div>
+
+            <div class="drawer-section">
+              <div class="sec-label">腰部配饰（多选）</div>
+              <div class="pill-row wrap" data-wardrobe-slot="waistacc"></div>
+            </div>
+
+            <div class="drawer-section">
+              <div class="sec-label">尾巴（单选互斥）</div>
+              <div class="pill-row wrap" data-wardrobe-slot="tailacc"></div>
+            </div>
+
+            <div class="drawer-section">
+              <div class="sec-label">手腕装饰（单选互斥）</div>
+              <div class="pill-row wrap" data-wardrobe-slot="wristacc"></div>
+            </div>
+
+            <div class="drawer-section">
+              <div class="sec-label">手持道具（单选互斥）</div>
+              <div class="pill-row wrap" data-wardrobe-slot="handacc"></div>
+            </div>
+          </div>
+        </div>
+          </div>
+        </div>
+      </aside>
+
+      <!-- 居民统一聊天面板（user_chat 通道：支持未来外部平台无缝同步转发） -->
+      <aside id="chat-drawer" class="hud-card comm-drawer chat-drawer" aria-label="居民聊天面板">
+        <div class="drawer-head">
+          <span id="chat-drawer-title">💬 聊天 · 居民</span>
+          <div class="drawer-head-right">
+            <button id="chat-mode" type="button" class="channel-tag unified">聊天模式</button>
+            <button type="button" id="btn-close-chat" class="drawer-close">✕</button>
+          </div>
+        </div>
+        <div class="comm-status-bar">
+          <span id="chat-status-pill" class="comm-status-pill">边玩边聊 · 不中断动作</span>
+          <label class="proactive-toggle" title="在聊天中显示居民心声">
+            <input id="chat-asides" type="checkbox" checked />心声
+          </label>
+          <label class="proactive-toggle" title="关闭后，居民仅在你发消息时才回复，平时不会主动发聊天">
+            <input id="chat-proactive-toggle" type="checkbox" checked />
+            <span>主动推送</span>
+          </label>
+        </div>
+        <div id="chat-bot-tabs" class="dlg-channel-tabs" style="display: none" role="tablist" aria-label="切换聊天角色"></div>
+        <div id="chat-messages" class="chat-messages">
+          <div class="comm-empty">发一句话试试——即使居民正在走路、钓鱼或睡觉，也会立刻收到并回复，不打断当前动作。</div>
+        </div>
+        <div id="reply-draft" hidden></div>
+        <form id="chat-form" class="chat-form">
+          <input
+            id="chat-input"
+            class="chat-input"
+            type="text"
+            maxlength="4000"
+            autocomplete="off"
+            placeholder="直接和居民聊天（Enter 发送，不打断当前动作）…"
+          />
+          <div class="chat-form-bar">
+            <button id="chat-send" type="submit" class="hud-btn primary-submit chat-send-btn">发送</button>
+          </div>
+        </form>
+      </aside>
+
+      <!-- 居民思考与工具记录（在线翻译需主动授权） -->
+      <aside id="trace-drawer" class="hud-card comm-drawer trace-drawer" aria-label="碎碎念与工具记录">
+        <div class="drawer-head">
+          <span id="trace-drawer-title">🧠 思维与行动</span>
+          <div class="drawer-head-right">
+            <button type="button" id="btn-close-trace" class="drawer-close">✕</button>
+          </div>
+        </div>
+        <div id="trace-bot-tabs" class="dlg-channel-tabs" style="display: none" role="tablist" aria-label="按居民筛选思维记录"></div>
+        <div class="trace-toolbar">
+          <div class="pill-row">
+            <button type="button" class="hud-btn active" data-trace-filter="decisions">思考过程</button>
+            <button type="button" class="hud-btn" data-trace-filter="all">原始明细</button>
+          </div>
+          <div class="drawer-head-right">
+            <label class="proactive-toggle" title="关闭时仅显示已播放到当前时刻的记录，避免提前剧透；勾选可实时查看完整预排计划">
+              <input id="trace-show-future" type="checkbox" />
+              <span>透视排期</span>
+            </label>
+            <label class="proactive-toggle" title="开启后将展开的外文思考发送给微软必应翻译">
+              <input id="trace-auto-translate" type="checkbox" />
+              <span>自动在线翻译</span>
+            </label>
+            <button type="button" id="btn-clear-trace" class="hud-btn trace-clear-btn">清空视图</button>
+          </div>
+        </div>
+        <div id="trace-usage-bar" class="trace-usage-bar">Token 用量：暂无模型调用记录</div>
+        <div id="trace-future-bar" class="trace-future-bar" style="display: none"></div>
+        <div id="trace-list" class="trace-list">
+          <div class="comm-empty">等待居民唤醒思考…</div>
+        </div>
+      </aside>
+
+      <!-- 「+ 添加居民」半透明暖玻璃弹窗 -->
+      <div id="add-bot-modal" class="lv-title-root" role="dialog" aria-label="邀请入住" hidden></div>
+
+      <!-- 连接后端服务器弹窗 -->
+      <div id="conn-modal" class="modal-backdrop" aria-hidden="true">
+        <div class="hud-card conn-dialog" role="dialog" aria-labelledby="conn-modal-title">
+          <div class="drawer-head">
+            <span id="conn-modal-title">山谷连接</span>
+            <button type="button" id="btn-close-conn" class="drawer-close">✕</button>
+          </div>
+          <div id="link-tabs" hidden>
+            <button type="button" class="hud-btn" aria-pressed="true">服务器</button>
+            <button type="button" class="hud-btn" aria-pressed="false">手机配对</button>
+          </div>
+          <section id="link-phone" hidden>
+            <img hidden width="196" height="196" alt="手机一次性配对码">
+            <strong></strong>
+            <select aria-label="家庭网络"></select>
+            <p>仅限可信的家庭网络，连接未加密。手机可控制时间、查看思维记录、换装和保存。AI 对话及定制可能产生费用。</p>
+            <button class="hud-btn primary-submit" type="button">生成二维码</button>
+          </section>
+          <form id="conn-form" class="add-bot-form">
+            <div class="form-field">
+              <label for="conn-api-base">服务器地址</label>
+              <input
+                id="conn-api-base"
+                type="text"
+                placeholder="例：http://192.168.1.10:3081（留空默认当前页面同源）"
+                autocomplete="off"
+              />
+            </div>
+            <div class="form-field">
+              <label for="conn-token">访问令牌 Token（可选，未启用鉴权时留空）</label>
+              <div class="token-input-row">
+                <input
+                  id="conn-token"
+                  type="password"
+                  placeholder="后端启用 --token 时在此填写"
+                  autocomplete="off"
+                />
+                <button type="button" id="btn-toggle-token" class="hud-btn token-toggle-btn">显示</button>
+              </div>
+            </div>
+            <div id="conn-feedback" class="conn-feedback">当前使用本机同源连接</div>
+            <div class="modal-actions conn-actions">
+              <button type="button" id="btn-test-conn" class="hud-btn">测试连接</button>
+              <button type="button" id="btn-reset-conn" class="hud-btn">恢复本机默认</button>
+              <div class="conn-actions-spacer"></div>
+              <button type="button" id="btn-cancel-conn" class="hud-btn">关闭</button>
+              <button type="submit" id="btn-save-conn" class="hud-btn primary-submit">保存并重连</button>
+            </div>
+          </form>
+        </div>
+      </div>
+
+      <!-- 标题页由独立模块挂载；收到服务端状态前保持隐藏。 -->
+      <div id="start-screen" class="start-screen" aria-hidden="true"></div>
+
+      <!-- 存档管理与大模型配置弹窗 -->
+      <div id="manage-modal" class="modal-backdrop" aria-hidden="true">
+        <div class="hud-card manage-dialog" role="dialog" aria-labelledby="manage-modal-title">
+          <div class="drawer-head">
+            <span id="manage-modal-title">🗂 存档与模型设置</span>
+            <button type="button" id="btn-close-manage" class="drawer-close">✕</button>
+          </div>
+
+          <div class="manage-tabs">
+            <button type="button" class="manage-tab active" data-manage-tab="saves">💾 存档管理</button>
+            <button type="button" class="manage-tab" data-manage-tab="save-settings">⚙ 存档设置</button>
+            <button type="button" class="manage-tab" data-manage-tab="llm">🤖 模型配置</button>
+            <button type="button" class="manage-tab" data-manage-tab="channels">💬 社交桥接</button>
+            <button type="button" class="manage-tab" data-manage-tab="assistant" hidden>客户端管理</button>
+            <button type="button" class="manage-tab" data-manage-tab="console">📊 控制台与费用</button>
+          </div>
+
+          <div class="manage-pane" data-manage-pane="assistant"></div>
+          <!-- 页签 1：存档管理 -->
+          <div class="manage-pane active" data-manage-pane="saves">
+            <div class="save-current-bar">
+              <div class="save-current-info">
+                <span class="save-current-label">当前存档位</span>
+                <strong id="manage-current-slot" class="save-current-name">加载中…</strong>
+              </div>
+              <div class="save-current-actions">
+                <button type="button" id="btn-save-current" class="hud-btn primary-submit">存入当前档</button>
+                <button type="button" id="btn-save-return-title" class="hud-btn">保存并返回起始页</button>
+                <button type="button" id="btn-refresh-saves" class="hud-btn">刷新列表</button>
+              </div>
+            </div>
+
+            <div id="saves-feedback" class="conn-feedback" style="display: none"></div>
+
+            <div id="saves-list" class="saves-list">
+              <div class="saves-empty">正在读取存档列表…</div>
+            </div>
+
+            <div class="modal-actions">
+              <button type="button" id="btn-cancel-saves" class="hud-btn">关闭</button>
+            </div>
+          </div>
+
+          <!-- 页签 2：当前存档设置（运行模式、互动开关与居民/NPC 独立模型分配） -->
+          <div class="manage-pane" data-manage-pane="save-settings">
+            <div id="save-settings-active-body" class="add-bot-form">
+              <div class="form-field">
+                <label for="llm-mode">运行模式（当前存档即时生效）</label>
+                <select id="llm-mode">
+                  <option value="fake">模拟模式（按游戏规则行动）</option>
+                  <option value="hybrid" hidden>混合模式（仅关键决策使用 AI）</option>
+                  <option value="live">AI 模式（由模型决策）</option>
+                </select>
+              </div>
+
+              <div class="vision-row">
+                <label class="checkbox-label" for="llm-vision">
+                  <input id="llm-vision" type="checkbox" />
+                  <span>允许模型查看场景俯视图</span>
+                </label>
+                <button type="button" id="btn-preview-snapshot" class="hud-btn snapshot-preview-btn">👁 预览模型视角</button>
+              </div>
+
+              <div class="vision-row">
+                <label class="checkbox-label" for="llm-npc-ai">
+                  <input id="llm-npc-ai" type="checkbox" />
+                  <span>使用 AI 生成镇民对话（每次最多 3 轮）</span>
+                </label>
+              </div>
+
+              <div class="vision-row">
+                <label class="checkbox-label" for="llm-proactive-chat">
+                  <input id="llm-proactive-chat" type="checkbox" checked />
+                  <span>允许居民主动推送消息（平时有进展或感想时可主动发进聊天框）</span>
+                </label>
+              </div>
+
+              <div class="vision-row">
+                <label class="checkbox-label" for="setting-auto-plan-next-day">
+                  <input id="setting-auto-plan-next-day" type="checkbox" />
+                  <span>进入日终结算页时自动在后台规划次日行动（不勾选则需手动点击规划，方便直接保存退出）</span>
+                </label>
+              </div>
+
+              <div class="vision-row">
+                <div class="day-run">全镇运行<select id="setting-auto-continue-day" aria-label="全镇运行天数"></select></div>
+              </div>
+
+              <div id="snapshot-preview-box" class="snapshot-preview-box" aria-hidden="true">
+                <div class="snapshot-preview-head">
+                  <span id="snapshot-preview-caption" class="snapshot-preview-caption">当前视角（点击按钮刷新）</span>
+                  <div class="snapshot-preview-controls">
+                    <button type="button" id="btn-snapshot-mode-2d" class="snapshot-mode-btn active" title="2D 标注俯视图">2D 标注</button>
+                    <button type="button" id="btn-snapshot-mode-3d" class="snapshot-mode-btn" title="3D 实景风景图">3D 实景</button>
+                    <button type="button" id="btn-close-snapshot" class="snapshot-preview-close" title="收起预览">收起</button>
+                  </div>
+                </div>
+                <div class="snapshot-preview-stage">
+                  <img id="snapshot-preview-img" class="snapshot-preview-img" alt="模型视角预览图" />
+                </div>
+              </div>
+            </div>
+
+            <section id="companion-impressions" hidden>
+              <h3>同伴印象</h3>
+              <select aria-label="谁对谁的印象"></select>
+              <textarea rows="3" maxlength="600" aria-label="当前印象" placeholder="尚无印象"></textarea>
+              <div><span role="status"></span><button type="button" class="hud-btn">保存印象</button></div>
+            </section>
+            <div id="save-model-assign-host"></div>
+
+            <div class="modal-actions">
+              <button type="button" id="btn-cancel-save-settings" class="hud-btn">关闭</button>
+            </div>
+          </div>
+
+          <!-- 页签 3：控制台与费用仪表盘 -->
+          <div class="manage-pane" data-manage-pane="console">
+            <div class="assistant-row" id="diagnostic-tools">
+              <button type="button" id="diagnostic-export">导出脱敏摘要</button>
+              <small role="status">最近 2000 条事件 · 原始日志含私人对话，请勿公开</small>
+            </div>
+            <div id="usage-console-host"></div>
+          </div>
+
+          <!-- 页签 3.5：社交软件官方机器人桥接（WP-15） -->
+          <div class="manage-pane" data-manage-pane="channels">
+            <div id="channels-panel-host"></div>
+          </div>
+
+          <!-- 页签 4：全局模型配置（单一表单 + 顶部预设栏） -->
+          <div class="manage-pane" data-manage-pane="llm">
+            <p class="model-guide">选择服务商，填写密钥和模型，测试后保存。再到「存档设置」切换 AI 模式，或建镇时选用。AI 调用可能计费。</p>
+            <div id="llm-preset-bar-host"></div>
+            <form id="llm-config-form" class="add-bot-form" novalidate>
+              <div class="form-field">
+                <label for="llm-protocol">API 协议</label>
+                <select id="llm-protocol">
+                  <option value="openai-compatible">OpenAI 兼容（DeepSeek / OpenRouter / Ollama / OneAPI 等）</option>
+                  <option value="openai">OpenAI 官方 / Responses API</option>
+                  <option value="anthropic">Anthropic Claude（Messages API）</option>
+                  <option value="google">Google Gemini API</option>
+                </select>
+                <div id="llm-provider-quick" class="lv-provider-quick" style="display:flex;flex-wrap:wrap;gap:5px;margin-top:6px;">
+                  <button type="button" class="hud-btn" data-llm-quick="deepseek">DeepSeek</button>
+                  <button type="button" class="hud-btn" data-llm-quick="openai">OpenAI</button>
+                  <button type="button" class="hud-btn" data-llm-quick="anthropic">Claude</button>
+                  <button type="button" class="hud-btn" data-llm-quick="google">Gemini</button>
+                  <button type="button" class="hud-btn" data-llm-quick="openrouter">OpenRouter</button>
+                  <button type="button" class="hud-btn" data-llm-quick="siliconflow">硅基流动</button>
+                  <button type="button" class="hud-btn" data-llm-quick="ollama">Ollama 本地</button>
+                </div>
+              </div>
+
+              <div class="form-field">
+                <label for="llm-base-url">接口地址 Base URL</label>
+                <input
+                  id="llm-base-url"
+                  type="text"
+                  placeholder="例如：https://api.deepseek.com/v1"
+                  autocomplete="off"
+                />
+              </div>
+
+              <div class="form-field">
+                <label for="llm-api-key">API Key</label>
+                <div class="token-input-row">
+                  <input
+                    id="llm-api-key"
+                    type="password"
+                    placeholder="填写对应平台的 API Key"
+                    autocomplete="off"
+                  />
+                  <button type="button" id="btn-toggle-llm-key" class="hud-btn token-toggle-btn">显示</button>
+                </div>
+              </div>
+
+              <div class="form-field">
+                <label for="llm-model">模型名称 Model（可下拉点选、自动拉取，或直接手动输入）</label>
+                <div class="token-input-row">
+                  <input
+                    id="llm-model"
+                    type="text"
+                    list="llm-model-options"
+                    placeholder="例如：deepseek-chat"
+                    autocomplete="off"
+                  />
+                  <button type="button" id="btn-fetch-llm-models" class="hud-btn token-toggle-btn" title="向当前接口拉取可用模型列表">拉取列表</button>
+                </div>
+                <datalist id="llm-model-options"></datalist>
+                <select id="llm-model-select" style="margin-top:6px;" aria-label="从接口实时模型列表中选择">
+                  <option value="">— 填好接口地址与 API Key 后自动拉取实时模型列表 —</option>
+                </select>
+              </div>
+
+              <details class="model-advanced"><summary>高级设置 · 思考强度与输出长度</summary>
+              <div class="form-grid-2">
+                <div class="form-field">
+                  <label for="llm-reasoning-effort">思考强度（Reasoning）</label>
+                  <select id="llm-reasoning-effort">
+                    <option value="low">低思考（默认，响应快）</option>
+                    <option value="medium">中思考</option>
+                    <option value="high">高思考</option>
+                    <option value="auto">自动（不传参数，兼容旧接口）</option>
+                  </select>
+                </div>
+                <div class="form-field">
+                  <label for="llm-max-tokens">最大输出 Token（maxTokens）</label>
+                  <input
+                    id="llm-max-tokens"
+                    type="number"
+                    min="64"
+                    max="131072"
+                    step="256"
+                    placeholder="16384"
+                  />
+                </div>
+              </div>
+
+              </details>
+              <div id="llm-feedback" class="conn-feedback">正在读取当前模型配置…</div>
+
+              <div class="modal-actions conn-actions">
+                <button type="button" id="btn-test-llm" class="hud-btn">测试连通</button>
+                <div class="conn-actions-spacer"></div>
+                <button type="button" id="btn-cancel-llm" class="hud-btn">关闭</button>
+                <button type="submit" id="btn-save-llm" class="hud-btn primary-submit">保存为默认主模型</button>
+              </div>
+            </form>
+          </div>
+        </div>
+      </div>
+
+      <!-- 🌅 从标题页继续游戏后的首轮行动规划浮窗（规划完成后自动关闭） -->
+      <div id="morning-planning-overlay" class="modal-backdrop" aria-hidden="true" style="z-index: 1190;">
+        <div class="night-settling-card" role="status" aria-live="polite">
+          <div class="night-settling-moon">🌅</div>
+          <div id="morning-planning-title" class="night-settling-title">正在规划行动</div>
+          <div id="morning-planning-sub" class="night-settling-sub">居民刚醒来，正在安排接下来的行程，请稍候…</div>
+        </div>
+      </div>
+
+      <!-- 🌙 全员入睡即时夜幕过渡页（入睡即显示，写完日记后无缝切入日终结算） -->
+      <div id="night-settling-overlay" class="modal-backdrop" aria-hidden="true" style="z-index: 1195;">
+        <div class="night-settling-card" role="status" aria-live="polite">
+          <div class="night-settling-moon">🌙</div>
+          <div id="night-settling-title" class="night-settling-title">全员已入睡 · 夜幕降临</div>
+          <div class="night-settling-sub">正在收束今日事务并撰写晚间日记，即将进入日终结算…</div>
+        </div>
+      </div>
+
+      <!-- 🌙 日终结算转场页（主菜单同款暖纸高对比风格 + 独立规划/保存退出控制） -->
+      <div id="day-settlement-modal" class="modal-backdrop" aria-hidden="true" style="z-index: 1200;">
+        <div class="day-settlement-dialog" role="dialog" aria-labelledby="day-settlement-title">
+          <div class="ds-head">
+            <div class="ds-head-left">
+              <span id="day-settlement-title" class="ds-title">🌙 第 1 天 · 日终结算</span>
+              <span id="day-settlement-next-badge" class="ds-next-pill"></span>
+            </div>
+            <div class="ds-head-right">
+              <button type="button" id="btn-ds-open-handbook" class="ds-tool-btn" title="在结算页上直接翻阅山谷手册">📖 手册</button>
+              <button type="button" id="btn-ds-open-dialogue" class="ds-tool-btn" title="显示或收起居民之间及与镇民的对话记录">🗨 居民对话</button>
+              <button type="button" id="btn-ds-open-chat" class="ds-tool-btn" title="显示或收起你与居民的聊天记录">💬 聊天</button>
+              <button type="button" id="btn-ds-open-trace" class="ds-tool-btn" title="显示或收起当日思考碎碎念与工具记录">🧠 碎碎念</button>
+              <span id="day-settlement-status" class="ds-status-pill">⏸ 待规划次日清晨行动</span>
+            </div>
+          </div>
+          <div id="day-settlement-body" class="ds-body">
+            <div class="ds-empty">正在整理今日结算…</div>
+          </div>
+          <div class="ds-footer">
+            <div class="ds-toggles">
+              <label class="ds-check" for="settlement-auto-plan">
+                <input id="settlement-auto-plan" type="checkbox" />
+                <span>自动规划次日</span>
+              </label>
+              <div class="day-run">全镇运行<select id="settlement-auto-continue" aria-label="全镇运行天数"></select></div>
+            </div>
+            <div class="ds-actions">
+              <button type="button" id="btn-day-settlement-save" class="ds-btn">💾 保存</button>
+              <button type="button" id="btn-day-settlement-save-exit" class="ds-btn">🚪 保存并退出</button>
+              <button type="button" id="btn-day-settlement-plan" class="ds-btn ds-btn-plan">🧠 规划次日行动</button>
+              <button type="button" id="btn-day-settlement-continue" class="ds-btn ds-btn-primary">☀ 开始新的一天</button>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- ✨ 镇民好感心事件正式剧情卡片（如克莱儿温室秘密揭晓） -->
+      <div id="heart-event-modal" class="modal-backdrop" aria-hidden="true" style="z-index: 1210;">
+        <div class="heart-event-dialog" role="dialog" aria-labelledby="heart-event-title">
+          <div class="he-head">
+            <div class="he-portrait-wrap">
+              <img id="heart-event-portrait" class="he-portrait" src="" alt="" />
+            </div>
+            <div class="he-meta">
+              <span id="heart-event-badge" class="he-badge">✨ 心事件</span>
+              <h3 id="heart-event-title" class="he-title">温室里的秘密</h3>
+              <div id="heart-event-sub" class="he-sub"></div>
+            </div>
+          </div>
+          <div id="heart-event-body" class="he-body"></div>
+          <div class="he-footer">
+            <button type="button" id="btn-heart-event-close" class="ds-btn ds-btn-primary">收下这份秘密</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- 居民档案悬浮窗（动态时间轴 / 背包收纳袋 / 关系手账 / 承诺清单 / 日记本） -->
+      <div id="bot-detail-modal" class="modal-backdrop" aria-hidden="true">
+        <div class="hud-card handbook-dialog bot-detail-dialog" role="dialog" aria-labelledby="bot-detail-title">
+          <div class="drawer-head handbook-head">
+            <span id="bot-detail-title">居民手账档案</span>
+            <button type="button" id="bot-detail-close" class="drawer-close">✕</button>
+          </div>
+          <div class="handbook-tabs">
+            <button type="button" class="handbook-tab active" data-bdtab="actions"><img class="ui-ico ui-ico-xs" src="/assets/ui/actions.png" alt="" />近期动态</button>
+            <button type="button" class="handbook-tab" data-bdtab="bag"><img class="ui-ico ui-ico-xs" src="/assets/ui/bag.png" alt="" />随身背包</button>
+            <button type="button" class="handbook-tab" data-bdtab="relations"><img class="ui-ico ui-ico-xs" src="/assets/ui/relations.png" alt="" />人际关系</button>
+            <button type="button" class="handbook-tab" data-bdtab="commitments"><img class="ui-ico ui-ico-xs" src="/assets/ui/commitments.png" alt="" />计划与约定</button>
+            <button type="button" class="handbook-tab" data-bdtab="diary"><img class="ui-ico ui-ico-xs" src="/assets/ui/diary.png" alt="" />田园日记</button>
+          </div>
+          <div id="bot-detail-body" class="handbook-body">
+            <div class="muted">正在翻阅居民手账…</div>
+          </div>
+        </div>
+      </div>
+
+      <!-- 📖 山谷手册（5 页渐进披露：与左下居民档案互补，零重复） -->
+      <div id="handbook-modal" class="modal-backdrop" aria-hidden="true">
+        <div class="hud-card handbook-dialog" role="dialog" aria-labelledby="handbook-title">
+          <div class="drawer-head handbook-head">
+            <span id="handbook-title" class="head-ico-title"><img class="ui-ico ui-ico-lg" src="/assets/ui/handbook.png" alt="" />拉拉米山谷手册</span>
+            <button type="button" id="handbook-close" class="drawer-close">✕</button>
+          </div>
+          <div class="handbook-tabs">
+            <button type="button" class="handbook-tab active" data-hbtab="today"><img class="ui-ico ui-ico-xs" src="/assets/ui/mail.png" alt="" />今日与邮箱</button>
+            <button type="button" class="handbook-tab" data-hbtab="world"><img class="ui-ico ui-ico-xs" src="/assets/ui/quests.png" alt="" />任务与建设</button>
+            <button type="button" class="handbook-tab" data-hbtab="farm"><img class="ui-ico ui-ico-xs" src="/assets/ui/farm.png" alt="" />农牧与产线</button>
+            <button type="button" class="handbook-tab" data-hbtab="study"><img class="ui-ico ui-ico-xs" src="/assets/ui/study.png" alt="" />研究与图鉴</button>
+            <button type="button" class="handbook-tab" data-hbtab="npcs"><img class="ui-ico ui-ico-xs" src="/assets/ui/npcs.png" alt="" />镇民名录</button>
+          </div>
+          <div id="handbook-body" class="handbook-body">
+            <div class="muted">正在读取山谷档案…</div>
+          </div>
+        </div>
+      </div>
+
+      <!-- 物品 3D 伪 2D 挤出展示弹窗 -->
+      <div id="item-showcase-modal" class="modal-backdrop" aria-hidden="true">
+        <div class="hud-card item-showcase-dialog" role="dialog" aria-labelledby="item-showcase-name">
+          <div class="drawer-head">
+            <span id="item-showcase-name">物品详情</span>
+            <button type="button" id="item-showcase-close" class="drawer-close">✕</button>
+          </div>
+          <div class="item-showcase-body">
+            <div id="item-showcase-canvas" class="item-showcase-canvas" title="拖拽旋转 3D 物品模型"></div>
+            <div class="item-showcase-info">
+              <div id="item-showcase-2d" class="item-showcase-2d"></div>
+              <div id="item-showcase-meta" class="item-showcase-meta"></div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <button id="btn-exit-pure" class="exit-pure-btn">退出纯净模式 (H)</button>
+    <div id="plot-tooltip" class="plot-tooltip"></div>
+    <div id="toast" class="toast"></div>
+
+    <script type="module" src="/main.ts"></script>
+  </body>
+</html>

@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>山谷裁缝铺 · 外观试制间</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f6f2e7;color:#263c38;font:15px/1.6 "Microsoft YaHei",sans-serif}
+main{max-width:1180px;margin:auto;padding:22px 24px}header,nav,.line{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}
+h1{font-size:25px;margin:0;letter-spacing:2px}small{font: bold 12px monospace;letter-spacing:2px;color:#946134}button,select,label.upload{color:inherit;background:#fffdf6;border:1px solid #c7cabe;border-radius:8px;font:inherit;padding:6px 12px;cursor:pointer}
+button:hover,label.upload:hover,select:hover{border-color:#287362}button.on,.upload.upload{background:#285b50;color:white;border-color:#285b50}
+#stage{position:relative;height:clamp(300px,51vh,540px);background:radial-gradient(ellipse at 50% 35%,#f2f6e9,#d1e3d8);border-radius:18px 18px 0 0;margin-top:16px}
+canvas{display:block;width:100%;height:100%;touch-action:none;cursor:grab}canvas:active{cursor:grabbing}
+#tabs{display:grid;grid-template-columns:repeat(3,1fr)}#tabs button{border:0;border-radius:0;background:#e4ebe0;padding:11px 0;font-weight:bold}
+#tabs .on{background:#285b50;color:white}nav{margin:12px 0;color:#5f7269;font-size:14px}
+section{background:#fffdf6;border:1px solid #dedbce;border-radius:14px;padding:16px 20px}
+#fields{display:grid;grid-template-columns:1.25fr 1.25fr 1fr 1fr;gap:16px;margin-bottom:16px}
+label{display:block;font-weight:bold;font-size:14px}label div{display:flex;gap:6px;margin-top:4px}select{min-width:0;width:100%;font-weight:normal;font-size:15px}input[type=color]{width:48px;height:38px;background:none;border:0;padding:0;cursor:pointer}
+#status{font-size:14px;color:#80532f} .actions{display:flex;gap:6px;flex-wrap:wrap}
+@media(max-width:760px){main{padding:10px}#fields{grid-template-columns:1fr 1fr;gap:10px}section{padding:12px}#tabs button{font-size:13px}#stage{height:clamp(190px,50vw,340px)}}
+summary{cursor:pointer;color:#285b50;font-weight:bold;font-size:14px}details{margin-bottom:12px}details[open] summary{margin-bottom:8px}
+.extras{display:grid;grid-template-columns:repeat(auto-fit,minmax(125px,1fr));gap:10px}
+@media(min-width:761px) and (max-height:840px){main{padding:12px 20px}#stage{height:42vh;margin-top:8px}section{padding:10px 16px}nav{margin:8px 0}#fields{margin-bottom:8px}}
+</style>
+<main><header><div><small>LLM VALLEY / ATELIER 04</small><h1>山谷裁缝铺</h1></div>
+<div class="actions"><button id="toggle">查看原版</button><button id="reset">还原当前搭配</button><button id="save">保存合影</button></div></header>
+<div class="actions" id="groups" style="margin-top:12px"></div>
+<div id="stage"><canvas></canvas></div>
+<div id="tabs"></div>
+<nav><span>点选居民换装 · 拖动画面旋转</span><div class="actions">
+<button data-angle="0">正面</button><button data-angle="1.57">侧面</button><button data-angle="3.14">背面</button><button data-angle="0.33">试衣间</button><button id="water">试浇水</button><button id="walk">走几步</button></div></nav>
+<section><div id="fields">
+<label>发型与发色<div><select id="hair"></select><input type="color" aria-label="发色" id="hairColor"></div></label>
+<label>服装叠层与主色<div><select id="layer"></select><input type="color" aria-label="叠层主色" id="layerColor"></div></label>
+<label>体型<div><select id="shape"><option value="standard">标准</option><option value="petite">娇小</option><option value="tall">高挑</option><option value="sturdy">健壮</option></select></div></label>
+<label>搭配底装<div><select id="suit"></select></div></label>
+</div>
+<details><summary>耳鳍、手持物、头饰与五官</summary><div class="extras">
+<label>脸型<select id="face"><option value="">原脸型</option></select></label>
+<label>眼睛<select id="eyes"><option value="">原眼型</option><option value="aqua_m">明眸</option><option value="aqua">水润</option><option value="sharp">锐利</option><option value="almond">杏眼</option><option value="sleepy">困倦</option><option value="dot">豆豆眼</option></select></label>
+<label>嘴形<select id="mouth"><option value="">原嘴形</option><option value="smile">微笑</option><option value="smirk">挑唇</option><option value="cat">猫嘴</option><option value="line">一字</option></select></label>
+<label>头饰<select id="hat"><option value="">不戴</option><option value="maid">女仆发箍</option><option value="noble_f">暖橘大小姐</option><option value="starcat_f">星云魔术猫</option><option value="starcat_m">灿阳魔术猫</option><option value="dragon_f">白龙少女</option><option value="dragon_m">白龙骑士</option><option value="night_f">暗夜大小姐</option><option value="fox_f">睡眼黑狐娘</option><option value="fox_m">科研黑狐郎</option><option value="moon_f">月影乐手</option><option value="moon_m">星月吉他手</option><option value="porcelain_f">青花仙子</option><option value="porcelain_m">青花公子</option></select></label>
+<label>耳鳍<select id="fins"><option value="-1">无</option><option value="-2">原版耳鳍</option></select></label>
+<label>翼尾<select id="mantle"><option value="-1">原配</option><option value="-2">无</option></select></label>
+<label>手持物<select id="prop"><option value="">原手持物</option><option value="none">空手</option><option value="rice_bowl">饭碗</option><option value="wine_glass">高脚杯</option><option value="obsidian_axe">黑金战斧</option><option value="cloud">小蓝云</option><option value="book">精装书</option><option value="magic_cards">星牌</option><option value="longsword">骑士剑</option><option value="silver_grimoire">魔法书</option><option value="coffee_cup">咖啡</option><option value="silver_flute">银笛</option><option value="star_guitar">吉他</option><option value="folding_fan">折扇</option></select></label>
+</div></details>
+<div class="line"><span id="status" role="status">正在打开试衣间…</span><div class="actions"><button id="exportHair">导出发型</button><button id="exportLayer">导出叠层</button><button id="exportFins">导出耳鳍</button><button id="exportMantle">导出翼尾</button><label class="upload">导入部件 JSON<input id="file" hidden type="file" accept=".json"></label></div></div>
+</section></main>
+<!--modules--></html>

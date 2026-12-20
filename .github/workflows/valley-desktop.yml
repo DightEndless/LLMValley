@@ -1,0 +1,48 @@
+name: Valley desktop previews
+on: workflow_dispatch
+permissions:
+  contents: read
+jobs:
+  native:
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-22.04, macos-15]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24.14.0
+      - run: npm ci
+      - run: npm ci --prefix desktop/unix
+      - run: node --test desktop/unix/profile.test.cjs
+      - run: node desktop/unix/build.mjs
+      - if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y xvfb fonts-noto-cjk libgtk-3-0 libnss3 libasound2 libgbm1
+          cd tmp/native/LLM-Valley-linux-x64
+          xvfb-run -a ./LLM-Valley --valley-smoke --enable-unsafe-swiftshader
+          mv valley-smoke.png valley-start.png ../../
+          cd ..
+          tar czf ../LLM-Valley-linux-x64.tar.gz LLM-Valley-linux-x64
+      - if: runner.os == 'macOS'
+        run: |
+          cd tmp/native/LLM-Valley-darwin-arm64
+          ./LLM-Valley.app/Contents/MacOS/LLM-Valley --valley-smoke
+          mv valley-smoke.png valley-start.png ../../
+          ditto -c -k --keepParent LLM-Valley.app ../../LLM-Valley-macOS-arm64.zip
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Valley-preview-${{ runner.os }}-${{ runner.arch }}
+          path: |
+            tmp/LLM-Valley-*.tar.gz
+            tmp/LLM-Valley-*.zip
+            tmp/valley-smoke.png
+            tmp/valley-start.png
+          if-no-files-found: error
+          retention-days: 7
