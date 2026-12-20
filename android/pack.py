@@ -28,6 +28,7 @@ with zipfile.ZipFile(t/'game.zip','w',zipfile.ZIP_DEFLATED,2) as z:
   for p in P(n).rglob('*'):
    if p.is_file() and 'node_modules' not in p.relative_to(n).parts:z.write(p)
  z.write('package.json')
+ z.write('LICENSE')
  if preview:z.write('android/preview/engine.mjs','engine.mjs')
  else:z.write('android/probe.mjs','probe.mjs')
  if not preview:z.writestr('node_modules/@resvg/resvg-js/resvgjs.android-arm64.node',b'')
