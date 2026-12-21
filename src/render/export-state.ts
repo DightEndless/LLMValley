@@ -126,7 +126,7 @@ export interface RenderWorld {
   chest: Array<{ id: string; name: string; count: number; kind: string; quality?: number }>;
   chestCapacity: number;
   machines: (FarmMachine & { lineText?: string })[];
-  workshopSheds: Array<{ id: string; name: string; x: number; y: number; w: number; h: number }>;
+  workshopSheds: Array<{ map?: "farm" | "north_annex"; id: string; name: string; x: number; y: number; w: number; h: number }>;
   sprinklers: Record<string, { basic: number; quality: number }>;
   fruitTrees: Array<{
     id: string;
@@ -170,6 +170,7 @@ export interface RenderWorld {
   resourceNodes: Array<{ id: string; map: "forest" | "mountain"; available: boolean }>;
   farmUpgrades: string[];
   buildings: Array<{
+    map?: "farm" | "north_annex";
     id: string;
     type: string;
     x: number;
@@ -498,6 +499,7 @@ export function toRenderWorld(world: GameWorld): RenderWorld {
         const isFirst = sameKind[0]?.id === b.id;
         return {
           id: b.id,
+          map: b.map ?? "farm",
           type: b.kind,
           x: b.x,
           y: b.y,

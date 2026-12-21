@@ -1,3 +1,4 @@
+import {porch} from "./porch.js";
 import {createPier} from "./pier.ts";
 import {careProps} from "./care.ts";
 import {valleyAir,type Climate} from "./climate.ts";
@@ -53,76 +54,9 @@ const stool=restMesh("stool");
 stool.rotation.y=-.34;
 stool.position.set(0,bounds.min.y,-h*.038);
 scene.add(stool);
-function createEntranceDoor(){
-  const root=new T.Group();
-  const unit=new T.BoxGeometry();
-  const make=(w:number,hh:number,d:number,color:number,basic=false)=>{
-    const mat=basic?new T.MeshBasicMaterial({color}):new T.MeshLambertMaterial({color});
-    const m=new T.Mesh(unit,mat);
-    m.scale.set(w,hh,d);
-    return m;
-  };
-  const add=(parent:T.Object3D,x:number,y:number,z:number,w:number,hh:number,d:number,color:number,basic=false)=>{
-    const m=make(w,hh,d,color,basic);
-    m.position.set(x,y,z);
-    parent.add(m);
-    return m;
-  };
-  const oak=0x5a351f, cedar=0x9d6238, groove=0x784828, plaster=0xefe2c6, stone=0x8d887e, stoneHi=0xa8a398;
-  const roof=0x7c4126, roofHi=0x965334, iron=0x383c44, brass=0xffd268, warmLight=0xffe9ab;
-  // Stone doorstep + cozy welcome mat
-  add(root,0,.025,.08,.96,.05,.32,stone);
-  add(root,0,.052,.07,.86,.024,.26,stoneHi);
-  add(root,0,.068,.16,.50,.014,.16,0xc89558);
-  add(root,0,.072,.16,.42,.01,.10,0xae7940);
-  // Warm cottage interior glow & floor light spill
-  const glow=add(root,0,.64,-.045,.60,1.18,.04,warmLight,true);
-  const spillMat=new T.MeshBasicMaterial({color:0xfff1c4,transparent:true,opacity:0});
-  const spill=new T.Mesh(unit,spillMat);
-  spill.scale.set(.56,.008,.34);
-  spill.position.set(0,.078,.19);
-  root.add(spill);
-  // Plaster cottage wall surround + heavy oak frame posts + lintel
-  add(root,-.40,.66,-.02,.10,1.24,.10,plaster);
-  add(root,.40,.66,-.02,.10,1.24,.10,plaster);
-  add(root,-.33,.66,0,.09,1.26,.13,oak);
-  add(root,.33,.66,0,.09,1.26,.13,oak);
-  add(root,0,1.27,0,.92,.10,.15,oak);
-  // Stepped wooden shingle awning eaves above lintel
-  add(root,0,1.35,.04,1.02,.07,.24,roof);
-  add(root,0,1.41,.01,.92,.06,.18,roofHi);
-  // Hanging porch lantern on right post
-  add(root,.41,1.12,.08,.07,.025,.07,iron);
-  add(root,.41,1.04,.10,.075,.10,.075,warmLight,true);
-  add(root,.41,1.095,.10,.095,.02,.095,iron);
-  add(root,.41,.985,.10,.09,.02,.09,iron);
-  // Hinged panelled cottage door leaf (pivots on left jamb, swings outward toward +Z)
-  const pivot=new T.Group();
-  pivot.position.set(-.285,0,.025);
-  root.add(pivot);
-  add(pivot,.285,.64,0,.57,1.16,.055,cedar);
-  // Vertical plank grooves
-  for(const px of [.14,.285,.43]) add(pivot,px,.64,0,.016,1.14,.062,groove);
-  // Lower raised wood panel
-  add(pivot,.285,.31,0,.43,.38,.07,groove);
-  add(pivot,.285,.31,0,.36,.30,.078,cedar);
-  // Upper 4-pane glowing window with mullions
-  add(pivot,.285,.90,0,.38,.36,.068,oak);
-  add(pivot,.285,.90,0,.32,.30,.074,warmLight,true);
-  add(pivot,.285,.90,0,.34,.028,.08,oak);
-  add(pivot,.285,.90,0,.028,.32,.08,oak);
-  // Iron strap hinges on left edge + brass doorknob with backplate on right
-  for(const hy of [.26,1.02]) add(pivot,.06,hy,.03,.11,.035,.018,iron);
-  add(pivot,.495,.59,.032,.045,.11,.015,iron);
-  add(pivot,.495,.58,.055,.055,.055,.055,brass);
-  root.position.set(0,bounds.min.y,-h*.28);
-  root.scale.setScalar(.001);
-  scene.add(root);
-  return {root,pivot,glow,spillMat};
-}
-const entranceDoor=createEntranceDoor();
-let enterClock=0;
-let prevEnterZ=-h*.28;
+const entranceDoor=porch(scene);
+const arrivalDuration=3.8;
+let enterClock=0, previousStride=0;
 let half=h*.68;
 const camera=new T.OrthographicCamera(-half,half,half,-half,.01,h*10);
 const y=bounds.min.y+half*.966;
@@ -287,9 +221,9 @@ bridge.addEventListener("message",({data}:any)=>{
   const held=data.startsWith("drag:");
   const dt=Math.min(.05,t-last);
   last=t;
-  if(held) enterClock=2.65;
-  else if(enterClock<2.65) enterClock=Math.min(2.65,enterClock+dt);
-  const entering=enterClock<1.95;
+  if(held) enterClock=arrivalDuration;
+  else if(enterClock<arrivalDuration) enterClock=Math.min(arrivalDuration,enterClock+dt);
+  const entering=enterClock<arrivalDuration;
   if(!tapped){
     const [scene,slot,role]=data.split(":");
     requested=entering || /^(idle|sit|drag:|walk:)/.test(data)?"":scene;
@@ -321,15 +255,18 @@ bridge.addEventListener("message",({data}:any)=>{
   const shot=daily && open>.38 ? activity : requested;
   const bed=shot==="sleep";
   const umbrella=cue==="umbrella" && t-reaction<10;
-  zoom+=((umbrella?.95:!shot ? .68 : shot==="fish" ? .91 : shot==="shop" ? .85 : .8)-zoom)*blend;
+  zoom+=((umbrella?.95:!shot ? .68 : shot==="fish" ? .91 : (shot==="shop"||shot==="craft") ? .85 : .8)-zoom)*blend;
   focus+=((!shot ? .68*.966 : bed ? .31 : .42)-focus)*blend;
   azimuth+=((!shot||side ? 0 : bed ? 1 : 1.83)-azimuth)*blend;
   altitude+=((!shot ? .64 : bed ? 3 : 2.23)-altitude)*blend;
   offset+=((side ? side*(shot==="fish"?.29:.46) : shot ? -.26 : 0)-offset)*blend;
-  const span=h*zoom,center=bounds.min.y+h*focus;
+  const beat=(a:number,b:number)=>T.MathUtils.smoothstep(enterClock,a,b);
+  const exit=beat(2.99,arrivalDuration);
+  const frame=1-exit;
+  const span=h*(zoom+frame*(.44+.21*beat(1.78,2.6))),center=bounds.min.y+h*(focus+.265*frame);
   camera.left=camera.bottom=-span;
   camera.right=camera.top=span;
-  camera.position.set(h*azimuth,center+h*altitude,h*4);
+  camera.position.set(h*azimuth,center+h*(altitude-.44*frame),h*4);
   camera.lookAt(0,center,0);
   camera.updateProjectionMatrix();
   const recline=sleep?T.MathUtils.smoothstep(open,.32,1):0;
@@ -337,37 +274,33 @@ bridge.addEventListener("message",({data}:any)=>{
   // Rotate around the middle of the body, not around the feet.
   const pivot=bounds.min.y+.49*h;
   let enterZ=0, enterStep=0, enterPush=0, enterLook=0;
-  if(enterClock<2.65){
-    const appear=T.MathUtils.smoothstep(enterClock,0,.40);
-    const bounce=appear<1 ? appear*(1+.10*Math.sin(appear*Math.PI)) : 1;
-    const vanish=1-T.MathUtils.smoothstep(enterClock,2.12,2.62);
-    const doorScale=Math.max(.001,h*bounce*vanish);
-    entranceDoor.root.visible=vanish>.01;
-    entranceDoor.root.position.set(0,bounds.min.y,-h*.28);
-    entranceDoor.root.scale.setScalar(doorScale);
-    const swingOpen=T.MathUtils.smoothstep(enterClock,.38,.92);
-    const swingClose=1-T.MathUtils.smoothstep(enterClock,1.65,2.12);
-    const openAmt=swingOpen*swingClose;
-    entranceDoor.pivot.rotation.y=-1.95*openAmt;
-    entranceDoor.glow.visible=openAmt>.03;
-    entranceDoor.spillMat.opacity=.48*openAmt*vanish;
-    const walkOut=T.MathUtils.smoothstep(enterClock,.78,1.72);
-    enterZ=T.MathUtils.lerp(-h*.30,0,walkOut);
-    enterStep=Math.max(0,enterZ-prevEnterZ)/Math.max(.001,rig.root.scale.y);
-    prevEnterZ=enterZ;
-    rig.root.visible=enterClock>=.46;
-    const emergScale=T.MathUtils.smoothstep(enterClock,.46,.80);
-    rig.root.scale.setScalar(Math.max(.001,emergScale));
-    enterPush=Math.sin(T.MathUtils.smoothstep(enterClock,.46,.94)*Math.PI);
-    enterLook=Math.sin(T.MathUtils.smoothstep(enterClock,1.65,2.25)*Math.PI)*.28;
-  }else{
-    entranceDoor.root.visible=false;
-    rig.root.visible=true;
-    rig.root.scale.setScalar(1);
-    prevEnterZ=0;
+  let enterX=0, enterY=0;
+  const peek=beat(.81,1.32)*(1-beat(1.55,1.93));
+  const glance=beat(2.42,2.88)*(1-beat(3.12,3.65));
+  entranceDoor.house.visible=entering;
+  rig.root.visible=true;
+  rig.root.scale.setScalar(1);
+  if(entering){
+    const {house,pivot,latch}=entranceDoor;
+    const appear=beat(0,.37);
+    const walk=beat(1.59,2.94);
+    const stride=walk*1.27;
+    const scale=appear*(1+.045*Math.sin(Math.PI*appear))*(1-exit);
+    house.scale.setScalar(h*Math.max(.001,scale));
+    house.position.set(-h*.39*walk,bounds.min.y+h*.09,-h*(.14+walk*.79));
+    pivot.rotation.y=-(1.03*beat(.54,1.18)+.92*beat(1.45,1.95))*(1-beat(2.57,3.12));
+    latch.rotation.z=.48*beat(.4,.56)*(1-beat(.62,.81));
+    rig.root.visible=enterClock>.59;
+    enterX=h*(.105*peek+.31*walk)*(1-exit);
+    enterZ=h*(-.44+.09*peek+.53*walk)*(1-exit);
+    enterY=h*(.126+.026*beat(1.77,2.02))*(1-beat(2.12,2.4));
+    enterStep=(stride-previousStride)*h;
+    previousStride=stride;
+    enterPush=beat(.55,.96)*(1-beat(1.12,1.51));
+    enterLook=.24*peek-.38*glance;
   }
-  rig.root.position.set(h*(offset*(1-recline)+.49*Math.sin(angle)),
-    (bounds.min.y+.35*h)*recline+pivot*(recline-1+Math.cos(angle)),enterZ);
+  rig.root.position.set(enterX+h*(offset*(1-recline)+.49*Math.sin(angle)),
+    enterY+(bounds.min.y+.35*h)*recline+pivot*(recline-1+Math.cos(angle)),enterZ);
   const spread=sleep?T.MathUtils.smoothstep(open,0,.55):reveal;
   const size=h*Math.max(.001,spread);
   const anchorX=h*(offset*(1-spread)+side*(fishing?.61:.59)*spread);
@@ -383,12 +316,13 @@ bridge.addEventListener("message",({data}:any)=>{
   const walking=data.startsWith("walk:");
   const [,dir,travel]=data.split(":");
   const ease=1-Math.exp(-9*dt);
-  if(!tapped && (u===1 || data!=="idle")) seated=data==="sit"||requested==="eat"||requested==="journal"||requested==="tv";
+  if(entering)seated=false;
+  else if(!tapped && (u===1 || data!=="idle")) seated=data==="sit"||requested==="eat"||requested==="journal"||requested==="tv";
   sit+=((seated?1:0)-sit)*ease;
-  facing+=((entering?0:daily?(side?side*1.09:kind?1.06:activity==="phone"?-.21:.65)+.05*Math.sin(t):walking?Number(dir)*1.13:-.34+.15*Math.sin(t*1.2))-facing)*ease;
+  facing+=((entering?.48*beat(1.95,2.34)*(1-beat(2.4,2.72))-.7*glance-.34*exit:daily?(side?side*1.09:kind?1.06:activity==="phone"?-.21:.65)+.05*Math.sin(t):walking?Number(dir)*1.13:-.34+.15*Math.sin(t*1.2))-facing)*ease;
   const pixelsMoved=walking?Math.max(0,Number(travel)-previousTravel):0;
   previousTravel=walking?Number(travel):0;
-  const moved=(entering?enterStep:0)+pixelsMoved*2*half/gl.drawingBufferWidth/rig.root.scale.y;
+  const moved=entering?enterStep:pixelsMoved*2*half/gl.drawingBufferWidth/rig.root.scale.y;
   const responding=u<1 && !held && !entering && (!daily || activity==="shop" || activity==="talk");
   const greeting=responding && ["touch","cheer","wave"].includes(cue) ? socialPose(u,true,"","happy",true,0)
     : activity==="talk"||activity==="shop"?socialPose(elapsed%3/3,side?speaker:elapsed%6<3,"","happy",false,0):undefined;
@@ -400,6 +334,8 @@ bridge.addEventListener("message",({data}:any)=>{
   }
   if(enterLook!==0){
     rig.headGroup.rotation.y+=enterLook;
+    rig.headGroup.rotation.z-=.19*peek;
+    rig.torsoGroup.rotation.z-=.12*peek;
   }
   motion.life(t,sit,recline>.72,eat?(mealId?mealPose(mealId):"apple"):undefined,biteAt(elapsed));
   phonePose(rig,activity==="phone"?{progress:Math.min(open*.28,elapsed*.65),speaking:speaker}:undefined,resident.appearance);

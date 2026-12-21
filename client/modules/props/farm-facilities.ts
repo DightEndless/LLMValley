@@ -30,6 +30,7 @@ export interface RenderMachineState {
 }
 
 export interface RenderWorkshopShedState {
+  map?: "farm" | "north_annex";
   id: string;
   name: string;
   x: number;

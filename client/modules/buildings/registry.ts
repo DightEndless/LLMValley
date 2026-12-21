@@ -14,6 +14,7 @@ import { buildShippingBin } from "./shipping-bin.ts";
 import { buildTownHouseBlock, type RoofTheme } from "../town/blocks.ts";
 
 export interface BuildingSpec {
+  map?: "farm" | "north_annex";
   id: string;
   type: string;
   x: number;

@@ -275,7 +275,21 @@ export function buildNorthAnnexTerrain(season: string, northShift = 0): THREE.Gr
       const isSouthEntry = x >= 19 && x <= 21 && z >= 22 && z <= 25;
       const inPlotZone = x >= 4 && x <= 35 && z >= minZ + 4 && z <= 20;
 
-      if (isSouthEntry) {
+      // Leave every 10x8 deed clear. Channels share the 1-tile paths.
+      const cross = (21-z)%9 === 0;
+      if (x>=3 && x<=36 && z>=minZ+3 && z<=21 && (cross || x===14 || x===25 || x===3 || x===36)) {
+        const water = x===3 || x===25;
+        vb.block(x,-.06,z,1,.08,1,water ? 0x70645a : pick(pal.dirt,r),{topOnly:true});
+        if(water){
+          vb.block(x+.13,.021,z,.74,.015,1,season==="winter"?0xb1deee:0x3babb4);
+          for(const dx of [.06,.94])vb.box(x+dx,.052,z+.5,.119,.068,.97,0x938879);
+          if(cross){
+            for(let k=0;k<5;k++)vb.box(x+.5,.087,z+.1+k*.2,.98,.078,.186,k%2?0xb17944:0xda9e5c);
+          }else vb.box(x+.25+r*.42,.04,z+.5,.09,.009,.39,0xb9ffff);
+        }else {
+          vb.box(x+.32+r*.31,.033,z+.45,.29+r*.25,.023,.26,pick(COMMON_COLORS.cobble,r));
+        }
+      } else if (isSouthEntry) {
         appendVerge(vb,x,z,season,"path",(u,v)=>v>=22&&(u<19||u>21));
         vb.block(x, -0.06, z, 1.0, 0.08, 1.0, pick(pal.dirt, r), { topOnly: true });
         if (rand() < 0.32) {
@@ -295,7 +309,7 @@ export function buildNorthAnnexTerrain(season: string, northShift = 0): THREE.Gr
         vb.block(x, -0.06, z, 1.0, 0.08, 1.0, col, { topOnly: true });
       } else {
         vb.block(x, -0.06, z, 1.0, 0.08, 1.0, pick(pal.grass, r), { topOnly: true });
-        if (r > 0.78 && x > 1 && x < mapW - 2 && z > minZ + 1 && z < maxZ - 2) {
+        if (r > 0.78 && x > 1 && x < mapW - 2 && z > minZ + 2 && z < maxZ - 2) {
           appendTuft(vb,x+.27+rand()*.5,z+.27+rand()*.5,pick(pal.grassAccent,rand()),season);
         }
       }

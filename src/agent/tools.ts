@@ -1,3 +1,4 @@
+import { annexSites } from "../core/annex-sites.ts";
 import { firstDelivery, planLine, cookingGate, cookerJob } from "../core/production-line.ts";
 import { workCost, spendWork } from "../core/appetite.ts";
 import { schedule as tvSchedule, availableShows, episode, tvNotice, playing, recallTV, channels, roomTelevision } from "../core/television.ts";
@@ -1525,7 +1526,8 @@ export function toolTill(ctx: ToolCtx, args: FieldArgs): ToolResult {
 
   // 0. 填平空耕地（仅清理无作物的耕地，释放草地以便整理田块或建造工坊棚）
   if (clearAction === "clear" || clearAction === "untill" || clearAction === "填平" || clearAction === "铲平") {
-    const emptyFarmPlots = world.farm.plots.filter((p) => (p.map ?? "farm") === "farm" && p.tilled && !p.crop);
+    const annexClear=NORTH_ANNEX_ALIASES.has(lowerArea);
+    const emptyFarmPlots = world.farm.plots.filter((p) => (p.map ?? "farm") === (annexClear?"north_annex":"farm") && p.tilled && !p.crop);
     let candidates = emptyFarmPlots;
     if (rawArea && lowerArea !== "all" && lowerArea !== "any" && lowerArea !== "here" && lowerArea !== "new") {
       const presetArea = resolveArea(rawArea);
@@ -1543,7 +1545,9 @@ export function toolTill(ctx: ToolCtx, args: FieldArgs): ToolResult {
     if (!candidates.length) {
       return fail(ctx, "没有可填平的空耕地（种着作物的地块需先收获或等枯萎后再填平）");
     }
-    const origin = bot.position.map === "farm" ? bot.position : FARM_HOUSE_DOOR;
+    const origin = annexClear
+      ? (bot.position.map === "north_annex" ? bot.position : NORTH_ANNEX_LANDING)
+      : (bot.position.map === "farm" ? bot.position : FARM_HOUSE_DOOR);
     const picked = [...candidates]
       .sort((a, b) => Math.hypot(a.x - origin.x, a.y - origin.y) - Math.hypot(b.x - origin.x, b.y - origin.y))
       .slice(0, limit);
@@ -1551,7 +1555,8 @@ export function toolTill(ctx: ToolCtx, args: FieldArgs): ToolResult {
     const error = approachField(ctx, "clear_plots", "空耕地", picked, total, 0);
     if (error) return error;
     const removeIds = new Set(picked.map((p) => p.id));
-    world.farm.plots = world.farm.plots.filter((p) => !removeIds.has(p.id));
+    if(annexClear)for(const plot of picked){plot.tilled=false; plot.wateredToday=false;}
+    else world.farm.plots = world.farm.plots.filter((p) => !removeIds.has(p.id));
     plan.push({
       type: "till",
       minutes: total,
@@ -1628,9 +1633,10 @@ export function toolTill(ctx: ToolCtx, args: FieldArgs): ToolResult {
       return fail(ctx, "北方新田尚未解锁", "需先合力完成老灯塔、旧码头、钟楼广场三大重建工程，再到钟楼市政厅购买地契");
     }
     const annexPlots = world.farm.plots.filter((p) => p.map === "north_annex");
-    const todo = tillablePlots(annexPlots).slice(0, limit);
+    const {occupied}=annexSites(world.farm);
+    const todo = tillablePlots(annexPlots.filter(p=>!occupied.has(p.x+","+p.y))).slice(0, limit);
     if (!todo.length) {
-      return fail(ctx, "北方新田已购买地块已全部开垦完毕", "可以直接播种，或前往钟楼市政厅升级下一期北方新田地契");
+      return fail(ctx, "北方新田没有可开垦的空地了", "可以直接播种，或前往钟楼市政厅升级下一期北方新田地契");
     }
     const total = todo.length * TIME_COST.till;
     const energyCost = energyFor(todo.length);
@@ -2832,7 +2838,7 @@ export function toolShop(
 //   城镇的存在感来自这种具体的空间记忆。
 // ============================================================
 
-type VisitArgs = { recipient?:string; slot?:string; place?: string; action?: string; item?: string; count?: number; items?: Array<{ item: string; count?: number }>; gold?: number; floor?: number; text?: string; notice_id?: string; activity_id?: string; solo_ok?: boolean; confirm?: boolean; teacher?: string; hairStyle?: string; hairColor?: string; x?: number; y?: number };
+type VisitArgs = { site_map?:string; building_id?:string; recipient?:string; slot?:string; place?: string; action?: string; item?: string; count?: number; items?: Array<{ item: string; count?: number }>; gold?: number; floor?: number; text?: string; notice_id?: string; activity_id?: string; solo_ok?: boolean; confirm?: boolean; teacher?: string; hairStyle?: string; hairColor?: string; x?: number; y?: number };
 
 type CounterOffer = {
   id: string; bot: Bot; at: number; shop: ItemShop | "marnie_ranch"; seller: string;
@@ -3489,7 +3495,7 @@ function visitMarnieRanch(ctx: ToolCtx, args: VisitArgs): ToolResult {
   }
   const existing = animalsInHousing(world, housing);
   const buildings = livestockBuildingsOf(world, housing);
-  const eligibleSlots = buildings.filter(b => reqLevel === 1 || b.level >= reqLevel)
+  const eligibleSlots = buildings.filter(b => (!args.building_id || args.building_id===b.id) && (reqLevel === 1 || b.level >= reqLevel))
     .reduce((sum,b) => sum + (b.level ? b.level * 4 : housing === "coop" ? 2 : 1)
       - existing.filter(a => (a.buildingId ?? buildings[0]?.id) === b.id).length, 0);
   if (eligibleSlots < count) return fail(ctx, `${label}容量不足：适合${entry.name}的空位只有 ${eligibleSlots} 个`);
@@ -3501,7 +3507,7 @@ function visitMarnieRanch(ctx: ToolCtx, args: VisitArgs): ToolResult {
   let sameKindCount = animals.filter((a) => a.kind === kind).length;
   const addedNames: string[] = [];
   for (let i = 0; i < count; i++) {
-    const targetBuilding = pickLivestockBuildingForAnimal(world, kind);
+    const targetBuilding = pickLivestockBuildingForAnimal(world, kind, args.building_id);
     if (!targetBuilding && livestockBuildingsOf(world, housing).length > 0) {
       if (i === 0) {
         return fail(ctx, `符合 ${reqLevel} 级要求的${label}目前空位不足，放不下 ${count} 只${entry.name}`, `先升级现有${label}或再建一座${label}`);
@@ -3551,7 +3557,11 @@ function visitAnimalHousing(ctx: ToolCtx, rawName: string, args: VisitArgs): Too
     return fail(ctx, `农场还没有建造${label}`, `先去木木木匠铺建造${label}`);
   }
 
-  const pos = housingDoorPos(world, housing);
+  const houses = livestockBuildingsOf(world,housing);
+  const selected = args.building_id ? houses.find(b=>b.id===args.building_id)
+    : houses.find(b => (b.map ?? "farm") === bot.position.map) ?? houses[0];
+  if(!selected)return fail(ctx,"找不到对应畜舍",houses.map(b=>b.id).join("、"));
+  const pos = housingDoorPos(world, housing, selected.id);
   const action = String(args.action ?? "browse").toLowerCase();
   const workMinutes = 5;
   const walk = prepareWalk(bot.position, pos);
@@ -3561,7 +3571,8 @@ function visitAnimalHousing(ctx: ToolCtx, rawName: string, args: VisitArgs): Too
   if (bot.energy < walk.energy) return fail(ctx, "体力不够走过去了", "先休息");
 
   const arrive = () => commitWalk(ctx, walk, housing, `走到农场${label}`);
-  const list = animalsInHousing(world, housing);
+  const local = houses.filter(b=>(b.map??"farm")===pos.map && (!args.building_id || b.id===selected.id));
+  const list = animalsInHousing(world,housing).filter(a=>local.some(b=>b.id===(a.buildingId??houses[0]?.id)));
 
   if (action === "browse" || action === "read") {
     arrive();
@@ -3573,9 +3584,10 @@ function visitAnimalHousing(ctx: ToolCtx, rawName: string, args: VisitArgs): Too
       desc: `查看了农场${label}`,
     });
     return ok(ctx, {
-      在: `农场${label}`,
-      等级: housingLevel(world, housing),
-      容量: `${list.length}/${housingCapacity(world, housing)}`,
+      在: pos.map==="north_annex"?"北方新田":"主农场",
+      畜舍: houses.map(b=>({building_id:b.id,名称:b.name,地图:b.map??"farm",等级:b.level})),
+      等级: Math.max(...local.map(b=>b.level)),
+      容量: `${list.length}/${local.reduce((n,b)=>n+(b.level?b.level*4:housing==="coop"?2:1),0)}`,
       牧草库存: world.farm.hay ?? 0,
       动物: list.map((a) => ({
         id: a.id,
@@ -5837,7 +5849,7 @@ function projectCost(project: typeof FARM_PROJECTS[number]): string {
   return [`${project.price} G`, ...materials].join(" + ");
 }
 
-function visitCarpenter(ctx: ToolCtx, place: TownPlace, args: { action?: string; item?: string; x?: number; y?: number; text?: string; notice_id?: string }, arrive: () => void): ToolResult {
+function visitCarpenter(ctx: ToolCtx, place: TownPlace, args: VisitArgs, arrive: () => void): ToolResult {
   const { bot, world } = ctx;
   const action = String(args.action ?? "browse").toLowerCase();
   const occupied = new Set([...world.bots.values()].map(botHousing).flatMap((home) => home.kind === "cottage" ? [home.buildingId] : []));
@@ -5871,6 +5883,10 @@ function visitCarpenter(ctx: ToolCtx, place: TownPlace, args: { action?: string;
         id: project.id, 名称: project.name, 价格: projectCost(project), 效果: project.effect,
         状态: projectStatus(project.id),
       })),
+      ...(world.townProjects?.farmAnnexLevel ? {北方新田:(()=>{
+        const sites=annexSites(world.farm);
+        return {建造:"传 site_map=north_annex，可省略坐标自动选址",鸡舍:sites.find(4,5)??"无空地",牛棚:sites.find(5,6)??"无空地",工坊棚:sites.find(6,4)??"无空地"};
+      })()} : {}),
       工坊棚可选空位: candidateSites.length
         ? candidateSites.map((s) => `${s.label}（建造传 x=${s.x}, y=${s.y}，省略则自动选首个空位）`)
         : ["当前没有现成的 6×4 连续空地，请先清理农场树石或用 till(action='clear') 填平空耕地"],
@@ -5894,7 +5910,19 @@ function visitCarpenter(ctx: ToolCtx, place: TownPlace, args: { action?: string;
   let shedSite: { x: number; y: number } | undefined;
   let livestockSite: { kind: "coop" | "barn"; x: number; y: number } | undefined;
   let livestockUpgradeTarget: { kind: "coop" | "barn"; fromLevel: 0 | 1 | 2; toLevel: 1 | 2 | 3; targetQuery: string } | undefined;
-  if (project.id === "workshop") {
+  const siteMap=args.site_map??"farm";
+  if(siteMap!=="farm" && siteMap!=="north_annex")return fail(ctx,"建造地图仅支持 farm 或 north_annex");
+  if(siteMap==="north_annex"){
+    if(!["workshop","coop","barn","coop_pen","barn_pen"].includes(project.id))return fail(ctx,"新田仅支持新建畜舍、围栏、工坊棚；升级请按建筑编号办理");
+    if(!world.townProjects?.farmAnnexLevel)return fail(ctx,"请先在市政厅购买北方新田地契");
+    const sites=annexSites(world.farm);
+    const kind=project.id.startsWith("coop")?"coop":"barn";
+    const fp=project.id==="workshop"?{w:WORKSHOP_SHED_W,totalH:WORKSHOP_SHED_H}:livestockFootprint(kind);
+    const site=args.x===undefined&&args.y===undefined?sites.find(fp.w,fp.totalH):{x:Number(args.x),y:Number(args.y)};
+    if(!site||!sites.fits(site.x,site.y,fp.w,fp.totalH))return fail(ctx,`北方新田需要已购、未耕且未占用的连续 ${fp.w}×${fp.totalH} 格`,"可省略 x/y 自动选址，或用 till(action='clear',area='北方新田') 填平空地");
+    if(project.id==="workshop")shedSite=site;
+    else livestockSite={kind,...site};
+  } else if (project.id === "workshop") {
     if (args.x !== undefined || args.y !== undefined) {
       const tx = Number(args.x);
       const ty = Number(args.y);
@@ -5997,6 +6025,7 @@ function visitCarpenter(ctx: ToolCtx, place: TownPlace, args: { action?: string;
     const shed: WorkshopShed = {
       id: `shed_${nextIdx}`,
       name: `${nextIdx}号工坊棚`,
+      map:siteMap,
       x: shedSite.x,
       y: shedSite.y,
       w: WORKSHOP_SHED_W,
@@ -6007,7 +6036,8 @@ function visitCarpenter(ctx: ToolCtx, place: TownPlace, args: { action?: string;
     repackAllWorkshopSheds(world);
     return ok(ctx, {
       在: place.name,
-      建成了: `${shed.name}（${describeFarmSite(shed.x, shed.y)} (${shed.x},${shed.y})，${shed.w}×${shed.h}）`,
+      zone: shed.id,
+      建成了: `${shed.name}（${siteMap==="north_annex"?"北方新田":describeFarmSite(shed.x, shed.y)} (${shed.x},${shed.y})，${shed.w}×${shed.h}）`,
       花了: projectCost(project),
       效果: project.effect,
       当前工坊总槽位: facilitySlots(world, "workshop").max,
@@ -6021,6 +6051,7 @@ function visitCarpenter(ctx: ToolCtx, place: TownPlace, args: { action?: string;
       kind: livestockSite.kind,
       name: `${sameKindCount + 1}号${project.name}`,
       level: project.id.endsWith("_pen") ? 0 : 1,
+      map:siteMap,
       x: livestockSite.x,
       y: livestockSite.y,
       w: fp.w,
@@ -6033,7 +6064,8 @@ function visitCarpenter(ctx: ToolCtx, place: TownPlace, args: { action?: string;
     else if (livestockSite.kind === "barn") world.farm.hay = (world.farm.hay ?? 0) + 8;
     return ok(ctx, {
       在: place.name,
-      建成了: `${building.name}（(${building.x},${building.y})，${building.level ? "1 级" : "围栏"}）`,
+      building_id: building.id,
+      建成了: `${siteMap==="north_annex"?"北方新田":""}${building.name}（(${building.x},${building.y})，${building.level ? "1 级" : "围栏"}）`,
       花了: projectCost(project),
       效果: project.effect,
       当前总容量: housingCapacity(world, livestockSite.kind),
@@ -7758,7 +7790,7 @@ function machinePos(world: GameWorld, location: MachineLocation, shedId?: string
   const sheds = world.farm.workshopSheds ?? [];
   const shed = (shedId ? sheds.find((s) => s.id === shedId) : undefined) ?? sheds[0];
   if (shed) {
-    return { map: "farm", x: Math.round(shed.x + shed.w / 2), y: Math.min(FARM_H - 3, shed.y + shed.h) };
+    return { map: shed.map??"farm", x: Math.round(shed.x + shed.w / 2), y: Math.min(FARM_H - 3, shed.y + shed.h) };
   }
   return WORKSHOP_MACHINE_PATIO_POS;
 }
@@ -7825,7 +7857,7 @@ function craftList(ctx: ToolCtx): ToolResult {
           工坊棚列表: world.farm.workshopSheds.map((s) => ({
             id: s.id,
             名称: s.name,
-            位置: `${describeFarmSite(s.x, s.y)} (${s.x},${s.y})`,
+            位置: `${s.map==="north_annex"?"北方新田":describeFarmSite(s.x, s.y)} (${s.x},${s.y})`,
             已用槽位: `${workshopShedUsedSlots(machines, s.id)}/${WORKSHOP_SHED_SLOTS}`,
           })),
         }
@@ -7882,7 +7914,7 @@ function craftMake(ctx: ToolCtx, args: CraftArgs): ToolResult {
       if (!targetShed) {
         return fail(
           ctx,
-          `单座工坊棚剩余连续槽位不足以放下 ${machineRecipe.name}（需要 ${cost} 槽）`,
+          `请检查工坊棚编号与空槽，当前选址无法放下 ${machineRecipe.name}（需要 ${cost} 槽）`,
           "可先用 craft(action='move') 把 1 槽小机器腾挪到另一座工坊棚，或在木木木匠铺再建一座 6×4 工坊棚",
         );
       }
@@ -8346,12 +8378,14 @@ function craftCollect(ctx: ToolCtx, args: CraftArgs): ToolResult {
   if (!canAddToBag(bot, first.job!.output)) {
     return fail(ctx, "背包满了，装不下成品", "先整理背包腾出空间");
   }
-  const walk = approachFacility(ctx, machinePos(world, first.location, first.shedId), 2, machineLabel(first.kind));
+  const firstPos = machinePos(world, first.location, first.shedId);
+  const walk = approachFacility(ctx, firstPos, 2, machineLabel(first.kind));
   if (!("path" in walk)) return walk;
   commitWalk(ctx, walk, first.id, "走到加工机器旁收货");
 
   const collected: string[] = [];
   for (const machine of ready) {
+    if (machinePos(world, machine.location, machine.shedId).map !== firstPos.map) continue;
     const output = machine.job!.output;
     if (!addToBag(bot, { ...output })) break;
     const itemLabel = `${output.name}${(output.quality ?? 0) > 0 ? `（${output.quality}星）` : ""}×${output.count}`;
@@ -8493,11 +8527,9 @@ function craftMove(ctx: ToolCtx, args: CraftArgs): ToolResult {
     const cost = machineSlotCost(machine.kind, "workshop");
     const preferred = typeof args.zone === "string" ? args.zone.trim() : undefined;
     const excludeSelf = machines.filter((m) => m.id !== machine.id);
-    const sheds = world.farm.workshopSheds ?? [];
-    targetShed = (preferred ? sheds.find((s) => (s.id === preferred || s.name === preferred) && WORKSHOP_SHED_SLOTS - workshopShedUsedSlots(excludeSelf, s.id) >= cost) : undefined)
-      ?? sheds.find((s) => WORKSHOP_SHED_SLOTS - workshopShedUsedSlots(excludeSelf, s.id) >= cost);
+    targetShed = pickWorkshopShedForMachine(world, cost, preferred, excludeSelf);
     if (!targetShed) {
-      return fail(ctx, `没有单座工坊棚能容纳 ${machineLabel(machine.kind)}（需要 ${cost} 槽）`);
+      return fail(ctx, `没有符合选址且能容纳该机器的工坊棚： ${machineLabel(machine.kind)}（需要 ${cost} 槽）`);
     }
   }
   const walk = approachFacility(ctx, machinePos(world, nextLoc, targetShed?.id), 2, machineLabel(machine.kind));

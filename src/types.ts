@@ -872,6 +872,7 @@ export interface FarmMachine {
 }
 
 export interface FarmLivestockBuilding {
+  map?: "farm" | "north_annex";
   id: string;
   kind: AnimalHousingKind;
   name: string;
@@ -883,6 +884,7 @@ export interface FarmLivestockBuilding {
 }
 
 export interface WorkshopShed {
+  map?: "farm" | "north_annex";
   id: string;
   name: string;
   x: number;

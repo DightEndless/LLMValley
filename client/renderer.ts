@@ -160,7 +160,10 @@ export class VoxelFarmRenderer {
   readonly atmosphere: AtmosphereSystem;
   readonly crops: CropFieldSystem;
   readonly annexCrops = new CropFieldSystem("north_annex");
-  readonly facilities: FarmFacilitiesSystem;
+  private readonly annexFacilities = new FarmFacilitiesSystem();
+  private readonly farmFacilities = new FarmFacilitiesSystem();
+  get facilities(){return this.viewMode==="north_annex"?this.annexFacilities:this.farmFacilities;}
+  private readonly annexBuildings = new THREE.Group();
   private readonly farmObstacles = new FarmObstacleSystem();
   private readonly livestockAuto = new FarmLivestockAndAutoSystem();
   private readonly worldDynamics = new WorldDynamicsSystem();
@@ -172,6 +175,7 @@ export class VoxelFarmRenderer {
   private titleActive = false;
   private readonly farmRoot = new THREE.Group();
   private readonly annexRoot = new THREE.Group();
+  private updateMill?: (elapsed:number)=>void;
   private readonly annexTerrainRoot = new THREE.Group();
   private readonly staticWorldRoot = new THREE.Group();
   private readonly buildingsRoot = new THREE.Group();
@@ -254,9 +258,9 @@ export class VoxelFarmRenderer {
     this.farmRoot.add(this.buildingsRoot);
 
     this.crops = new CropFieldSystem();
-    this.facilities = new FarmFacilitiesSystem();
+    this.annexRoot.add(this.annexBuildings,this.annexFacilities.group,this.livestockAuto.annexAnimals);
     this.farmRoot.add(this.crops.group);
-    this.farmRoot.add(this.facilities.group);
+    this.farmRoot.add(this.farmFacilities.group);
     this.farmRoot.add(this.farmObstacles.group);
     this.farmRoot.add(this.livestockAuto.group);
     this.farmRoot.add(this.shippingShowcase.group);
@@ -515,7 +519,8 @@ export class VoxelFarmRenderer {
 
   /** 在室外地图、室内剖面房间与 3D 矿洞播片舞台之间切换 */
   setViewMode(mode: ViewMode): void {
-    if (mode !== "farm") this.facilities.selectLine("");
+    if (mode !== "farm") this.farmFacilities.selectLine("");
+    if (mode !== "north_annex") this.annexFacilities.selectLine("");
     if (this.viewMode === mode) return;
     this.viewMode = mode;
 
@@ -676,7 +681,7 @@ export class VoxelFarmRenderer {
     );
     this.currentShow=snap.television;
     this.interiorHandles.get("house")?.broadcast?.(snap.television);
-    this.lastFarmBuildings = visibleBuildings;
+    this.lastFarmBuildings = visibleBuildings.filter(b=>b.map!=="north_annex");
     this.interiorHandles.get("house")?.setHouseLevel?.(visibleBuildings.find(b => b.type === "house")?.level ?? 1);
     this.syncBuildings(visibleBuildings, snap.season);
 
@@ -699,7 +704,11 @@ export class VoxelFarmRenderer {
     this.annexCrops.sync(annexPlots, snap.bots);
 
     // 同步半透明工坊棚、加工机器（槽位具象化/坐标优先）与 3D 跨季果树、农场荒地树石
-    this.facilities.sync(snap.machines, snap.fruitTrees, snap.day, snap.season, snap.workshopSheds);
+    const sheds=snap.workshopSheds??[];
+    const northIds=new Set(sheds.filter(s=>s.map==="north_annex").map(s=>s.id));
+    const inAnnex=(m:RenderMachineState)=>m.location==="workshop" && northIds.has(m.shedId??"");
+    this.farmFacilities.sync(snap.machines?.filter(m=>!inAnnex(m)),snap.fruitTrees,snap.day,snap.season,sheds.filter(s=>!northIds.has(s.id)));
+    this.annexFacilities.sync(snap.machines?.filter(inAnnex),[],snap.day,snap.season,sheds.filter(s=>northIds.has(s.id)));
     this.farmObstacles.sync(snap.farmObstacles, snap.season);
 
     // 同步 3D 畜牧动物（仅白天非雨雪天在围栏牧场内活动）、冷鲜肉品台、农舍邮箱与瓦特工坊自动化设备
@@ -754,7 +763,7 @@ export class VoxelFarmRenderer {
   }
 
   pickLine(x:number,y:number){
-    if (this.viewMode !== "farm") return "";
+    if (this.viewMode !== "farm" && this.viewMode !== "north_annex") return "";
     const rect = this.renderer.domElement.getBoundingClientRect();
     this.raycaster.setFromCamera(new THREE.Vector2(
       2*(x-rect.left)/rect.width-1,1-2*(y-rect.top)/rect.height
@@ -1187,6 +1196,7 @@ export class VoxelFarmRenderer {
     } else {
       this.crops.update(dt, elapsedSec);
       this.annexCrops.update(dt, elapsedSec);
+      if (viewMode === "north_annex") this.updateMill?.(elapsedSec);
       this.facilities.update(elapsedSec);
       this.livestockAuto.update(elapsedSec);
       this.worldDynamics.update(elapsedSec);
@@ -1239,7 +1249,9 @@ export class VoxelFarmRenderer {
   private rebuildAnnexTerrain(season: string, northShift: number): void {
     this.clearGroup(this.annexTerrainRoot);
     this.annexTerrainRoot.add(buildNorthAnnexTerrain(season, northShift));
-    this.annexTerrainRoot.add(buildNorthAnnexProps(season, this.atmosphere, northShift));
+    const props = buildNorthAnnexProps(season, this.atmosphere, northShift);
+    this.updateMill = props.updateMill;
+    this.annexTerrainRoot.add(props);
   }
 
   private rebuildSeasonalWorld(snap: WorldRenderSnapshot): void {
@@ -1249,6 +1261,7 @@ export class VoxelFarmRenderer {
     this.builtSeason = snap.season;
     this.clearGroup(this.staticWorldRoot);
     this.clearGroup(this.buildingsRoot);
+    this.clearGroup(this.annexBuildings);
     this.builtBuildingIds.clear();
 
     // 北方新田独立干净地形与动态外围景致（40×26 基准 + 随扩建自动向北推移）
@@ -1287,14 +1300,13 @@ export class VoxelFarmRenderer {
 
   private syncBuildings(buildings: BuildingSpec[], season: string): void {
     const keyOf = (b: BuildingSpec) =>
-      `${b.id}@${b.x},${b.y}:${b.type}:L${b.level ?? 1}:R${(b.residents ?? []).map((r) => r.kind).join(",")}`;
+      `${b.map??"farm"}:${b.id}@${b.x},${b.y}:${b.type}:L${b.level ?? 1}:R${(b.residents ?? []).map((r) => r.kind).join(",")}`;
     const desiredKeys = new Set(buildings.map(keyOf));
     // 若建筑升级或畜舍居民变动，先移除旧模型再重建
-    for (let i = this.buildingsRoot.children.length - 1; i >= 0; i--) {
-      const child = this.buildingsRoot.children[i]!;
+    for (const root of [this.buildingsRoot,this.annexBuildings]) for (const child of [...root.children]) {
       const buildKey = String(child.userData.buildKey ?? "");
       if (buildKey && !desiredKeys.has(buildKey)) {
-        this.buildingsRoot.remove(child);
+        root.remove(child);
         this.builtBuildingIds.delete(buildKey);
       }
     }
@@ -1304,7 +1316,7 @@ export class VoxelFarmRenderer {
       const inst = createBuilding(b, { atmosphere: this.atmosphere, season });
       if (!inst) continue;
       inst.group.userData.buildKey = key;
-      this.buildingsRoot.add(inst.group);
+      (b.map==="north_annex"?this.annexBuildings:this.buildingsRoot).add(inst.group);
       this.builtBuildingIds.add(key);
       if (inst.chimneyPos) {
         this.weather.setChimneyOrigin(inst.chimneyPos);

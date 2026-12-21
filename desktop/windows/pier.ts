@@ -1,3 +1,4 @@
+import {landscape} from "./landscape.ts";
 import {VoxelBuilder} from "../../client/engine/voxel-builder.ts";
 import {appendTownTile} from "../../client/modules/town/blocks.ts";
 import {buildWater} from "../../client/modules/environment/water.ts";
@@ -26,7 +27,7 @@ export function createPier(){
   island.scale.setScalar(.235);
   island.position.y=-.059;
   island.add(pool.mesh,bank.toMesh(),deck.toMesh());
-  root.add(island);
+  root.add(island,landscape("fish"));
   block(0,-.18,0,1.405,.13,.935,0x247eaa);
   for(const x of [-.57,.035])for(const z of [-.31,.17]){
     block(x,-.016,z,.083,.225,.083,0x915531);

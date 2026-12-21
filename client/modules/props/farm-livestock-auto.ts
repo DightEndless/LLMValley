@@ -18,6 +18,7 @@ export interface RenderAnimalState {
 }
 
 export interface RenderLivestockBuildingState {
+  map?: "farm" | "north_annex";
   id: string;
   kind: "coop" | "barn" | string;
   name?: string;
@@ -204,6 +205,7 @@ interface AnimalActor {
 
 export class FarmLivestockAndAutoSystem {
   readonly group = new THREE.Group();
+  readonly annexAnimals = new THREE.Group();
   private readonly animalGroup = new THREE.Group();
   private readonly propsGroup = new THREE.Group();
   private readonly mailboxRig = buildMailboxMesh();
@@ -238,16 +240,17 @@ export class FarmLivestockAndAutoSystem {
     const minuteInDay = ((gameTime % 1440) + 1440) % 1440;
     const isDaytime = minuteInDay >= 360 && minuteInDay < 1140;
     const isClearWeather = weather !== "rain" && weather !== "storm" && weather !== "snow";
-    this.animalGroup.visible = isDaytime && isClearWeather;
+    this.annexAnimals.visible = this.animalGroup.visible = isDaytime && isClearWeather;
 
     // 2. 3D 畜牧动物同步（落在各自所属畜舍的南侧木围栏内）
     const animals = livestock?.animals ?? [];
     const buildings = livestock?.buildings ?? [];
-    const bKey = buildings.map((b) => `${b.id}:${b.x},${b.y}`).join(";");
+    const bKey = buildings.map((b) => `${b.id}:${b.map}:${b.x},${b.y}`).join(";");
     const aKey = `${bKey}#` + animals.map((a) => `${a.id}:${a.kind}:${a.housing}:${a.buildingId ?? ""}:${a.adult ? 1 : 0}:${a.readyProduce ? 1 : 0}`).join("|");
     if (aKey !== this.lastAnimalKey) {
       this.lastAnimalKey = aKey;
       this.clearGroup(this.animalGroup);
+      this.clearGroup(this.annexAnimals);
       this.animalActors = [];
 
       const byPen = new Map<string, { b: RenderLivestockBuildingState; list: RenderAnimalState[] }>();
@@ -287,7 +290,7 @@ export class FarmLivestockAndAutoSystem {
           const scale = dense ? .62 : count > 4 ? .79 : count === 4 ? .9 : 1;
           mesh.scale.setScalar(scale);
           mesh.position.set(hx, .065, hz);
-          this.animalGroup.add(mesh);
+          (b.map==="north_annex" ? this.annexAnimals : this.animalGroup).add(mesh);
           this.animalActors.push({
             mesh,
             pose,

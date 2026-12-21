@@ -90,7 +90,7 @@ export function isLivestockBuildingTile(
   y: number,
 ): boolean {
   for (const b of livestockBuildingsOf(world)) {
-    if (x >= b.x && x < b.x + b.w && y >= b.y && y < b.y + b.h + LIVESTOCK_PEN_DEPTH) {
+    if (b.map !== "north_annex" && x >= b.x && x < b.x + b.w && y >= b.y && y < b.y + b.h + LIVESTOCK_PEN_DEPTH) {
       return true;
     }
   }
@@ -107,7 +107,7 @@ export function housingDoorPos(
   const b = (buildingId ? list.find((item) => item.id === buildingId) : undefined) ?? list[0];
   if (b) {
     return {
-      map: "farm",
+      map: b.map ?? "farm",
       x: Math.round(b.x + b.w / 2),
       y: Math.min(FARM_H - 3, b.y + b.h + 1),
     };
@@ -180,7 +180,7 @@ export function canPlaceLivestockBuilding(
       if (LIVESTOCK_PERIMETER_TREES.has(`${tx},${ty}`)) {
         return { ok: false, reason: `与农场围边树木重叠（${tx},${ty}）` };
       }
-      if (sheds.some((s) => tx >= s.x && tx < s.x + s.w && ty >= s.y && ty < s.y + s.h)) {
+      if (sheds.some((s) => s.map !== "north_annex" && tx >= s.x && tx < s.x + s.w && ty >= s.y && ty < s.y + s.h)) {
         return { ok: false, reason: `与工坊棚重叠（${tx},${ty}）` };
       }
       if (isLivestockBuildingTile(world, tx, ty)) {
@@ -252,6 +252,7 @@ export function findNearestValidLivestockSite(
 export function pickLivestockBuildingForAnimal(
   world: Pick<World, "farm" | "farmUpgrades">,
   kind: AnimalKind,
+  buildingId?: string,
 ): FarmLivestockBuilding | undefined {
   const housing: AnimalHousingKind = kind === "chicken" || kind === "goose" ? "coop" : "barn";
   const reqLv = requiredHousingLevel(kind);
@@ -259,6 +260,7 @@ export function pickLivestockBuildingForAnimal(
   const animals = animalsInHousing(world, housing);
   const caps = housing === "coop" ? COOP_CAPACITIES : BARN_CAPACITIES;
   for (const b of buildings) {
+    if (buildingId && b.id !== buildingId) continue;
     if (reqLv > 1 && b.level < reqLv) continue;
     const used = animals.filter((a) => (a.buildingId ?? buildings[0]?.id) === b.id).length;
     if (used < caps[b.level]) return b;
@@ -563,6 +565,7 @@ export function livestockSummary(world: Pick<World, "farm" | "farmUpgrades">) {
     barnCapacity: housingCapacity(world, "barn"),
     readyCount,
     buildings: buildings.map((b) => ({
+      map: b.map ?? "farm",
       id: b.id,
       kind: b.kind,
       name: b.name,

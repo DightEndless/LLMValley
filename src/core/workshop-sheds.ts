@@ -39,7 +39,7 @@ export function isWorkshopShedTile(
   y: number,
 ): boolean {
   for (const shed of world.farm.workshopSheds ?? []) {
-    if (x >= shed.x && x < shed.x + shed.w && y >= shed.y && y < shed.y + shed.h) {
+    if (shed.map !== "north_annex" && x >= shed.x && x < shed.x + shed.w && y >= shed.y && y < shed.y + shed.h) {
       return true;
     }
   }
@@ -237,14 +237,15 @@ export function pickWorkshopShedForMachine(
   world: Pick<World, "farm">,
   slotCost: number,
   preferredShedId?: string,
+  machines = world.farm.machines ?? [],
 ): WorkshopShed | undefined {
   const sheds = world.farm.workshopSheds ?? [];
-  const machines = world.farm.machines ?? [];
+  // 精确编号不能回退到另一座棚；普通方位标签仍允许自动分配。
+  const fits = (shed: WorkshopShed) => WORKSHOP_SHED_SLOTS - workshopShedUsedSlots(machines, shed.id) >= slotCost;
   if (preferredShedId) {
     const exact = sheds.find((s) => s.id === preferredShedId || s.name === preferredShedId);
-    if (exact && WORKSHOP_SHED_SLOTS - workshopShedUsedSlots(machines, exact.id) >= slotCost) {
-      return exact;
-    }
+    if (exact) return fits(exact) ? exact : undefined;
+    if (/^shed_\d+$/.test(preferredShedId)) return undefined;
   }
-  return sheds.find((s) => WORKSHOP_SHED_SLOTS - workshopShedUsedSlots(machines, s.id) >= slotCost);
+  return sheds.find(fits);
 }

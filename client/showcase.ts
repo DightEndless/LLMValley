@@ -328,7 +328,8 @@ function makeNorthAnnexShowcaseItem(
       const northShift = tierCount > 6 ? Math.ceil((tierCount - 6) / 3) * 9 : 0;
       const root = new THREE.Group();
       root.add(buildNorthAnnexTerrain(season, northShift));
-      root.add(buildNorthAnnexProps(season, atm, northShift));
+      const props = buildNorthAnnexProps(season, atm, northShift);
+      root.add(props);
 
       let crops: CropFieldSystem | null = null;
       if (tierCount > 0) {
@@ -376,7 +377,7 @@ function makeNorthAnnexShowcaseItem(
         showPlinth: false,
         focusPoint: [20, 0, focusZ],
         cameraDist: northShift > 0 ? 52 : 42,
-        update: crops ? (dt, t) => crops!.update(dt, t) : undefined,
+        update: (dt,t) => { crops?.update(dt,t); props.updateMill(t); },
       };
     },
   };

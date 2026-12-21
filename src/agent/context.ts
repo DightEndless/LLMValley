@@ -646,6 +646,10 @@ export function formatFarm(world: GameWorld, resident?: Bot): string {
   if (tp.farmAnnexLevel > 0) {
     const annexPlots = world.farm.plots.filter((p) => p.map === "north_annex");
     lines.push(`- 北方新田（第 ${tp.farmAnnexLevel} 期，共 ${annexPlots.length} 格）：${summarizePlotGroup(annexPlots)}`);
+    const sites = [...(world.farm.livestockBuildings ?? []), ...(world.farm.workshopSheds ?? [])]
+      .filter(b => b.map === "north_annex").map(b => b.name + "(" + b.id + ")");
+    lines.push("  木匠铺可用 site_map=north_annex 在未耕空地建鸡舍、牛棚或工坊棚。"
+      + (sites.length ? "已有：" + sites.join("、") + "。买动物和照料用 building_id 指定畜舍，机器用 zone 指定棚号。" : ""));
   }
   const gh = tp.farmGreenhouse;
   if (gh && (gh.tier > 0 || gh.buildingUntilDay !== undefined)) {

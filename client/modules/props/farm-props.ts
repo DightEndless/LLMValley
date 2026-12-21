@@ -1,3 +1,4 @@
+import { highlands } from "./highlands.ts";
 // ============================================================
 // 农场内星露谷风细节道具模块（水井、木栅栏、稻草人、路灯、野花、路标）
 // 全部以精细体素拼接，可独立插拔。
@@ -236,7 +237,7 @@ export function buildNorthAnnexProps(
   season: string,
   atmosphere: AtmosphereSystem,
   northShift = 0,
-): THREE.Group {
+){
   const group = new THREE.Group();
   group.name = "module:north-annex-props";
 
@@ -358,67 +359,26 @@ export function buildNorthAnnexProps(
   }
   atmosphere.registerNightTarget({ emissiveMaterial: lanternMat, baseIntensity: 2.2 });
 
-  // ---------- 6. 外圈四季体素树（北侧随 minZ 推移，东西两侧随扩建自动向北延续） ----------
-  const addBorderTree = (tx: number, tz: number, scale: number) => {
-    const trunkH = 1.45 * scale;
-    vb.block(tx - 0.22 * scale, 0, tz - 0.22 * scale, 0.44 * scale, trunkH, 0.44 * scale, 0x6b482c, {
-      skipBottom: true,
-    });
-    const c1 = pick(pal.foliageDark, rand());
-    const c2 = pick(pal.foliageLight, rand());
-    vb.block(
-      tx - 0.95 * scale,
-      trunkH - 0.15,
-      tz - 0.95 * scale,
-      1.9 * scale,
-      0.85 * scale,
-      1.9 * scale,
-      c1,
-    );
-    vb.block(
-      tx - 0.72 * scale,
-      trunkH + 0.62 * scale,
-      tz - 0.72 * scale,
-      1.44 * scale,
-      0.72 * scale,
-      1.44 * scale,
-      c2,
-    );
-    vb.block(
-      tx - 0.42 * scale,
-      trunkH + 1.24 * scale,
-      tz - 0.42 * scale,
-      0.84 * scale,
-      0.46 * scale,
-      0.84 * scale,
-      c2,
-    );
-  };
-
-  // 北排乔木（避开东北角农具棚 x: 29.5..35.5）
-  const northTreeXs = [1.0, 6.4, 12.2, 18.0, 23.8, 28.4, 38.8];
-  for (let i = 0; i < northTreeXs.length; i++) {
-    addBorderTree(northTreeXs[i]!, minZ + 0.95, 0.96 + (i % 2) * 0.12);
-  }
-  // 东西两侧行道乔木（从北向南每 ~7.5 格自动排布）
-  for (let tz = minZ + 8.5; tz <= 18.5; tz += 7.5) {
-    addBorderTree(0.95, tz, 0.96 + (Math.abs(Math.round(tz)) % 2) * 0.08);
-    addBorderTree(38.9, tz - 1.2, 0.98 + (Math.abs(Math.round(tz)) % 2) * 0.08);
-  }
+  const mill = highlands(vb, lanternGlowVb, season, minZ);
+  group.add(mill.rotor);
+  const shedLight = new THREE.PointLight(0xffa44b, 0, 6.5, 1.8);
+  shedLight.position.set(33, 1.56, minZ+2.64);
+  group.add(shedLight);
+  atmosphere.registerNightTarget({pointLight:shedLight,baseIntensity:4.5});
 
   // ---------- 7. 四周低矮灌木与田埂野花 ----------
   const bushSpots: [number, number][] = [
     [1.0, 22.8],
     [5.6, 24.0],
-    [11.4, 24.1],
+    [12.9, 24.1],
     [28.2, 24.0],
     [34.4, 24.1],
     [38.9, 22.8],
-    [9.2, minZ + 1.0],
-    [15.2, minZ + 1.0],
-    [21.0, minZ + 1.0],
+    [9.2, minZ - 0.25],
+    [15.2, minZ - 0.25],
+    [21.0, minZ - 0.25],
   ];
-  for (let bz = minZ + 5.2; bz <= 19.5; bz += 7.5) {
+  for (let bz = minZ + 7.1; bz <= 19.5; bz += 7.5) {
     bushSpots.push([1.0, bz], [38.9, bz + 1.5]);
   }
   for (const [bx, bz] of bushSpots) {
@@ -437,12 +397,13 @@ export function buildNorthAnnexProps(
     [23.8, 23.2, 37.6, 25.2, 14],
     [0.5, fenceN + 0.5, 1.8, fenceS, sideCount],
     [38.0, fenceN + 0.5, 39.4, fenceS, sideCount],
-    [2.6, minZ + 0.4, 29.0, minZ + 1.8, 16],
+    [6, minZ + 1.32, 24.6, minZ + 1.72, 12],
   ];
   for (const [ax1, az1, ax2, az2, cnt] of flowerStrips) {
     for (let i = 0; i < cnt; i++) {
       const fx = ax1 + rand() * (ax2 - ax1);
       const fz = az1 + rand() * (az2 - az1);
+      if (fz > 23 && fx > 8.6 && fx < 12.1) continue;
       vb.block(fx, 0, fz, 0.22, 0.10, 0.22, pal.foliageLight[0]!, { skipBottom: true });
       vb.block(fx + 0.04, 0.10, fz + 0.04, 0.14, 0.14, 0.14, pick(pal.flower, rand()));
     }
@@ -451,5 +412,5 @@ export function buildNorthAnnexProps(
   group.add(vb.toMesh({ castShadow: true, receiveShadow: true, roughness: 0.9 }));
   group.add(new THREE.Mesh(lanternGlowVb.toGeometry(), lanternMat));
 
-  return group;
+  return Object.assign(group, { updateMill: mill.update });
 }

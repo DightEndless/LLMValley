@@ -1,3 +1,5 @@
+import {landscape} from "./landscape.ts";
+import {cottage,quilt} from "./cottage.ts";
 import {VoxelBuilder,seededRand} from "../../client/engine/voxel-builder.ts";
 import {appendFurniture,type InteriorBlueprint} from "../../client/modules/interior/scene.ts";
 import {marketStall,parkBench} from "../../client/modules/town/public-space.ts";
@@ -15,6 +17,7 @@ const cube=new T.BoxGeometry();
 const paints=new Map<number,T.MeshLambertMaterial>();
 export function dailyScene(key:string,rig:VoxelHumanRig,mealId?:string){
   const root=new T.Group();
+  if((workKind(key)&&key!=="fish")||key==="shop")root.add(landscape(key));
   let grass:T.Mesh|undefined;
   const wood=0x995433,honey=0xe7aa60,cream=0xffefc6,leaf=0x669c41;
   function box(x:number,y:number,z:number,w:number,h:number,d:number,color:number){
@@ -25,6 +28,7 @@ export function dailyScene(key:string,rig:VoxelHumanRig,mealId?:string){
     root.add(mesh);
     return mesh;
   }
+  const localMaterials:T.MeshBasicMaterial[]=[];
   const updates:((t:number,p:number,reveal:number)=>void)[]=[];
   function heldStick(width:number){
     const stick=box(0,0,0,width,1,width,wood);
@@ -93,13 +97,13 @@ export function dailyScene(key:string,rig:VoxelHumanRig,mealId?:string){
   if(key==="sleep"){
     const bed=place(furniture("bed",1.7,3.25),0,-.052,0,.4);
     bed.rotation.y=Math.PI/2;
-    const quilt=box(.281,.282,0,.63,.29,.64,0x438ebd);
-    const cuff=box(.023,.293,0,.13,.31,.65,0xa8ebe7);
-    for(const x of [.2,.45])box(x,.29,.32,.075,.28,.015,0x79c8d9);
-    updates.push(t=>quilt.position.y=cuff.position.y=.29+.006*Math.sin(t*1.6));
-    lamp(-.55,.4,-.17);
+    const cover=quilt();
+    root.add(cottage(key),cover);
+    updates.push(t=>cover.position.y=.009*Math.sin(t*1.6));
+    lamp(-.53,.522,-.45);
   }else if(key==="eat"||key==="journal"||key==="craft"||key==="tv"||key==="cook"){
     if(key!=="craft"&&key!=="tv"&&key!=="cook")place(furniture("table",1.55,1.12),.25,0,.24,.405);
+    if(key!=="craft")root.add(cottage(key));
     const boards=new VoxelBuilder();
     for(let x=-2;x<2;x++)for(let z=-1;z<2;z++)appendTownTile(boards,x,z,"wood_deck","spring");
     place(boards,0,-.035,-.08,.31);
@@ -112,6 +116,7 @@ export function dailyScene(key:string,rig:VoxelHumanRig,mealId?:string){
       box(.42,.17,.395,.10,.18,.02,0x6e4124); // cabinet drawer
       box(.24,.385,.22,.20,.025,.20,0x2c3038); // burner grate
       const emberMat=new T.MeshBasicMaterial({color:0xff7b29});
+      localMaterials.push(emberMat);
       const ember=new T.Mesh(cube,emberMat);
       ember.position.set(.24,.392,.22); ember.scale.set(.12,.018,.12); root.add(ember);
       // Cast-iron skillet + sizzling golden dish
@@ -151,6 +156,7 @@ export function dailyScene(key:string,rig:VoxelHumanRig,mealId?:string){
       tvBox(0,.39,0,.34,.27,.22,0x5a3a26);
       tvBox(-.03,.39,.105,.24,.19,.02,0x242a34);
       const screenMat=new T.MeshBasicMaterial({color:0x7fd8ff});
+      localMaterials.push(screenMat);
       const screen=new T.Mesh(cube,screenMat);
       screen.position.set(-.03,.39,.116);
       screen.scale.set(.21,.16,.012);
@@ -158,6 +164,18 @@ export function dailyScene(key:string,rig:VoxelHumanRig,mealId?:string){
       // Tuning dials on right side of TV front
       tvBox(.125,.43,.112,.032,.032,.02,cream);
       tvBox(.125,.36,.112,.032,.032,.02,honey);
+      // The viewer sees the rear cabinet while the resident sees the screen.
+      tvBox(0,.39,-.12,.297,.217,.028,0xa55d37);
+      for(let i=-3;i<=3;i++)tvBox(i*.031,.407,-.14,.015,.104,.019,0x48292c);
+      tvBox(0,.314,-.14,.134,.032,.017,cream);
+      tvBox(0,.521,0,.352,.026,.234,0xd88946);
+      tvBox(0,.136,-.12,.325,.125,.02,0xba6943);
+      tvBox(0,.139,-.139,.074,.025,.024,honey);
+      tvBox(.176,.393,0,.022,.206,.164,0xa55d37);
+      for(let i=-2;i<=2;i++)tvBox(.19,.40,i*.028,.012,.09,.012,0x48292c);
+      const glow=new T.PointLight(0x88ccff,0,.92,1.6);
+      glow.position.set(0,.43,.21);
+      tvGroup.add(glow);
       // Rabbit-ear antenna
       const antL=tvBox(-.04,.59,0,.016,.14,.016,0xb8c2cc);
       antL.rotation.z=.38;
@@ -167,6 +185,9 @@ export function dailyScene(key:string,rig:VoxelHumanRig,mealId?:string){
       updates.push(t=>{
         const idx=Math.floor(t*1.2)%glowColors.length;
         screenMat.color.setHex(glowColors[idx]!);
+        glow.color.copy(screenMat.color);
+        glow.intensity=(.084+.022*Math.sin(t*6))*root.scale.y**1.6;
+        glow.distance=root.scale.y*.98;
       });
     }else if(key==="eat"){
       box(.39,.34,.26,.14,.034,.14,cream);
@@ -190,7 +211,16 @@ export function dailyScene(key:string,rig:VoxelHumanRig,mealId?:string){
       place(furniture("anvil",1,1),.25,0,.23,.475);
       box(.26,.45,.23,.12,.035,.071,0xff9b3b);
       const handle=heldStick(.035),hammer=box(.26,.51,.23,.112,.09,.099,0x59617a);
+      const sparks=Array.from({length:6},(_,j)=>box(0,0,0,.02,.02,.02,j%2?0xffc641:0xff702c));
       updates.push(t=>{
+        const age=((t+.325)%.65)/.34;
+        for(const [j,spark] of sparks.entries()){
+          spark.visible=age<1;
+          if(!spark.visible)continue;
+          spark.position.set(.26+Math.cos(j*2.4)*.19*age,
+            .46+(.12+.043*(j%3))*4*age*(1-age),.23+Math.sin(j*2.4)*.16*age);
+          spark.scale.setScalar(.032*(1-age));
+        }
         hammer.position.y=.512+.19*(.5+.5*Math.cos(t*4*Math.PI/1.3));
         handle(hammer.position);
       });
@@ -222,7 +252,7 @@ export function dailyScene(key:string,rig:VoxelHumanRig,mealId?:string){
       hen.group.position.set(.345,.01,.096);
       hen.group.rotation.y=-.93;
       updates.push(t=>hen.pose(t,0,Math.max(0,Math.sin(t*3.5))**3));
-    }else if(kind){
+    }else if(kind && key!=="forage"){
       box(.301,.032,.051,.53,.066,.44,0x935231);
       for(let i=0;i<6;i++){
         const x=.128+i%3*.17,z=i<3?-.048:.162;
@@ -230,7 +260,7 @@ export function dailyScene(key:string,rig:VoxelHumanRig,mealId?:string){
         if(key!=="till")plant(garden,["tomato","strawberry","blueberry"][i%3],x/.21,z/.21,
           key==="plant"?0:key==="water"?2+i%2:4);
       }
-    }else{
+    }else if(!kind){
       for(let i=0;i<4;i++)plant(garden,i%2?"tulip":"hyacinth",.4+i*.69,.92,4);
       const bench=new VoxelBuilder();
       parkBench(bench,0,0,false);
@@ -245,6 +275,7 @@ export function dailyScene(key:string,rig:VoxelHumanRig,mealId?:string){
     effect?.(p,reveal>.9,rig.root);
   },dispose(){
     root.removeFromParent();
+    for(const mat of localMaterials)mat.dispose();
     root.traverse((m:any)=>{
       if(m.isMesh && m.geometry!==cube){
         m.geometry.dispose();
