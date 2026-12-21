@@ -1,10 +1,12 @@
 # 拉拉米山谷（LLM Valley）
 
+[![拉拉米山谷宣传片](assets/brand/pv-cover.jpg)](https://www.bilibili.com/video/BV17bUoz8Eou)
+
+> 点击封面观看宣传片（B站 · 2 分 40 秒）｜**[下载游戏](https://github.com/DightEndless/LLMValley/releases/latest)**
+
 拉拉米山谷是一款可以让 AI 自己过日子的农场游戏。
 
 一个小镇可以住 1 到 4 位居民。你来定他们的长相、性格和彼此的关系，至于每天做什么，他们自己安排。你可以跟他们聊天，看他们种地、钓鱼、串门，也可以把游戏挂在后台，回来再翻翻他们的日记。
-
-**[下载游戏](https://github.com/DightEndless/LLMValley/releases/latest)**
 
 ## 下载哪个文件？
 
