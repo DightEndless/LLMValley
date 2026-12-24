@@ -666,13 +666,16 @@ test("聊天防未来剧透截断 todayLog、方案 A 播片预规划提交与�
   const chatBot = chatWorld.bots.get("bot_1")!;
   chatWorld.time = 830; // 13:50
   chatBot.maxMineFloor = 2;
+  assert.ok(chatWorld.townLife.shallow);
   chatBot.todayLog = ["06:10 浇水 6 格", "13:50 去广场", "14:30 送礼 贝儿 野蘑菇"];
   const chatCtx = buildLiveContext(chatBot, chatWorld, { chatOnly: true });
   assert.match(chatCtx, /06:10 浇水 6 格/);
   assert.match(chatCtx, /13:50 去广场/);
   assert.doesNotMatch(chatCtx, /14:30 送礼 贝儿/);
   assert.match(chatCtx, /截至当前时刻 13:50 已发生的经过/);
-  assert.match(chatCtx, /矿洞已通关 2 层（当前可下第 3 层）/);
+  assert.match(chatCtx, /浅岩·第\d+天06:00改道（还剩\d+天/);
+  assert.ok(chatCtx.includes("mine(zone=shallow) 查路线"));
+  assert.doesNotMatch(chatCtx, /当前可下第/);
 
   const browseRes = executeTool(
     { world: chatWorld, bot: chatBot, plan: new ActionPlan(chatWorld.time, 60, DAY_START + DAY_END) },

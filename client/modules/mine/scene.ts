@@ -11,10 +11,20 @@ import { beats, minePose, pulseTrail } from "./motion.ts";
 
 import * as THREE from "../../vendor/three.module.min.js";
 import { buildDiorama, vein } from "./diorama.ts";
+import { buildFord } from "./ford.ts";
+import { buildShallow } from "./shallow-scene.ts";
+import {VoxelBuilder as TunnelBuilder} from "../../engine/voxel-builder.ts";
+import { buildPassage } from "./passage.ts";
+import { buildLake } from "./lake.ts";
+import { buildThermal } from "./thermal.ts";
+import { buildLeviathan } from "./leviathan.ts";
 import { VoxelBuilder } from "../../engine/voxel-builder.ts";
+import { faunaModel } from "./fauna-models.ts";
+import {backdrop} from "./backdrop.ts";
 import { defaultAppearance, type Appearance } from "../character/skeleton.ts";
 import { createVoxelHumanRig, type VoxelHumanRig } from "../character/voxel-human.ts";
-import { buildLeftHandProp } from "../character/voxel-wardrobe.ts";
+import type {MineWeapon} from "../../../src/types.ts";
+import {weaponMesh,weaponTrail,swing} from "./weapons.ts";
 import { createVoxelTool, createVoxelOrcaRig, createVoxelCrabRig, type VoxelMascotRig } from "../character/voxel-mascots.ts";
 import { normalizeAppearance } from "../character/voxel-system.ts";
 import { apiUrl } from "../api-client.ts";
@@ -41,6 +51,7 @@ export interface ApiMineMonsterEncounter {
 }
 
 export interface ApiPartyExpeditionMemberReport {
+  weapon?:MineWeapon;
   botId: string;
   name: string;
   hpBefore: number;
@@ -54,11 +65,59 @@ export interface ApiPartyExpeditionMemberReport {
   appearance?: Record<string, unknown>;
 }
 
+import {trackAt,type Track} from "../../shared/copper-track.ts";
+import {copperGallery} from "./copper-gallery.ts";
+import {expeditionField} from "./expedition-field.ts";
+export interface MineRoom {
+  rush?:boolean;
+  field?:import("../../../src/core/expedition-map.ts").Field;
+  district?:MineRoom[];
+  terrainKey?:string;
+  layout?:{span:number;seam:number};
+  counts?:number[];
+  nodes?:number[];
+  deposits?:number[][];
+  zone?:'blue'|'vent'|'dream';act?:string;drained?:boolean;lowered?:boolean;
+  shortcut?:string;surveyNote?:string;site:string;name:string;links:string[];unknown:number;stage:0|1|2;remaining:number;capacity:number;
+  cleared:boolean;trapped:boolean;sack?:boolean;
+  east?:boolean;
+  people:{id:string;journey?:Track;track?:Track;preview?:{started:number;lines:string[]};hp:number;label:string;choice:string;leaving:boolean;arrival?:number;departure?:number;fromCopper?:boolean;toCopper?:boolean;weapon?:MineWeapon}[];
+}
+function tunnel(group:THREE.Group,side:number){
+  const v=new TunnelBuilder(),x=side<0?.88:13.12;
+  const box=(dx:number,y:number,z:number,w:number,h:number,d:number,color:number)=>
+    v.box(x+side*dx,y,z,w,h,d,color);
+  box(0,1.16,5.1,.62,2.4,2.85,0x171424);
+  box(0,2.45,5.1,.95,.55,2.3,0x554350);
+  box(0,2.83,5.1,.73,.29,1.5,0x72555d);
+  for(const s of [-1,1]){
+    for(let i=0;i<5;i++)box(-.18,i*.46+.23,5.1+s*1.24,1.04,.47,.57+(i%2)*.19,i%2?0x544356:0x3b344b);
+    box(-.69,1,5.1+s*.99,.29,2,.24,0x925039);
+    box(-.69,.23,5.1+s*.99,.38,.46,.34,0x48404d);
+    box(-.71,1.76,5.1+s*.99,.32,.16,.28,0xd49854);
+  }
+  box(-.68,2.13,5.1,.4,.3,2.69,0xb46b3c);
+  for(let i=0;i<4;i++)box(-.55-i*.4,.04,5.1,.25,.09,1.42,0x714137);
+  box(-.98,1.76,4.14,.27,.39,.26,0xffd17d);
+  group.add(v.toMesh({castShadow:true,receiveShadow:true}));
+  const lamp=new THREE.PointLight(0xffa446,4,3.6);
+  lamp.position.set(x-side*1.28,1.75,4.3);
+  group.add(lamp);
+}
 export interface ApiMineCombatReport {
+  route?: {travel?:import("../../../src/core/expedition-map.ts").TravelRecord;gallery?:import("../../../src/core/copper-track.ts").GalleryRecord;time:number;day:number;site:string;name:string;action:string;detail:string;hp:number;remaining:number;capacity:number;zone?:'blue'|'vent';stage:0|1|2;enemy?:string;won:boolean;arrival:number;before:number}[];
+  hazard?:"surge"|"steam";
+  weapon?:MineWeapon;
   day: number;
   time: number;
   floor: number;
   floorName: string;
+  leviathan?: boolean;
+  thermal?: {site:"vent"|"tide"|"gold"|"steam"|"chimney"|"eel"|"bath"|"ridge"|"arch"|"shelf"|"reef"|"shrimp"|"snail"|"flute"|"drift"|"pearl";rush?:boolean;ore?:number;cleared?:boolean};
+  lake?: {site:"ice"|"geode"|"falls"|"crab"|"mirror"|"ledge"|"shoal"|"quay"|"silk"|"bell"|"moth"|"raft"|"reed"|"shell"; ore?:number; cleared?:boolean};
+  shallowScene?: {kind:"camp";stage:0|1|2} | {kind:"copper"|"west";remaining:number;capacity:number} | {kind:"nest";cleared:boolean};
+  passage?: {site:"station"|"fork"|"bend"|"pool"|"moss"|"wind"|"cart"|"post"|"blue"|"pump"|"wheel"; drained:boolean; lowered:boolean};
+  ford?: {stage:number; crossing?: "east"|"west"; chalk:string};
   zone: string;
   expeditionId?: string;
   site?: "mine" | "world_tree";
@@ -365,14 +424,102 @@ function getZoneTheme(zoneKey: MineZoneKey): {
   };
 }
 
-function buildVoxelMonster(enc: ApiMineMonsterEncounter | undefined, zoneKey: MineZoneKey): THREE.Group {
+function buildVoxelMonster(enc: Pick<ApiMineMonsterEncounter,"id"|"isBoss"> | undefined, zoneKey: MineZoneKey): THREE.Group {
+  const fauna = faunaModel(enc?.id ?? "");
+  if (fauna) return fauna;
   const g = new THREE.Group();
   const vb = new VoxelBuilder();
   const id = enc?.id ?? "";
   const isBoss = Boolean(enc?.isBoss);
   const scale = isBoss ? 1.42 : 1.0;
 
-  if (id.includes("root_serpent")) {
+  const cube=(x:number,y:number,z:number,w:number,h:number,d:number,c:number)=>vb.block(x-w/2,y,z-d/2,w,h,d,c);
+  const dark=0x272038,gold=0xffbc47,cream=0xfff3ce;
+  if(id==="lantern_cap"){
+    for(const s of [-1,1,0]){
+      const x=s*.47,y=s===0?.78:s===1?.36:.46,z=s===0?0:.18,r=s===0?.94:.52;
+      cube(x,0,z,r*.52,y,r*.48,0x367570);
+      cube(x,y-.12,z,r*.83,.15,r*.79,0xffdf7a);
+      cube(x,y,z,r,.15,r*.9,0xdf5340);
+      cube(x,y+.15,z,r*.73,.14,r*.69,0xff8350);
+      cube(x,y+.29,z,r*.44,.1,r*.39,cream);
+      for(const side of [-1,1]){
+        cube(x+side*r*.12,y-.3,z+r*.24,.06,.11,.04,cream);
+        cube(x+side*r*.2,y+.16,z+r*.34,.075,.08,.035,cream);
+      }
+    }
+  }else if(id==="twig_mantis"){
+    cube(0,.38,-.22,.34,.33,.84,0x67472d);
+    cube(0,.56,.12,.23,.54,.26,0x986035);
+    cube(0,1,.19,.54,.28,.36,0xbb7d42);
+    for(const s of [-1,1]){
+      cube(s*.23,1.11,.34,.17,.18,.18,0xcafd6c);
+      cube(s*.17,1.29,.16,.048,.27,.055,0x573324);
+      for(const z of [-.4,-.07]){
+        cube(s*.23,.37,z,.44,.09,.11,0x86502f);
+        cube(s*.42,0,z,.09,.38,.09,0x533728);
+      }
+      cube(s*.36,.77,.26,.57,.13,.17,0xb87735);
+      cube(s*.61,.82,.34,.15,.52,.15,0xcea552);
+      for(let i=0;i<4;i++)cube(s*(.6-i*.075),1.3-i*.088,.46,.13,.12,.14,0xeaf5ab);
+    }
+  }else if(id==="cloud_wool"){
+    cube(0,.26,0,1.18,.81,1,0xc0d6ef);
+    for(const x of [-.44,0,.44])for(const z of [-.32,.18])
+      cube(x,.49,z,.64,x===0?.86:.65,.66,0xf8fcff);
+    cube(0,.49,.53,.64,.55,.36,0x545177);
+    cube(0,.97,.57,.56,.24,.38,cream);
+    for(const s of [-1,1]){
+      cube(s*.45,.77,.52,.26,.32,.28,0xd39a68);
+      cube(s*.45,.85,.69,.13,.14,.1,cream);
+      cube(s*.15,.74,.72,.09,.12,.06,cream);
+      for(const z of [-.32,.3])cube(s*.38,0,z,.2,.32,.21,0x565070);
+    }
+  }else if(id==="prism_butterfly"){
+    cube(0,.41,0,.19,.79,.23,dark);
+    for(const s of [-1,1]){
+      cube(s*.1,1.14,0,.05,.28,.06,gold);
+      for(let i=0;i<5;i++){
+        const x=s*(.19+i*.18),y=.7+i*.14;
+        cube(x,y,0,.2,.55,.18,0x403d87);
+        cube(x,y+.07,.11,.17,.38,.09,[0x7cf4ee,0x61d8ff,0x809aff,0xbc91fa,0xffabeb][i]!);
+        cube(x,y+.18,.17,.12,.11,.04,cream);
+        cube(x*.8,.45-i*.07,0,.2,.36,.18,0x534c9c);
+        cube(x*.8,.54-i*.07,.1,.14,.15,.06,0x71e9e4);
+      }
+    }
+  }else if(id==="hollow_doll"){
+    cube(0,.42,0,.65,.68,.5,0x653934);
+    cube(0,.53,.26,.42,.47,.06,dark);
+    cube(0,.69,.3,.14,.16,.06,gold);
+    cube(0,1.12,0,.83,.61,.68,0xb77643);
+    cube(0,1.24,.35,.66,.33,.04,0x44273a);
+    cube(0,1.69,0,.9,.11,.75,0x694232);
+    for(const s of [-1,1]){
+      cube(s*.17,1.31,.39,.08,.18,.05,gold);
+      cube(s*.21,0,0,.25,.42,.32,0x754437);
+      cube(s*.5,.87,0,.38,.3,.47,0xd09850);
+      cube(s*.56,.36,.1,.29,.54,.34,0x955035);
+      cube(s*.56,.31,.1,.33,.11,.38,gold);
+      cube(s*.52,1.17,0,.023,1,.024,0xffda80);
+    }
+    cube(0,2.14,0,1.25,.07,.11,0x905631);
+  }else if(id==="sun_hawk"){
+    cube(0,.54,0,.52,.58,.94,0xffeed6);
+    cube(0,.95,.41,.48,.4,.47,0xfffcf0);
+    cube(0,.96,.71,.17,.17,.24,gold);
+    cube(0,.88,.79,.13,.1,.09,0xc56829);
+    for(const s of [-1,1]){
+      cube(s*.16,1.1,.65,.11,.08,.06,dark);
+      cube(s*.15,.44,-.63,.18,.12,1.05,0xd96c34);
+      for(let i=0;i<6;i++){
+        const x=s*(.31+.18*i),y=.73+.145*i;
+        cube(x,y,-.09*i,.2,.41,.88-i*.07,0xfffaf0);
+        cube(x,y+.32,.31-.13*i,.205,.11,.15,i<4?gold:0xcf5433);
+        cube(x,y-.05,-.43-.065*i,.16,.17,.32,0xe58c42);
+      }
+    }
+  }else if (id.includes("root_serpent")) {
     // 根须水蛇：盘曲翠褐藤蔓蛇身 + 叶片颈领 + 琥珀亮眼
     vb.block(-0.48, 0, -0.44, 0.96, 0.28, 0.88, 0x3b6b4c, { skipBottom: true });
     vb.block(-0.34, 0.28, -0.28, 0.68, 0.36, 0.56, 0x4d875c);
@@ -635,6 +782,23 @@ function makeHpPopupSprite(text: string, color = "#ff7c6e"): THREE.Sprite {
   return sprite;
 }
 
+function samara() {
+  const v=new TunnelBuilder();
+  v.box(0,0,0,.21,.26,.21,0xbd7434);
+  for(const side of [-1,1]){
+    for(let i=0;i<8;i++){
+      const x=side*(.12+i*.145), y=.055*i, depth=.22+.51*Math.sin(i*Math.PI/8);
+      v.box(x,y,0,.16,.085,depth,i<3?0x42936d:i<6?0x83ce78:0xe4dd83);
+      v.box(x,y+.05,0,.16,.043,.065,0xffe196);
+      v.box(x,y,-depth/2,.16,.08,.046,0xffcc67);
+    }
+    for(let i=0;i<11;i++)v.box(side*i*.034,-.1-i*.095,0,.055,.12,.055,0xe2ae61);
+  }
+  const mesh=v.toMesh({castShadow:true,receiveShadow:true});
+  mesh.name="dream:samara";
+  return mesh;
+}
+
 export class MinePlaybackScene {
   readonly group = new THREE.Group();
   private readonly envGroup = new THREE.Group();
@@ -661,6 +825,11 @@ export class MinePlaybackScene {
     app: Appearance;
     root: THREE.Group;
     lungeHost: THREE.Group;
+    enterDelay?:number;
+    glide?:{wing:THREE.Mesh;age:number;start:THREE.Vector3};
+    withdrawn?:boolean;
+    immersion?:number;
+    shock?:{start:number;kind:"surge"|"steam";side:number};
     pos: THREE.Vector3;
     target: THREE.Vector3;
     offset: THREE.Vector3;
@@ -672,7 +841,10 @@ export class MinePlaybackScene {
     walkPhase: number;
     scale: number;
     pick: THREE.Group;
-    blade?: THREE.Group;
+    hammer: THREE.Mesh;
+    weapon: MineWeapon;
+    blade?: THREE.Mesh;
+    offhand?: THREE.Mesh;
     trail: THREE.Mesh;
     hp: number;
     maxHp: number;
@@ -682,8 +854,11 @@ export class MinePlaybackScene {
   private monsterPos = new THREE.Vector3(11.4, 0, 5.0);
   private monsterTarget = new THREE.Vector3(9.0, 0, 5.0);
   private motionTime = 0;
+  private rubbleFall=1;
+  private stones:THREE.Mesh[]=[];
   private won = true;
   private animateEnvironment?: (time: number) => void;
+  private updateDistrict?:ReturnType<typeof expeditionField>;
   private sparks: Array<{ mesh: THREE.Mesh; vx: number; vy: number; vz: number; life: number }> = [];
   private popups: Array<{ sprite: THREE.Sprite; life: number }> = [];
   private lootMeshes: Array<{ mesh: THREE.Mesh; baseY: number; phase: number }> = [];
@@ -698,7 +873,11 @@ export class MinePlaybackScene {
     this.group.add(this.envGroup, this.actorGroup, this.fxGroup, this.lootGroup);
   }
 
-  getBackgroundColor(): THREE.Color {
+  getBackgroundColor(): THREE.Color|THREE.Texture {
+    if(this.room?.district&&typeof document!=="undefined"){
+      const {zone,act}=this.room;
+      return backdrop(zone==="dream"?act==="树冠"?"sky":"wood":zone??"copper");
+    }
     return this.bgColor;
   }
 
@@ -711,6 +890,7 @@ export class MinePlaybackScene {
   }
 
   private stepDuration(step: ApiMineCombatReport["playback"][number]): number {
+    if(this.report?.leviathan && step.kind==="enter")return this.report.encounters.length?2.6:8;
     return step.kind === "boss" ? 3 : step.kind === "combat" ? 2.4 : 1.7;
   }
 
@@ -751,11 +931,325 @@ export class MinePlaybackScene {
     return this.liveMode;
   }
 
+  private room?:MineRoom;
+  worldMinute=0;
+  private followId?:string;
+  private parked?:{x:number;z:number};
+  parkCamera(){
+    if(!this.room?.district)return;
+    this.parked={x:7-this.group.position.x,z:5-this.group.position.z};
+    const x=this.room.district.map(r=>r.field!.room.x-this.parked!.x+7);
+    const z=this.room.district.map(r=>r.field!.room.z-this.parked!.z+5);
+    return {minX:Math.min(7,...x)-3,maxX:Math.max(7,...x)+3,minZ:Math.min(5,...z)-2,maxZ:Math.max(5,...z)+2};
+  }
+  resumeCamera(){this.parked=undefined}
+  observeDistrict(room:MineRoom,rooms:MineRoom[],bots:{id:string;name:string;appearance?:unknown}[],focus?:string){
+    const district=rooms.filter(r=>r.zone===room.zone&&r.field).map(r=>({...r}));
+    const people=district.flatMap(r=>r.people.map(p=>({...p,track:p.journey})));
+    for(const p of people){
+      const landing=p.track?.landing;
+      if(landing&&!district.some(r=>r.site===landing.room.id)){
+        district.push({site:landing.room.id,field:landing,name:"",zone:room.zone,act:landing.act??room.act,
+          links:[],unknown:0,capacity:0,remaining:0,stage:0,cleared:false,trapped:false,people:[]});
+      }
+      const target=district.find(r=>r.site===p.track?.rush);
+      if(target)target.rush=true;
+    }
+    const terrainKey=JSON.stringify(district.map(r=>[r.field,r.nodes,r.act,r.stage,r.cleared,r.drained,r.lowered,r.remaining,r.rush,r.people.map(p=>p.journey?.via)]));
+    this.observe({...room,district,terrainKey,layout:undefined,people},bots,focus);
+  }
+  private slide=0;
+  private clash?:{id:string;start:number;result:string;helper?:string;rope:THREE.Mesh};
+  hazard(id:string,kind:"surge"|"steam"){
+    const actor=this.actors.find(a=>a.botId===id);
+    if(!actor)return;
+    actor.shock={start:this.motionTime,kind,side:this.room?.people.find(p=>p.id===id)?.arrival??-1};
+  }
+  private dragonStart?:number;
+  private afterArena?:()=>void;
+  private arena?:{start:number;enemy:string;members:Pick<ApiPartyExpeditionMemberReport,"botId"|"totalHpLost"|"fainted">[];won:boolean};
+  surround(enemy:string,members:NonNullable<MinePlaybackScene["arena"]>["members"],won:boolean){
+    if(!this.room||!members.length)return;
+    this.endIncident();
+    this.disposeMonster();
+    if(enemy==="chimney_wild"&&!this.room.district)this.dragon(true);
+    else{
+      const monster=this.room.zone==="dream"
+        ? buildVoxelMonster({id:enemy,isBoss:enemy.startsWith("boss_")},this.room.act==="树冠"?"wt_canopy":this.room.act==="树心"?"wt_heart":"wt_roots")
+        : faunaModel(enemy);
+      if(!monster)return;
+      this.monsterRoot=monster;
+      this.actorGroup.add(monster);
+    }
+    if(this.room.district){
+      const center=this.room.field!.room;
+      for(const a of this.actors){
+        const track=this.room.people.find(p=>p.id===a.botId)?.track;
+        const point=track?trackAt(track,this.worldMinute):center;
+        a.pos.set(point.x,0,point.z);
+      }
+    }
+    this.arena={start:this.motionTime,enemy,members,won};
+  }
+  private arenaFrame(dt:number){
+    const battle=this.arena!;
+    const {enemy,members,won}=battle;
+    const age=this.motionTime-battle.start;
+    const dragon=enemy==="chimney_wild",golem=enemy==="boss_crystal_golem",crab=enemy==="boss_frost_crab",wyrm=enemy==="boss_core_wyrm";
+    const boss=golem||crab||wyrm;
+    const impact=dragon?3.55:2.7;
+    const hit=(t:number)=>age>=t&&age-dt<t;
+    const pulse=Math.max(0,1-Math.abs(age-impact)/.42);
+    const wind=Math.max(0,1-Math.abs(age-impact+.42)/.44);
+    const center=this.room?.district&&this.room.field!.room;
+    const cx=center?.x??(dragon?8:7),cz=center?.z??(dragon?3.6:4.8);
+    const mon=this.monsterRoot;
+    if(mon){
+      mon.userData.pose?.(age);
+      const size=(crab?1.52:golem?1.12:wyrm?1.35:1.22)*Math.min(1,age*3)*(won?Math.max(0,Math.min(1,(4.85-age)*2)):1);
+      mon.scale.setScalar(size);
+      mon.position.set(cx, boss||enemy==="boss_ancient_stag"?0:.85+.15*Math.sin(age*9),cz+.48*pulse);
+      if(golem){
+        mon.position.y=wind*.78;
+        mon.rotation.x=.36*pulse-.28*wind;
+        this.group.position.x+=.11*pulse*Math.sin(age*63);
+      }else if(enemy==="boss_ancient_stag"){
+        const side=members.length===1?-1:1;
+        mon.rotation.y=side*(.88+.09*Math.sin(age*2)+.18*pulse);
+        mon.rotation.x=.25*wind-.12*pulse;
+        mon.position.x+=side*(.58+.42*pulse-.14*wind);
+      }else if(crab)mon.rotation.y=wind*-.78+pulse*.95;
+      else if(wyrm){
+        mon.rotation.y=wind*2.8-pulse*.35;
+        mon.position.z+=pulse*.67;
+        mon.rotation.x=pulse*.52;
+      }else mon.rotation.y=Math.sin(age*3)*.64;
+    }
+    if(hit(impact)){
+      for(let i=0;i<14;i++){
+        const a=i*Math.PI/7;
+        this.spawnSparks(cx+Math.cos(a)*1.52,boss?.2:.74,cz+Math.sin(a)*1.28,crab?0x92efff:golem?0xb28d6c:wyrm?0xff8046:0x8eeaff,2);
+      }
+    }
+    if(won&&hit(4.61))this.spawnSparks(cx,.8,cz,0xffde91,15);
+  }
+  private surroundActor(a:MinePlaybackScene["actors"][number],dt:number,index:number){
+    const battle=this.arena!;
+    const {enemy,members,won}=battle;
+    const age=this.motionTime-battle.start;
+    const dragon=enemy==="chimney_wild",boss=enemy.startsWith("boss_");
+    const slot=members.findIndex(m=>m.botId===a.botId);
+    const member=members[slot];
+    const center=this.room?.district&&this.room.field!.room;
+    const cx=center?.x??(dragon?8:7),cz=center?.z??(dragon?3.6:4.8);
+    const radius=boss?2.86:2.13;
+    const angle=members.length===1?-1.1:members.length===3?[.69,-1.53,1.96][slot]??0:(slot/(members.length-1)-.5)*3.56;
+    const end=age>5.1;
+    const phase=THREE.MathUtils.clamp((age-(dragon?1.5:.68)-.14*slot)/3.56,0,1);
+    const hurt=!!member?.totalHpLost;
+    const q=swing(a.weapon,minePose({kind:boss?"boss":"combat",label:"",hpDelta:hurt?-1:0},phase,won),phase);
+    const tx=member?(dragon&&!center?7.4:cx+Math.sin(angle)*radius):[3.3,4.8,10.9,11.8][index]!;
+    const tz=member?(dragon&&!center?5.38:cz+Math.cos(angle)*radius*.81):dragon?7.5:3.45;
+    a.target.set(tx,0,tz);
+    if(center&&age>4.35&&!member?.fainted){
+      const track=this.room?.people.find(p=>p.id===a.botId)?.track;
+      const back=track?trackAt(track,this.worldMinute):center;
+      a.target.set(back.x,0,back.z);
+    }
+    const d=a.target.clone().sub(a.pos);
+    const move=Math.min(dt*5,d.length());
+    if(move)a.pos.addScaledVector(d.normalize(),move);
+    const yaw=Math.atan2(cx-a.pos.x,cz-a.pos.z);
+    const facing=move&&d.length()>.01?Math.atan2(d.x,d.z):yaw;
+    a.yaw+=Math.atan2(Math.sin(facing-a.yaw),Math.cos(facing-a.yaw))*(1-Math.exp(-dt*13));
+    const forward=new THREE.Vector3(Math.sin(yaw),0,Math.cos(yaw));
+    const active=!!member&&!end&&phase<.99&&!(member.fainted&&age>3);
+    a.root.visible=true;
+    a.root.rotation.set(0,a.yaw,0);
+    a.root.position.copy(a.pos);
+    if(active)a.root.position.addScaledVector(forward,q.surge*.65);
+    if(member?.fainted)a.root.rotation.z=Math.min(1.22,Math.max(0,(age-3)*3));
+    a.pick.visible=a.hammer.visible=false;
+    if(a.blade)a.blade.visible=active;
+    a.motion?.advance(dt,this.motionTime,move/a.scale,0,0,.7,active&&!move?q.pose:undefined);
+    this.holdWeapon(a,q,phase);
+    a.trail.visible=active&&q.strike>.08;
+    if(a.trail.visible){
+      a.trail.position.copy(a.pos).addScaledVector(forward,1.58);
+      a.trail.position.y=1;
+      a.trail.rotation.set(.38,yaw-Math.PI/2,0,"YXZ");
+      a.trail.scale.setScalar(q.strike);
+      this.styleTrail(a,q.strike);
+    }
+    if(active&&dt>0){
+      for(const beat of won?[beats.first,beats.finish]:[beats.first]){
+        const contact=(dragon?1.5:.68)+.14*slot+3.56*beat;
+        if(age>=contact&&age-dt<contact)this.spawnSparks(cx-forward.x*.66,1,cz-forward.z*.66,0xffcf76,6);
+      }
+    }
+    if(end){a.root.rotation.z=0;a.enterDelay=0;a.root.visible=!member?.fainted;}
+  }
+  dragon(battle:boolean){
+    if(this.room?.site!=="chimney")return;
+    if(this.room.district){
+      if(!battle&&!this.arena){
+        this.disposeMonster();
+        const mon=faunaModel("chimney_wild");
+        if(mon){
+          this.monsterRoot=mon;
+          this.actorGroup.add(mon);
+          this.dragonStart=this.motionTime;
+        }
+      }
+      return;
+    }
+    this.disposeGroup(this.envGroup);
+    this.animateEnvironment=buildLeviathan(this.envGroup,battle);
+    this.dragonStart=this.motionTime;
+  }
+  private endIncident(){
+    if(!this.clash)return;
+    const {id,rope}=this.clash;
+    const actor=this.actors.find(a=>a.botId===id);
+    if(actor)actor.root.rotation.z=0;
+    this.actorGroup.remove(rope);
+    rope.geometry.dispose();
+    (rope.material as THREE.Material).dispose();
+    this.clash=undefined;
+  }
+  incident(id:string,enemy:string,result:string,helper?:string){
+    if(this.room?.district){
+      this.surround(enemy,[{botId:id,totalHpLost:result==="win"?0:1,fainted:result==="lose"},
+        ...helper?[{botId:helper,totalHpLost:0}]:[]],result==="win");
+      return;
+    }
+    const mon=faunaModel(enemy);
+    if(!this.room||!mon)return;
+    this.endIncident();
+    this.disposeMonster();
+    this.monsterRoot=mon;
+    const rope=new THREE.Mesh(new THREE.BoxGeometry(1,.06,.06),new THREE.MeshBasicMaterial({color:0xffcd76}));
+    rope.visible=false;
+    this.actorGroup.add(mon,rope);
+    this.clash={id,start:this.motionTime,result,helper,rope};
+  }
+  observe(room:MineRoom,bots:{id:string;name:string;appearance?:unknown}[],focus?:string){
+    this.followId=focus;
+    const same=this.room?.site===room.site&&this.room.terrainKey===room.terrainKey&&this.room.layout?.span===room.layout?.span&&this.room.layout?.seam===room.layout?.seam&&this.room.counts?.join()===room.counts?.join()&&this.room.deposits?.join()===room.deposits?.join();
+    if(this.arena&&(same||room.district&&this.room?.district&&room.site===this.room.site)){
+      this.afterArena=()=>this.observe(room,bots,focus);
+      return;
+    }
+    const old=new Map(same?this.actors.map(a=>[a.botId,a.pos.clone()] as const):[]);
+    const ids=room.people.map(p=>p.id);
+    const crossing=!same&&this.room&&room.links.includes(this.room.site);
+    const flights=new Map(same?this.actors.flatMap(a=>a.glide?[[a.botId,{age:a.glide.age,start:a.glide.start,delay:a.enterDelay}] as const]:[]):[]);
+    const arrivals=new Set(room.act==="树冠" ? same ? ids.filter(id=>!old.has(id)) :
+      crossing&&focus ? this.room?.people.map(p=>p.id) : [] : []);
+    if(same&&this.room?.drained===room.drained&&this.room?.lowered===room.lowered&&this.room?.stage===room.stage&&this.room.remaining===room.remaining&&this.room.cleared===room.cleared&&this.room.trapped===room.trapped&&
+       this.actors.length===ids.length&&this.actors.every((a,i)=>a.botId===ids[i]&&a.weapon===(room.people[i]?.weapon??"长剑"))){
+      this.room=room;
+      return;
+    }
+    const members=room.people.map(p=>({botId:p.id,weapon:p.weapon,name:bots.find(b=>b.id===p.id)?.name??p.id,hpBefore:p.hp,hpAfter:p.hp,totalHpLost:0,victory:true,gained:[]}));
+    const site=room.site;
+    const report:ApiMineCombatReport={zone:"浅岩铜脉区",floor:0,floorName:room.name,time:0,day:0,
+      partyMembers:members,hpBefore:members[0]?.hpBefore??100,hpAfter:100,totalHpLost:0,summary:room.name,
+      victory:true,gained:[],encounters:[],playback:[{kind:"enter",label:room.name}]};
+    const ore=room.capacity?room.remaining/room.capacity:undefined;
+    if(room.zone==="dream"){
+      report.zone="世界树·"+room.act;
+    }else if(room.zone==="vent"){
+      report.zone="海底热泉区";
+      report.thermal={site:site as NonNullable<ApiMineCombatReport["thermal"]>["site"],ore,cleared:site==="eel"&&room.cleared};
+    }else if(room.zone==="blue"){
+      report.zone="幽蓝矿渊区";
+      if(site==="blue"||site==="pump"||site==="wheel")report.passage={site,drained:!!room.drained,lowered:!!room.lowered};
+      else report.lake={site:site as NonNullable<ApiMineCombatReport["lake"]>["site"],ore,cleared:site==="crab"&&room.cleared};
+    }else if(site==="ford")report.ford={stage:room.stage,chalk:""};
+    else if(site==="camp")report.shallowScene={kind:site,stage:room.stage};
+    else if(site==="west"||site==="copper")report.shallowScene={kind:site,remaining:room.remaining,capacity:room.capacity};
+    else if(site==="nest")report.shallowScene={kind:site,cleared:room.cleared};
+    else report.passage={site:site as NonNullable<ApiMineCombatReport["passage"]>["site"],drained:false,lowered:false};
+    const fall=same&&room.trapped?(this.room?.trapped?this.rubbleFall:0):1;
+    const cleared=same&&this.room?.trapped&&!room.trapped;
+    this.loadReport(report,bots.find(b=>b.id===ids[0])?.appearance,{district:!!room.district,partyAppearances:Object.fromEntries(bots.map(b=>[b.id,b.appearance]))});
+    this.rubbleFall=fall;
+    if(cleared)this.spawnSparks(2.15,.35,5.1,0xb89c88,10);
+    if(room.trapped)for(let i=0;i<12;i++){
+      const rock=new TunnelBuilder();
+      rock.box(0,0,0,.64,.61,.56,[0x73606a,0x51495c,0x89757a][i%3]!);
+      const mesh=rock.toMesh({castShadow:true,receiveShadow:true});
+      mesh.position.set(1.8+(i%2)*.49,.29+Math.floor(i/5)*.46,4.25+(i%5)*.42);
+      mesh.userData.rest=mesh.position.y;
+      this.stones.push(mesh);
+      this.envGroup.add(mesh);
+    }
+    this.room=room;
+    if(!ids.length)this.clearDynamicGroups();
+    if(!room.district&&room.capacity && room.remaining){
+      const count=Math.min(5,Math.ceil(room.remaining/4));
+      const tint=room.zone==="blue"?0x9cd3ed:room.zone==="vent"?0xffd454:0xe98242;
+      for(let k=0;k<count;k++){
+        const vein=new TunnelBuilder();
+        for(let j=0;j<3;j++){
+          const h=j===1?.62:.36;
+          vein.box((j-1)*.24,h/2,j===1?0:.12,.25,h,.32,j===1?tint:0x756052);
+        }
+        const cluster=vein.toMesh({castShadow:true,receiveShadow:true});
+        cluster.position.set(4.9+k*1.05,.08,3.05);
+        this.envGroup.add(cluster);
+      }
+    }
+    if(!room.district&&room.zone!=="dream"){
+      tunnel(this.envGroup,-1);
+      if(room.east??(site!=="ford"||room.stage===2))tunnel(this.envGroup,1);
+    }
+    if(room.district){
+      this.disposeGroup(this.envGroup);
+      this.animateEnvironment=undefined;
+      this.updateDistrict=expeditionField(this.envGroup,room.district,getZoneTheme,g=>this.disposeGroup(g));
+    }else if(room.layout){
+      this.disposeGroup(this.envGroup);
+      this.animateEnvironment=undefined;
+      this.envGroup.add(copperGallery(room.layout.span,room.layout.seam,room.counts??[],room.deposits));
+      this.envGroup.add(new THREE.HemisphereLight(0xffefd4,0xeac1b8,1.55));
+    }
+    this.slide=!room.layout&&crossing?-(room.people.find(p=>p.id===focus)?.arrival??-1)*1.7:0;
+    for(const [index,a] of this.actors.entries()){
+      const right=room.people.find(p=>p.id===a.botId)?.arrival===1;
+      a.enterDelay=old.has(a.botId)?0:[.42,.86,0,1.28][index]??0;
+      if(ids.length<3)a.enterDelay=old.has(a.botId)?0:index*.43;
+      const rear=room.people.find(p=>p.id===a.botId)?.fromCopper;
+      a.pos.copy(old.get(a.botId)??(rear?new THREE.Vector3(7,0,1.8):new THREE.Vector3(right?12.2:1.8,0,5.1)));
+      const continuing=flights.get(a.botId);
+      if(room.district){a.enterDelay=0;continue}
+      if(room.layout)a.enterDelay=0;
+      if(arrivals.has(a.botId)||continuing){
+        const wing=samara();
+        wing.visible=false;
+        this.actorGroup.add(wing);
+        if(continuing)a.enterDelay=continuing.delay;
+        a.glide={wing,age:continuing?.age??0,start:continuing?.start??new THREE.Vector3(index%2?12:2,2.5,4+index*.7)};
+      }else if(room.zone==="dream"&&!same){
+        a.enterDelay=0;
+        a.pos.set([6.6,4.25,8.5,5.6][index]!,0,[5.7,6.45,3.6,3.2][index]!);
+      }
+    }
+  }
   loadReport(
     report: ApiMineCombatReport,
     rawAppearance: unknown,
-    opts?: { isDemo?: boolean; demoZone?: MineZoneKey; partyAppearances?: Record<string, unknown>; live?: boolean },
+    opts?: { isDemo?: boolean; demoZone?: MineZoneKey; partyAppearances?: Record<string, unknown>; live?: boolean; district?:boolean },
   ): void {
+    this.room=undefined;
+    this.afterArena=undefined;
+    this.arena=undefined;
+    this.dragonStart=undefined;
+    this.stones=[];
+    this.clash=undefined;
+    this.group.position.set(0,0,0);
+    this.slide=0;
     this.report = report;
     this.isDemo = Boolean(opts?.isDemo);
     this.liveMode = Boolean(opts?.live);
@@ -764,7 +1258,8 @@ export class MinePlaybackScene {
     this.demoZone = (this.isDemo && opts?.demoZone) || zoneToKey(report.zone);
     this.activeBotApp = normalizeAppearance(rawAppearance) ?? defaultAppearance();
     this.partyAppearances = opts?.partyAppearances ?? {};
-    this.buildEnvironment(this.demoZone);
+    this.updateDistrict=undefined;
+    if(!opts?.district)this.buildEnvironment(this.demoZone);
     this.replay();
   }
 
@@ -802,7 +1297,7 @@ export class MinePlaybackScene {
       stepIndex: steps.length ? Math.min(this.stepIdx + 1, steps.length) : 0,
       totalSteps: steps.length,
       stepLabel: step?.label ?? "准备下井",
-      stepDetail: step?.detail ?? (this.report?.summary || ""),
+      stepDetail: (step?.detail || this.report?.summary || "")+(this.report?.ford?.chalk?" · 粉笔字："+this.report.ford.chalk:""),
       currentHp: Math.max(0, Math.round(this.currentHp)),
       maxHp: this.maxHp,
       ...(partyStatus ? { partyStatus } : {}),
@@ -815,7 +1310,20 @@ export class MinePlaybackScene {
     this.disposeGroup(this.envGroup);
     const theme = getZoneTheme(zoneKey);
     this.bgColor.setHex(theme.bg);
-    this.animateEnvironment = buildDiorama(this.envGroup, zoneKey, theme);
+    const ford=this.report?.ford;
+    const room=this.report?.shallowScene;
+    const passage=this.report?.passage;
+    if(ford||room||passage)this.bgColor.setHex(0x142030);
+    const lake=this.report?.lake;
+    if(lake)this.bgColor.setHex(0x101d32);
+    const thermal=this.report?.thermal;
+    if(thermal)this.bgColor.setHex(0x101e29);
+    this.animateEnvironment = ford ? buildFord(this.envGroup,ford.stage,!!ford.chalk)
+      : this.report?.leviathan ? buildLeviathan(this.envGroup,!!this.report.encounters.length)
+      : thermal ? buildThermal(this.envGroup,thermal)
+      : lake ? buildLake(this.envGroup,lake)
+      : passage ? buildPassage(this.envGroup,passage)
+      : room ? buildShallow(this.envGroup,room) : buildDiorama(this.envGroup, zoneKey, theme);
   }
 
   private formationOffsets(count: number): THREE.Vector3[] {
@@ -836,6 +1344,7 @@ export class MinePlaybackScene {
     app: Appearance,
     offset: THREE.Vector3,
     hpBefore: number,
+    weapon:MineWeapon="长剑",
   ) {
     const root = new THREE.Group();
     const lungeHost = new THREE.Group();
@@ -868,26 +1377,31 @@ export class MinePlaybackScene {
     const pick = createVoxelTool("采矿", app.voxelStyle ?? "outline")!;
     pick.visible = false;
     rig.toolAnchor.add(pick);
-    // Reuse the wardrobe silhouette for human combat. Mascots retain their own poses.
-    const blade = human ? buildLeftHandProp({
-      ...app, outfit: { ...app.outfit, handAcc: "longsword" },
-    }, app.voxelStyle ?? "outline") ?? undefined : undefined;
-    if (blade) {
-      blade.name = "mine:blade";
-      blade.visible = false;
-      blade.scale.setScalar(1.24);
-      rig.toolAnchor.add(blade);
+    const mallet=new TunnelBuilder();
+    mallet.box(0,0,1.7,.72,.72,5.6,0xaa6434);
+    mallet.box(0,0,4.35,2.5,2.1,2,0x687888);
+    mallet.box(0,0,4.35,1.4,2.22,2.12,0xe0a458);
+    const hammer=mallet.toMesh({castShadow:true,receiveShadow:true});
+    hammer.scale.setScalar(1.42);
+    hammer.visible=false;
+    rig.toolAnchor.add(hammer);
+    const blade=human?weaponMesh(weapon):undefined;
+    if(blade)rig.toolAnchor.add(blade);
+    const offhand=human&&weapon==="双刃"?weaponMesh(weapon):undefined;
+    if(human&&offhand){
+      offhand.position.copy(human.leftPropAnchor.position);
+      human.leftPropAnchor.parent!.add(offhand);
     }
     if (mascot) {
       pick.scale.setScalar(0.61);
       pick.rotation.y = mascot.isSideProfile ? -Math.PI / 2 : Math.PI / 2;
       if (mascot.isSideProfile) mascot.root.scale.x = -1;
     }
-    const trail = pulseTrail(app.body);
+    const trail = human?weaponTrail(weapon):pulseTrail(app.body);
     this.fxGroup.add(trail);
     lungeHost.add(host);
     root.add(lungeHost);
-    const pos = new THREE.Vector3(1.6 + offset.x, 0, 5.0 + offset.z);
+    const pos = new THREE.Vector3((this.report?.ford?.crossing==="west"?11.4:1.6) + offset.x, 0, 5.0 + offset.z);
     const target = new THREE.Vector3(5.4 + offset.x, 0, 5.0 + offset.z);
     root.position.copy(pos);
     root.rotation.set(0, Math.PI * 0.5, 0);
@@ -909,7 +1423,9 @@ export class MinePlaybackScene {
       walkPhase: 0,
       scale,
       pick,
+      hammer,
       blade,
+      weapon,offhand,
       trail,
       hp: hpBefore,
       maxHp: Math.max(100, hpBefore || 100),
@@ -927,7 +1443,7 @@ export class MinePlaybackScene {
       this.actors = capped.map((m, i) => {
         const rawApp = m.appearance ?? this.partyAppearances[m.botId];
         const app = normalizeAppearance(rawApp) ?? this.activeBotApp;
-        return this.createActorRig(m.botId, m.name, app, offsets[i]!, m.hpBefore);
+        return this.createActorRig(m.botId, m.name, app, offsets[i]!, m.hpBefore,m.weapon);
       });
     } else {
       this.actors = [
@@ -937,6 +1453,7 @@ export class MinePlaybackScene {
           this.activeBotApp,
           new THREE.Vector3(0, 0, 0),
           this.report?.hpBefore ?? 100,
+          members?.[0]?.weapon??this.report?.weapon,
         ),
       ];
     }
@@ -960,19 +1477,30 @@ export class MinePlaybackScene {
     const step = steps[idx]!;
     if (step.kind === "enter") {
       for (const actor of this.actors) {
-        actor.target.set(5.4 + actor.offset.x, 0, 5.0 + actor.offset.z);
-        actor.targetYaw = Math.PI * 0.5;
+        if(this.report?.leviathan){
+          actor.target.set(6+actor.offset.x,0,6.35+actor.offset.z);
+          actor.targetYaw=Math.PI;
+          continue;
+        }
+        const ford=this.report?.ford;
+        const x=ford?.crossing==="east"?9.45:ford?(this.report?.encounters.length?2:4.55):5.4;
+        actor.target.set(x + actor.offset.x, 0, 5.0 + actor.offset.z);
+        actor.targetYaw = ford?.crossing==="west"?-Math.PI*.5:Math.PI*.5;
       }
     } else if (step.kind === "combat" || step.kind === "boss") {
       this.disposeMonster();
       const enc = this.report?.encounters[this.encounterCursor];
       this.encounterCursor += 1;
       this.won = enc?.won ?? this.report?.victory ?? true;
-      const mon = buildVoxelMonster(enc, this.demoZone);
-      this.monsterPos.set(11.4, 0, 5.0);
-      this.monsterTarget.set(9.0, 0, 5.0);
+      const mon = this.report?.leviathan ? new THREE.Group() : buildVoxelMonster(enc, this.demoZone);
+      const bank = !!this.report?.ford;
+      this.monsterPos.set(bank ? 4.75 : 11.4, 0, 5.0);
+      mon.userData.longBody = enc?.id === "chimney_wild";
+      mon.userData.crystalCrab = enc?.id === "boss_frost_crab";
+      mon.userData.thermalEel = enc?.id === "boss_core_wyrm";
+      this.monsterTarget.set(bank ? 4.25 : mon.userData.crystalCrab ? 9.45 : mon.userData.longBody ? 9.52 : 9, 0, 5.0);
       mon.position.copy(this.monsterPos);
-      mon.rotation.y = -Math.PI * 0.33;
+      mon.rotation.y = -Math.PI * (mon.userData.fauna ? 0.21 : 0.33);
       this.monsterRoot = mon;
       this.actorGroup.add(mon);
       for (const actor of this.actors) {
@@ -980,7 +1508,7 @@ export class MinePlaybackScene {
           actor.target.copy(actor.pos);
           continue;
         }
-        actor.target.set(6.4 + actor.offset.x, 0, 5.0 + actor.offset.z);
+        actor.target.set((bank ? 1.85 : 6.4) + actor.offset.x, 0, (this.report?.leviathan?5.65:5.0) + actor.offset.z);
         actor.targetYaw = Math.PI * 0.5;
       }
     } else if (step.kind === "mine") {
@@ -1019,7 +1547,7 @@ export class MinePlaybackScene {
           actor.target.copy(actor.pos);
           continue;
         }
-        actor.target.set(11.8 + actor.offset.x * 0.6, 0, 4.8 + actor.offset.z * 0.7);
+        actor.target.set((this.report?.ford?1.6:11.8) + actor.offset.x * 0.6, 0, 4.8 + actor.offset.z * 0.7);
         actor.targetYaw = Math.PI * 0.5;
       }
     } else if (step.kind === "faint") {
@@ -1084,7 +1612,225 @@ export class MinePlaybackScene {
   }
 
   update(dt: number, elapsedSec: number): void {
-    this.animateEnvironment?.(elapsedSec);
+    if(this.room?.district)dt*=this.speedMul;
+    if(this.room?.district&&this.dragonStart!==undefined){
+      const age=this.motionTime-this.dragonStart;
+      const center=this.room.field!.room;
+      if(this.arena)this.dragonStart=undefined;
+      else if(age>=8){
+        this.dragonStart=undefined;
+        this.disposeMonster();
+      }else if(this.monsterRoot){
+        this.monsterRoot.position.set(center.x-10+age*2.5,1.3+.4*Math.sin(age*2),center.z-2);
+        this.monsterRoot.userData.pose?.(age);
+      }
+    }else if(this.dragonStart!==undefined&&this.motionTime-this.dragonStart>8){
+      this.dragonStart=undefined;
+      this.buildEnvironment(this.demoZone);
+      tunnel(this.envGroup,-1);
+      if(this.room?.east)tunnel(this.envGroup,1);
+    }
+    this.animateEnvironment?.(this.dragonStart!==undefined?this.motionTime-this.dragonStart:this.report?.leviathan?this.motionTime:elapsedSec);
+    if(this.room){
+      this.motionTime+=dt;
+      this.updateSparks(dt);
+      this.rubbleFall+=dt;
+      this.stones.forEach((rock,i)=>{
+        const p=Math.min(1,Math.max(0,(this.rubbleFall-i*.032)/.42));
+        rock.position.y=rock.userData.rest+3.5*(1-p*p);
+        rock.rotation.z=(1-p)*2+i*.21;
+        if(i%4===0&&p===1&&this.rubbleFall-dt<.42+i*.032)
+          this.spawnSparks(rock.position.x,.35,rock.position.z,0xb69780,4);
+      });
+      this.slide*=Math.exp(-dt*5);
+      this.group.position.x=this.slide;
+      if(this.room.district){
+        const track=this.room.people.find(p=>p.id===this.followId)?.track;
+        const point=this.parked??(track?trackAt(track,this.worldMinute):this.room.field!.room);
+        this.group.position.set(7-point.x,0,5-point.z);
+        this.updateDistrict?.(elapsedSec,point);
+      }else if(this.room.layout){
+        const focus=this.room.people.find(p=>p.id===this.followId)?.track;
+        this.group.position.x=focus?7-trackAt(focus,this.worldMinute).x:this.room.site==="copper"?-this.room.layout.span:0;
+      }
+      if(this.arena){
+        this.arenaFrame(dt);
+        this.actors.forEach((a,i)=>{
+          if(!this.room?.district||this.arena!.members.some(m=>m.botId===a.botId))this.surroundActor(a,dt,i);
+        });
+        if(this.motionTime-this.arena.start>5.1){
+          this.disposeMonster();
+          this.arena=undefined;
+          const restore=this.afterArena;
+          this.afterArena=undefined;
+          restore?.();
+          return;
+        }
+        if(!this.room.district)return;
+      }
+      this.actors.forEach((a,i)=>{
+        if(this.arena?.members.some(m=>m.botId===a.botId))return;
+        const person=this.room!.people[i]!;
+        const fight=this.clash?.id===person.id?this.clash:undefined;
+        const progress=fight?Math.min(1,(this.motionTime-fight.start)/3):0;
+        const work=!fight&&["dig","bridge","start_bridge","repair","start_repair","camp","start_camp","drain","hoist","smelt","spin","ev:dig"].includes(person.choice);
+        const bank=["bridge","start_bridge","repair","start_repair","drain","hoist","smelt"].includes(person.choice)||this.room!.site==="ford";
+        const rubble=person.choice==="ev:dig";
+        const ore=person.choice==="dig";
+        const helper=this.clash?.helper===person.id;
+        const x=rubble?3.34:bank?[4.35,2.55,3.25,4.1][i]!:helper?3.15:work?[4.9,8.4,6.4,10][i]!:[6.6,4.25,8.5,5.6][i]!;
+        const z=rubble?5.25:bank?[5.2,4.25,6.95,3][i]!:work?3.75:[5.7,6.45,3.6,3.2][i]!;
+        if(a.enterDelay&&a.enterDelay>0){
+          a.enterDelay-=dt;
+          a.root.visible=false;
+          return;
+        }
+        const rear=person.leaving&&person.toCopper;
+        const node=Math.max(0,Math.min(5,Math.ceil(this.room!.remaining/4))-1-i);
+        const tx=rear?7:person.leaving?(person.departure===1?12.1:1.9):ore?4.9+node*1.05:this.clash&&!fight&&!bank&&i===2?5.55:x;
+        const crossing=bank&&this.room!.stage===2&&((a.pos.x<9&&tx>9)||(a.pos.x>5&&tx<5));
+        a.target.set(tx,0,rear?1.55:person.leaving||crossing?5.1:ore?3.85:bank&&work&&i===0?4.65:z);
+        const soak=person.choice==="soak";
+        const watching=this.dragonStart!==undefined;
+        if(soak)a.target.set([7,5.4,8.6,6.2][i]!,0,2.7);
+        else if(this.room!.site==="bath"&&!person.leaving)a.target.z=Math.max(5.35,a.target.z);
+        if(watching)a.target.set([6.8,4.5,9,10.8][i]!,0,5.85+i%2*.55);
+        if(a.glide){
+          const flight=a.glide;
+          const t=Math.min(1,(flight.age+=dt)/1.9);
+          const ease=1-(1-t)**2;
+          a.pos.lerpVectors(flight.start,a.target,ease);
+          a.pos.y=2.5*(1-t)**1.3+.38*Math.sin(t*Math.PI*2);
+          a.pos.z+=.68*Math.sin(t*Math.PI);
+          flight.wing.visible=true;
+          flight.wing.position.copy(a.pos);
+          flight.wing.position.y+=2.54;
+          flight.wing.rotation.z=.19*Math.sin(t*7+i);
+          flight.wing.rotation.y=.35*Math.cos(t*6+i);
+          flight.wing.scale.setScalar(Math.min(1,(1-t)*6));
+          if(t===1){
+            flight.wing.visible=false;
+            a.glide=undefined;
+            this.spawnSparks(a.pos.x,.12,a.pos.z,0xffda78,5);
+          }
+        }
+        const sample=person.track&&(this.room!.layout||this.room!.district)&&!fight?trackAt(person.track,this.worldMinute):undefined;
+        const dir=a.target.clone().sub(a.pos);
+        const walking=sample?sample.walking:!a.glide&&dir.length()>=.01;
+        const move=walking&&!fight?(sample?dt*2:Math.min(dir.length(),dt*3.8)):0;
+        if(sample){
+          a.pos.set(sample.x,0,sample.z);
+          a.yaw=sample.yaw;
+        }else if(move)a.pos.addScaledVector(dir.normalize(),move);
+        a.root.position.copy(a.pos);
+        a.root.visible=!a.withdrawn;
+        const yaw=fight?1.35:walking?Math.atan2(dir.x,dir.z):rubble?-1.65:ore?2.95:work?(bank?.81:1.35):this.clash?Math.atan2(6.6-tx,5.7-z):[.25,1.05,-.58,.35][i]!;
+        if(!sample)a.yaw+=Math.atan2(Math.sin(yaw-a.yaw),Math.cos(yaw-a.yaw))*Math.min(1,dt*10);
+        if(!walking&&(soak||watching))a.yaw=watching?Math.PI:.14;
+        a.root.rotation.y=a.yaw;
+        a.immersion=(a.immersion??0)+((soak&&a.pos.z<3.9?1:0)-(a.immersion??0))*(1-Math.exp(-dt*5));
+        if(sample&&soak)a.immersion=sample.operating?1:0;
+        a.root.position.y-=a.immersion*(.92+.045*Math.sin(this.motionTime*3));
+        if(a.shock){
+          const {start,kind,side}=a.shock,age=this.motionTime-start;
+          const water=kind==="surge",pulse=Math.sin(Math.PI*Math.min(1,age/1.55));
+          if(age>=1.55)a.shock=undefined;
+          else{
+            a.root.position.x+=side*pulse*(water?1.55:.48);
+            if(water)a.root.position.z+=1.42*pulse;
+            a.root.position.y+=pulse*(water?.16:.35);
+            a.root.rotation.z=-side*pulse*(water?.87:.34);
+            if(dt>0&&Math.floor(age*14)>Math.floor((age-dt)*14)){
+              const first=this.sparks.length;
+              this.spawnSparks(a.root.position.x-side*.42,.16,a.root.position.z,water?0x71deff:0xe3f6f2,water?6:5);
+              for(const sp of this.sparks.slice(first)){
+                sp.mesh.scale.setScalar(water?1.35:2.3);
+                if(water)sp.vx+=side*1.8;
+                else{
+                  sp.vy+=3;
+                  const mist=sp.mesh.material as THREE.Material;
+                  mist.transparent=true;
+                  mist.opacity=.42;
+                  sp.life=.52;
+                }
+              }
+            }
+          }
+        }else if(!fight)a.root.rotation.z=0;
+        const phase=(this.motionTime*.8+i*.3)%1;
+        const working=work&&!walking&&(!person.track?.station||sample?.operating===true)&&(!rubble||this.rubbleFall>.75);
+        a.hammer.visible=working&&bank;
+        a.pick.visible=working&&!bank;
+        if(a.blade)a.blade.visible=!!fight&&progress<.95;
+        const q=fight?swing(a.weapon,minePose({kind:"combat",label:"",hpDelta:-8},progress,fight.result==="win"),progress):undefined;
+        const pose=q?.pose??(working?minePose({kind:"mine",label:""},.32+.68*phase,true).pose:undefined);
+        if(a.hammer.visible&&pose){
+          pose.crouch+=.42;
+          pose.lean+=.38;
+          pose.arm=.72*pose.arm+.22;
+        }
+        if(working&&phase>=.535&&phase-.8*dt<.535){
+          this.spawnSparks(a.pos.x+Math.sin(a.yaw)*.94,bank?.14:.58,a.pos.z+Math.cos(a.yaw)*.94,bank?0xe6ac63:rubble?0xa48b79:0xffcc69,4);
+        }
+        a.motion?.advance(dt,this.motionTime+i*.2,move/a.scale,0,0,.7,pose);
+        this.holdWeapon(a,q,progress);
+        a.trail.visible=false;
+        a.lungeHost.position.x=0;
+        if(fight&&this.monsterRoot){
+          const age=this.motionTime-fight.start;
+          if(q){
+            a.root.position.x+=q.surge*.64;
+            a.trail.visible=q.strike>.08;
+            a.trail.position.set(a.pos.x+1.66,.98,a.pos.z+.22);
+            a.trail.scale.setScalar(q.strike*(q.finish?1.12:.84));
+            a.trail.rotation.x=q.finish?-.54:.42;
+            this.styleTrail(a,q.strike);
+            const hit=(p:number)=>age-dt<p*3&&age>=p*3;
+            if(hit(beats.first)||(fight.result==="win"&&hit(beats.finish)))
+              this.spawnSparks(a.pos.x+1.78,a.weapon==="战锤"?.12:1,a.pos.z,a.weapon==="战锤"?0xb09882:0xffd375,a.weapon==="战锤"?15:8);
+            if(a.weapon==="战锤")this.group.position.x+=.072*q.impact*Math.sin(age*57);
+            if(a.weapon==="双刃"&&(hit(.43)||(fight.result==="win"&&hit(.85))))
+              this.spawnSparks(a.pos.x+1.68,.92,a.pos.z,0x83fff7,5);
+            if(hit(beats.counter))this.spawnSparks(a.pos.x+.4,.95,a.pos.z,0xff895c,5);
+            if(fight.result==="revive"&&hit(1.08))this.spawnSparks(a.pos.x,.55,a.pos.z,0x81ffcf,12);
+          }
+          const mon=this.monsterRoot,loss=fight.result!=="win";
+          mon.position.set(a.pos.x+1.9+3*Math.max(0,1-4*progress)-Math.max(0,1-Math.abs(progress-.55)*9),.7+Math.sin(age*8)*.18+2*Math.max(0,1-4*progress),a.pos.z);
+          mon.userData.pose?.(age);
+          mon.position.x+=(q?.impact??0)*.48;
+          mon.rotation.y=-1;
+          mon.scale.setScalar(Math.min(1,(1-progress)*6));
+          const pull=Math.max(0,Math.min(1,(age-3)/1.2));
+          const mate=this.actors.find(x=>x.botId===fight.helper);
+          if(loss){
+            a.root.rotation.order="ZXY";
+            a.root.rotation.z=Math.min(1,Math.max(0,(progress-.67)*4))*1.22*(fight.result==="lose"?1:1-pull);
+            a.root.position.y=.32*Math.sin(a.root.rotation.z);
+            if(mate&&progress>.68){
+              a.pos.lerp(mate.pos,Math.min(1,dt*.72*pull));
+              a.root.position.x=a.pos.x;
+              a.root.position.z=a.pos.z;
+              const anchor=new THREE.Vector3(0,.78,0).applyQuaternion(a.root.quaternion).add(a.root.position);
+              const delta=mate.pos.clone().add(new THREE.Vector3(0,.82,0)).sub(anchor);
+              fight.rope.visible=pull<1;
+              fight.rope.position.copy(anchor).addScaledVector(delta,.5);
+              fight.rope.scale.x=delta.length();
+              fight.rope.quaternion.setFromUnitVectors(new THREE.Vector3(1,0,0),delta.normalize());
+            }
+          }
+          if(age>4.3){
+            if(fight.result==="lose"){
+              a.withdrawn=true;
+              a.root.visible=false;
+            }
+            a.root.rotation.z=0;
+            this.disposeMonster();
+            this.endIncident();
+          }
+        }
+      });
+      return;
+    }
     if (this.liveMode) {
       if (!this.livePlaying) return;
       const gap = this.liveTargetSec - this.elapsedPlaySec();
@@ -1096,9 +1842,37 @@ export class MinePlaybackScene {
     this.stepAdvance(dt, elapsedSec);
   }
 
-  private stepAdvance(dt: number, elapsedSec: number): void {
+  private styleTrail(a:MinePlaybackScene["actors"][number],strike:number){
+    if(a.weapon==="战锤"){
+      a.trail.position.y=.12;
+      a.trail.rotation.x=0;
+      a.trail.visible=strike>.58;
+    }else if(a.weapon==="长枪"){
+      a.trail.rotation.x=0;
+      a.trail.position.x+=.35;
+    }
+  }
+  private holdWeapon(a:MinePlaybackScene["actors"][number],q:ReturnType<typeof minePose>|undefined,p:number){
+    if(!a.human||!a.blade)return;
+    const active=a.blade.visible;
+    a.human.leftPropAnchor.visible=!active;
+    if(a.offhand)a.offhand.visible=active;
+    if(!active||!q)return;
+    if(a.offhand){
+      const cut=Math.max(0,1-Math.abs(p-(p<.6?.43:.85))/.07);
+      a.human.armLGroup.rotation.x=-.65-cut*1.05;
+      a.offhand.rotation.x=.4+cut;
+    }else if(a.weapon==="战锤"||a.weapon==="长枪"){
+      const arm=a.human.armLGroup;
+      const point=a.blade.localToWorld(new THREE.Vector3(0,0,a.weapon==="战锤"?2:4));
+      arm.parent!.worldToLocal(point);
+      point.y-=arm.position.y;
+      point.z-=arm.position.z;
+      a.motion?.supportHand(point);
+    }
+  }
 
-    // 2. 粒子与浮字更新
+  private updateSparks(dt:number){
     for (let i = this.sparks.length - 1; i >= 0; i--) {
       const sp = this.sparks[i]!;
       sp.life -= dt;
@@ -1113,6 +1887,9 @@ export class MinePlaybackScene {
         this.sparks.splice(i, 1);
       }
     }
+  }
+  private stepAdvance(dt: number, elapsedSec: number): void {
+    this.updateSparks(dt);
     for (let i = this.popups.length - 1; i >= 0; i--) {
       const p = this.popups[i]!;
       p.life -= dt;
@@ -1141,16 +1918,18 @@ export class MinePlaybackScene {
     }
 
     // Integrate scaled seconds, so changing speed does not rewind a hit.
-    const duration = step.kind==="boss" ? 3 : step.kind==="combat" ? 2.4 : 1.7;
+    const duration = this.stepDuration(step);
     const previous = this.stepTimer/duration;
     this.stepTimer += dt;
     this.motionTime += dt;
     const p = Math.min(1,this.stepTimer/duration);
     const crossed = (beat:number) => previous < beat && p >= beat;
     const q = minePose(step, p, this.won);
+    const sharedPose=q;
     const isParty = this.actors.length > 1;
     for (let idx = 0; idx < this.actors.length; idx++) {
       const actor = this.actors[idx]!;
+      const q=swing(actor.weapon,sharedPose,p);
       const actorDown = actor.downed && !(step.kind === "loot" && (step.memberHpDeltas?.[actor.botId] ?? 0) > 0);
       const destination = actor.target.clone().sub(actor.pos);
       const distance = actorDown ? 0 : destination.length();
@@ -1182,7 +1961,6 @@ export class MinePlaybackScene {
       if (actor.blade && actor.human) {
         const battle = step.kind === "combat" || step.kind === "boss";
         actor.blade.visible = battle && !actorDown && downVal < .3;
-        actor.blade.rotation.set(-.63 - .72*q.wind + .75*strike, .16, 1.38, "YXZ");
         actor.human.leftPropAnchor.visible = !battle;
       }
 
@@ -1219,11 +1997,13 @@ export class MinePlaybackScene {
         actor.pick.rotation.x = actorDown ? 0 : (q.pose?.pitch ?? 0);
       }
 
+      this.holdWeapon(actor,q,p);
       if (q.battle && this.monsterRoot && !actorDown) {
         actor.trail.visible = strike > 0.04;
         actor.trail.position.set(7.16 + 1.37 * strike + actor.offset.x * 0.4, q.boss ? 1.21 : 0.99, 5.25 + actor.offset.z * 0.55);
         actor.trail.scale.setScalar((q.finish ? 1.18 : 0.89) * strike);
         actor.trail.rotation.x = actor.mascot ? 0 : q.finish ? -0.53 : 0.43;
+        this.styleTrail(actor,strike);
       } else {
         actor.trail.visible = false;
       }
@@ -1231,19 +2011,20 @@ export class MinePlaybackScene {
 
     if (q.battle && this.monsterRoot) {
       const mon = this.monsterRoot;
+      mon.userData.pose?.(this.motionTime);
       this.monsterPos.lerp(this.monsterTarget, 1 - Math.exp(-dt * 7));
       mon.position.set(
-        this.monsterPos.x + 0.36 * q.impact - (q.boss ? 1.13 : 1.59) * q.counter,
+        this.monsterPos.x + 0.36 * q.impact - (q.boss || mon.userData.longBody ? 1.13 : 1.59) * q.counter,
         0.09 * Math.abs(Math.sin(this.motionTime * 5)) + 0.16 * q.impact,
         this.monsterPos.z,
       );
       mon.rotation.z = -0.22 * q.impact + 0.13 * q.counter;
-      const size = 1 - q.vanish;
+      const size = (mon.userData.crystalCrab ? 1.35 : mon.userData.thermalEel ? 1.28 : 1) * (1 - q.vanish);
       mon.scale.set(size * (1 + 0.12 * q.counter), size * (1 - 0.14 * q.counter), size);
       if (crossed(beats.first) || (this.won && crossed(beats.finish))) {
         const lead = this.actors.find((a) => !a.downed) ?? this.actors[0];
         const color = lead?.mascot?.isSideProfile ? 0x6edfff : lead?.mascot ? 0xff9367 : 0xffdf80;
-        this.spawnSparks(8.33, q.boss ? 1.22 : 0.93, 5.12, color, q.boss ? 13 : 8);
+        this.spawnSparks(this.report?.ford ? 3.58 : 8.33, q.boss ? 1.22 : 0.93, 5.12, color, q.boss ? 13 : 8);
       }
     }
     if (step.kind === "mine" && crossed(beats.ore)) this.spawnSparks(vein.x, 0.85, vein.z, 0xffd066, 9);

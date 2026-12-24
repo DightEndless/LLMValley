@@ -1,7 +1,9 @@
+import { processBatch } from "../core/talent-effects.ts";
+import { residentSocialMode } from "../core/resident-presence.ts";
 import { annexSites } from "../core/annex-sites.ts";
 import { firstDelivery, planLine, cookingGate, cookerJob } from "../core/production-line.ts";
 import { workCost, spendWork } from "../core/appetite.ts";
-import { schedule as tvSchedule, availableShows, episode, tvNotice, playing, recallTV, channels, roomTelevision } from "../core/television.ts";
+import { schedule as tvSchedule, showsFor, episode, tvNotice, playing, recallTV, channels, roomTelevision } from "../core/television.ts";
 import { commandJointPlan, plansFor } from "../core/joint-plans.ts";
 import { waterStatus, wateringSchedule, waterIds } from "../core/watering-schedule.ts";
 import { reflectSelf } from "../core/growth.ts";
@@ -72,12 +74,12 @@ import { buildingDoorPoint, buildTownBlueprint, townPlaces, type ServiceKind, ty
 import { FISHING_SPOTS } from "../data/waterfront.ts";
 import { RESOURCE_NODES } from "../data/uplands.ts";
 import { INTERIORS, interiorForBuilding, interiorGuest, isInteriorMap } from "../data/interiors.ts";
-import { fishItem, fishPool, type FishingSetup } from "../data/fish.ts";
+import { fishItem, fishPool, fishingSpotDecay, type FishingSetup } from "../data/fish.ts";
 import {
   addItemStack,
   addItemsToBag,
   addToBag,
-  bagCapacity,
+  bagCapacity, bagUsage,
   canAddItemStack,
   canAddItemsToBag,
   canAddToBag,
@@ -162,9 +164,30 @@ import {
   mineFloorDef,
   previewMineFloor,
 } from "../core/mine.ts";
-import { DEFAULT_TOOL_LEVELS, fieldWorkEnergy, toolLevel } from "../core/tool-levels.ts";
+import {
+  DEFAULT_TOOL_LEVELS,
+  HOE_DAILY_BYPRODUCT_CAP,
+  axeSpec,
+  hoeSpec,
+  hoeWorkEnergy,
+  hoeWorkMinutes,
+  pickaxeDelveEnergy,
+  pickaxeSpec,
+  pickaxeWorkMinutes,
+  toolLevel,
+  toolUpgradeHighlight,
+  wateringCanSpec,
+  wateringWorkEnergy,
+  wateringWorkTime,
+  type ToolTier,
+} from "../core/tool-levels.ts";
 import { prepareHarvest, commitHarvest } from "../core/harvest.ts";
 import { gatheringItems, gatheringToolBonus } from "../core/gathering.ts";
+import {routes, outingCost, searchArea, type Area} from "../core/outings.ts";
+import {kitRecipes,mineBench} from "../core/mine-kit.ts";
+import {fieldGuide,dreamGuide} from "../core/mine-fauna.ts";
+import {survey,validate,weapons} from "../core/shallow.ts";
+import {busy as mineConflict} from "../core/shallow-turn.ts";
 import { prepareItemTransfer } from "../core/inventory-transfer.ts";
 import { BOOKS, WORKSHOP_BOOK, botHousing, COTTAGES, findLandmark, homePosition } from "../data/town-life.ts";
 import { boardFull, canHear, canReply, contributionStacks, landmarkCatalog, nearbyTeammates, noticeError, noticeRequirements, recordTeammateBroadcast, socialContext } from "../core/town-life.ts";
@@ -250,16 +273,14 @@ import {
   markProjectDiscovered,
   projectBill,
   townProjectsSummary,
-  trapDailyCatchCount,
+  trapForecast,
   trapUpgradeCost,
 } from "../core/town-projects.ts";
 import {
   CATALYST_EXCHANGE_COST,
   WORLD_TREE_POS,
   ensureWorldTree,
-  previewWorldTreeFloor,
-  worldTreeFloorDef,
-  worldTreeMaxFloorForStage,
+  worldTreeCombatBonuses,
   worldTreeNurtureCost,
   worldTreeSkillsForStage,
   worldTreeSummary,
@@ -301,7 +322,7 @@ import {
   LEVEL_THRESHOLDS,
   RESEARCH_DOMAINS,
   RESEARCH_SPECS,
-  RESPEC_COST,
+  RESPEC_COST, MASTERIES, MASTERY_COST,
   artisanStarBonus,
   ensureBotResearch,
   farmProduceStarBonus,
@@ -338,6 +359,7 @@ import {
   type MarketDealItem,
 } from "../core/calendar.ts";
 import { generateNpcReply, maybeCompressNpcDialogueMemory } from "../ai/npc-dialogue.ts";
+import { prepareSmallTalk } from "../core/npcs.ts";
 import type { LLMCaller } from "../ai/llm.ts";
 import { formatOpenCommitments } from "../core/day-prefix.ts";
 import { recordCommitment } from "../core/commitments.ts";
@@ -362,6 +384,7 @@ import {
 } from "../core/farm-patches.ts";
 import { renderPose } from "../render/action-timeline.ts";
 import { describeSceneOverview, renderSceneSnapshot } from "../render/scene-snapshot.ts";
+import { expeditionView } from "../render/expedition-vision.ts";
 export { MAP_LABEL, OPEN_MAPS } from "../core/navigation.ts";
 
 // ---------- 店铺功能的对外说法 ----------
@@ -468,9 +491,10 @@ const PLAZA_FOUNTAIN_POS: Position = gridPosition({
 
 let activeRouteWorld: Pick<GameWorld, "townProjects"> | undefined;
 
-function worldRouteOpts(world?: Pick<GameWorld, "townProjects">): { forestShortcut: boolean } | undefined {
+function worldRouteOpts(world?: Pick<GameWorld, "townProjects">) {
   const target = world ?? activeRouteWorld;
-  return target?.townProjects?.forestShortcutUnlocked ? { forestShortcut: true } : undefined;
+  return {heritage:target?.townProjects?.heritage,forestShortcut:!!target?.townProjects?.forestShortcutUnlocked,
+    expandedHouse:!!(target as Partial<GameWorld>)?.farmUpgrades?.includes("house_upgrade")};
 }
 
 export function travelMinutes(from: Position, to: Position, world?: Pick<GameWorld, "townProjects">): number | null {
@@ -583,7 +607,7 @@ function commitWalk(ctx: ToolCtx, walk: Walk, target: string, desc: string): voi
 // 工具上下文
 // ============================================================
 
-import { commandSharedActivity, sharedActivitiesFor } from "../core/shared-activities.ts";
+import { commandSharedActivity, gatheredMealHint, sharedActivitiesFor } from "../core/shared-activities.ts";
 import { reflectResidentRelationship, residentRelationshipContext } from "../core/resident-relationships.ts";
 import { planResidentGift, isGoldGiftQuery, residentVisit } from "./resident-exchange-tools.ts";
 import {
@@ -594,7 +618,12 @@ import {
 } from "../core/public-treasury.ts";
 
 export interface ToolCtx {
-  agenda?: { name: string; proceed: boolean };
+  casualCaller?: LLMCaller;
+  casualPreview?: boolean;
+  farmPreview?: {before:(action:string,args:Record<string,unknown>)=>void;after:(result:ToolResult)=>void};
+  /** Only a replay may constrain field work to the tiles it rehearsed. */
+  replayPlots?: ReadonlySet<string>;
+  agenda?: { name: string; proceed: boolean; attending?:string };
   incoming?: readonly {id:string}[];
   world: GameWorld;
   bot: Bot;
@@ -865,7 +894,7 @@ export function toolLook(ctx: ToolCtx, args: Record<string, unknown> = {}): Tool
   if (here === "forest") {
     const wt = worldTreeSummary(world);
     if (wt.planted && "stage" in wt) {
-      lines.push(`世界树：${wt.stage} 阶${wt.maxTowerFloor > 0 ? `（中空塔开放至第 ${wt.maxTowerFloor} 层）` : "（培育至 2 阶开启中空树塔）"}`);
+      lines.push("世界树：" + wt.stage + "阶，二阶开放年轮之梦，四阶可达云冠。");
     } else if (wt.appraised) {
       lines.push("世界树古坛：奇异种子已鉴定，可用 visit(place='世界树', action='plant') 种下");
     }
@@ -921,7 +950,6 @@ export function toolLook(ctx: ToolCtx, args: Record<string, unknown> = {}): Tool
     tools: { ...DEFAULT_TOOL_LEVELS, ...bot.tools },
     gear: botGear(bot),
     maxMineFloor: bot.maxMineFloor ?? 0,
-    maxTreeFloor: bot.maxTreeFloor ?? 0,
     farmUpgrades: world.farmUpgrades.slice(),
     livestock: livestockSummary(world),
     compendium: {
@@ -968,15 +996,7 @@ export function toolLook(ctx: ToolCtx, args: Record<string, unknown> = {}): Tool
       ...(here === "mountain" ? {
         has_pickaxe: hasTool(ctx, "pickaxe"),
         combat_stats: botCombatStats(bot, world.day),
-        mine_floors: MINE_FLOORS.map((f) => ({
-          floor: f.floor,
-          name: f.name,
-          zone: f.zone,
-          danger: f.danger,
-          minPickaxe: f.minPickaxe,
-          ...(f.bossId ? { hasBoss: true } : {}),
-          unlocked: f.floor <= (bot.maxMineFloor ?? 0) + 1,
-        })),
+        mine: world.townLife.shallow?survey(world.townLife.shallow,bot,world.time):undefined,
       } : {}),
     } : {}),
     remote_resources: RESOURCE_NODES.filter((node) => node.map !== here).map((node) => {
@@ -1097,6 +1117,17 @@ export function toolGo(ctx: ToolCtx, args: { place?: string; activity_id?: strin
   const visit = residentVisit(ctx, args);
   if (visit) {
     if ("ok" in visit) return visit;
+    const peer = world.bots.get(visit.residentId);
+    if (!args.wait_minutes && !plan.actions.some(a => a.type === "go")) {
+      const hint = gatheredMealHint(world, bot.id, visit.residentId, visit.activityId);
+      if (hint) return fail(ctx, hint);
+    }
+    if (peer && residentSocialMode(world, peer) === "sleep" && !visit.activityId)
+      return fail(ctx, "对方已入睡，不要继续等候；明早再联系。");
+    const lastSeek = plan.actions.findLast(a => a.interaction?.kind === "resident-seek");
+    if (lastSeek?.interaction?.kind === "resident-seek" && lastSeek.interaction.residentId === visit.residentId &&
+        lastSeek.interaction.activityId === visit.activityId && lastSeek.until === plan.cursor && !lastSeek.interrupted)
+      return { ...fail(ctx, "本轮已安排寻找这位居民，先等实际结果，不要重复等待。"), queuedContact: true };
     const gateError = interiorGateError(world, bot, visit.destination.map);
     if (gateError) return fail(ctx, gateError);
     const walk = prepareWalk(bot.position, visit.destination);
@@ -1121,7 +1152,7 @@ export function toolGo(ctx: ToolCtx, args: { place?: string; activity_id?: strin
       const waiting = plan.push({ type: "idle", minutes: visit.waitMinutes, target: visit.residentId, interaction, desc: `等候：${visit.label}` });
       waiting.position = { ...bot.position };
     } else plan.actions.at(-1)!.interaction = interaction;
-    return ok(ctx, { 目的地: visit.label, 等候分钟: visit.waitMinutes, 提示: "到达或等候结束后确认是否见到对方" });
+    return ok(ctx, { 目的地: visit.label, 等候分钟: visit.waitMinutes, 提示: "已安排寻人，不要重复等待。共餐需各自执行 eat，约钓需执行 fish；传话不代替行动。" });
   }
   const raw = String(args.place ?? "").trim().toLowerCase();
   const exteriorDoorRequested = /(?:的大?门口|门口|门前)$/u.test(raw);
@@ -1286,7 +1317,7 @@ export function toolGo(ctx: ToolCtx, args: { place?: string; activity_id?: strin
   const interiorDest = interior
     ? (exteriorDoorRequested ? interior.outsideDoor : interiorGuest(interior))
     : undefined;
-  const dest = home ? homePosition(bot) : resolvedPoint ? resolvedPoint.pos : exit ?? (interiorDest
+  const dest = home ? homePosition(bot,world.farmUpgrades.includes("house_upgrade")) : resolvedPoint ? resolvedPoint.pos : exit ?? (interiorDest
     ?? (map && !isInteriorMap(map) ? (map === "north_annex" ? NORTH_ANNEX_LANDING : MAP_LANDING[map]) : area ? fieldCenter(world, area)
     : patchDest ?? landmark?.position ?? (waypoint ? gridPosition({ map: "town", ...buildingDoorPoint(waypoint) }) : null)));
   const interiorLabel = interior
@@ -1385,6 +1416,7 @@ function agendaWarning(ctx: ToolCtx, minutes: number, end: Position, tiles: read
   const { bot, plan, world } = ctx;
   const until = plan.cursor + minutes;
   for (const a of world.townLife.sharedActivities ?? []) {
+    if (a.id === ctx.agenda.attending) continue;
     if (!a.participants.includes(bot.id) || !["scheduled","active"].includes(a.status) || world.time >= a.endsAt) continue;
     const field = a.fieldWork;
     if (plan.cursor >= a.endsAt && !(field && field.task === ctx.agenda.name &&
@@ -1469,28 +1501,60 @@ function tillablePlots(areaPlots: Plot[]): Plot[] {
   });
 }
 
+function waterCost(ctx:ToolCtx,count:number) {
+  const base=wateringWorkEnergy(count,toolLevel(ctx.bot,"wateringCan"),ctx.world.farmUpgrades.includes("water_cistern"));
+  return workCost(ctx.bot,base*(ctx.bot.research?.farming_ranch.level?0.9:1),ctx.world.day,"farm");
+}
+
 function fieldWork(ctx: ToolCtx, area: AreaId, action: "till" | "water") {
   const plots = plotsInArea(ctx.world, area);
   const till = action === "till";
   const level = toolLevel(ctx.bot, till ? "hoe" : "wateringCan");
-  const discount = !till && ctx.world.farmUpgrades.includes("water_cistern") ? 1 : 0;
+  const hasCistern = !till && ctx.world.farmUpgrades.includes("water_cistern");
   return {
     plots: till ? tillablePlots(plots) : plots.filter((p) => p.crop && !p.wateredToday),
-    max: (till ? 8 : 10) + (level - 1) * 4,
-    minutes: TIME_COST[action],
-    energy: (count: number) => workCost(ctx.bot, fieldWorkEnergy(count, level, discount), ctx.world.day, "farm"),
+    minutes: (count: number) => till ? hoeWorkMinutes(count, level) : wateringWorkTime(count, level, hasCistern).totalMinutes,
+    energy: (count: number) => till ? workCost(ctx.bot,hoeWorkEnergy(count,level),ctx.world.day,"farm") : waterCost(ctx,count),
   };
 }
 
 /** 规则农夫和工具共享目标格、路程及体力预算，避免低体力时反复失败。 */
 export function affordableFieldCount(ctx: ToolCtx, area: AreaId, action: "till" | "water"): number {
   const work = fieldWork(ctx, area, action);
-  for (let count = Math.min(work.max, work.plots.length); count > 0; count--) {
+  for (let count = work.plots.length; count > 0; count--) {
     const walk = fieldWalk(ctx, area, work.plots.slice(0, count));
     if (walk && ctx.bot.energy >= walk.energy + work.energy(count) &&
-        ctx.plan.hasBudget(walk.minutes + count * work.minutes)) return count;
+        ctx.plan.hasBudget(walk.minutes + work.minutes(count))) return count;
   }
   return 0;
+}
+
+function grantHoeByproducts(world: GameWorld, bot: Bot, hoeLevel: ToolTier, tilledCount: number): string[] {
+  const spec = hoeSpec(hoeLevel);
+  if (spec.byproductChance <= 0 || spec.byproductPool.length === 0 || tilledCount <= 0) return [];
+  const prior = bot.hoeByproductDaily?.day === world.day ? bot.hoeByproductDaily.count : 0;
+  let remaining = Math.max(0, HOE_DAILY_BYPRODUCT_CAP - prior);
+  if (remaining <= 0) return [];
+  const counts = new Map<string, number>();
+  let gainedTotal = 0;
+  for (let i = 0; i < tilledCount && remaining > 0; i++) {
+    if (Math.random() >= spec.byproductChance) continue;
+    const id = spec.byproductPool[Math.floor(Math.random() * spec.byproductPool.length)]!;
+    const entry = catalogItem(id);
+    if (!entry) continue;
+    const item = itemStack(entry, 1);
+    if (!canAddToBag(bot, item)) continue;
+    if (addToBag(bot, item)) {
+      recordCompendiumDiscovery(world, bot, item.id);
+      counts.set(item.name, (counts.get(item.name) ?? 0) + 1);
+      gainedTotal++;
+      remaining--;
+    }
+  }
+  if (gainedTotal > 0) {
+    bot.hoeByproductDaily = { day: world.day, count: prior + gainedTotal };
+  }
+  return [...counts.entries()].map(([name, count]) => `${name}×${count}`);
 }
 
 function finalizePatchNaming(world: GameWorld, sampleCoord: { x: number; y: number }, customName: string) {
@@ -1515,10 +1579,11 @@ export function toolTill(ctx: ToolCtx, args: FieldArgs): ToolResult {
   }
   const customName = sanitizePatchName(args.name);
   const hoeLevel = toolLevel(bot, "hoe");
-  const maxCount = 8 + (hoeLevel - 1) * 4;
-  const limit = workCount(ctx, args.count, maxCount);
-  if (typeof limit !== "number") return limit;
-  const energyFor = (n: number) => workCost(bot, fieldWorkEnergy(n, hoeLevel, 0), world.day, "farm");
+  const explicitCount = args.count === undefined ? undefined : workCount(ctx, args.count, 200);
+  if (explicitCount !== undefined && typeof explicitCount !== "number") return explicitCount;
+  const limitFor = (defaultLimit: number) => explicitCount ?? defaultLimit;
+  const energyFor = (n: number) => workCost(bot, Math.round((hoeWorkEnergy(n, hoeLevel))*(bot.research?.farming_ranch.level?0.9:1)), world.day, "farm");
+  const minutesFor = (n: number) => hoeWorkMinutes(n, hoeLevel);
 
   const rawArea = args.area === undefined ? "" : String(args.area).trim();
   const lowerArea = rawArea.toLowerCase();
@@ -1550,7 +1615,7 @@ export function toolTill(ctx: ToolCtx, args: FieldArgs): ToolResult {
       : (bot.position.map === "farm" ? bot.position : FARM_HOUSE_DOOR);
     const picked = [...candidates]
       .sort((a, b) => Math.hypot(a.x - origin.x, a.y - origin.y) - Math.hypot(b.x - origin.x, b.y - origin.y))
-      .slice(0, limit);
+      .slice(0, limitFor(candidates.length));
     const total = picked.length; // 每格 1 分钟，0 体力
     const error = approachField(ctx, "clear_plots", "空耕地", picked, total, 0);
     if (error) return error;
@@ -1575,13 +1640,14 @@ export function toolTill(ctx: ToolCtx, args: FieldArgs): ToolResult {
   const preset = resolveArea(rawArea);
   if (preset) {
     const work = fieldWork(ctx, preset, "till");
-    let todo = work.plots.slice(0, limit);
+    const presetLimit = limitFor(work.plots.length || 12);
+    let todo = work.plots.slice(0, presetLimit);
     let createdFreeCoords: Array<{ x: number; y: number }> | undefined;
     if (!todo.length) {
       const boundIdx = preset === "north_field" ? 0 : preset === "east_field" ? 1 : 2;
       const b = FIELD_BOUNDS[boundIdx]!;
       const center = { x: Math.round(b.x + b.w / 2), y: Math.round(b.y + b.h / 2) };
-      const coords = selectNewPatchCoords(world, center, limit, {
+      const coords = selectNewPatchCoords(world, center, presetLimit, {
         separateFromExisting: false,
         reachableFrom: bot.position,
       });
@@ -1591,7 +1657,7 @@ export function toolTill(ctx: ToolCtx, args: FieldArgs): ToolResult {
       createdFreeCoords = coords;
     }
     const targetCoords = createdFreeCoords ?? todo.map((p) => ({ x: p.x, y: p.y }));
-    const total = targetCoords.length * work.minutes;
+    const total = work.minutes(targetCoords.length);
     const energyCost = work.energy(targetCoords.length);
     const error = approachField(ctx, preset, AREA_LABEL[preset], targetCoords, total, energyCost);
     if (error) return error;
@@ -1606,6 +1672,7 @@ export function toolTill(ctx: ToolCtx, args: FieldArgs): ToolResult {
     } else {
       for (const p of todo) tillPlot(p);
     }
+    const byproducts = grantHoeByproducts(world, bot, hoeLevel, todo.length);
     const patch = finalizePatchNaming(world, todo[0]!, customName);
 
     plan.push({
@@ -1619,6 +1686,7 @@ export function toolTill(ctx: ToolCtx, args: FieldArgs): ToolResult {
 
     return ok(ctx, {
       开垦了: `${AREA_LABEL[preset]}区域 ${todo.length} 格`,
+      ...(byproducts.length ? { 翻土副产: byproducts } : {}),
       ...(patch ? { 所属田块: patch.displayName, 田块编号: patch.idLabel, 方位: patch.landmarkLabel } : {}),
       口径说明: "预设区名（如北边田）是方位汇总，包含下方具体编号田块，不是额外多出来的地",
     });
@@ -1634,17 +1702,19 @@ export function toolTill(ctx: ToolCtx, args: FieldArgs): ToolResult {
     }
     const annexPlots = world.farm.plots.filter((p) => p.map === "north_annex");
     const {occupied}=annexSites(world.farm);
-    const todo = tillablePlots(annexPlots.filter(p=>!occupied.has(p.x+","+p.y))).slice(0, limit);
+    const annexCandidates = tillablePlots(annexPlots.filter(p=>!occupied.has(p.x+","+p.y)));
+    const todo = annexCandidates.slice(0, limitFor(annexCandidates.length));
     if (!todo.length) {
       return fail(ctx, "北方新田没有可开垦的空地了", "可以直接播种，或前往钟楼市政厅升级下一期北方新田地契");
     }
-    const total = todo.length * TIME_COST.till;
+    const total = minutesFor(todo.length);
     const energyCost = energyFor(todo.length);
     const error = approachField(ctx, "north_annex", "北方新田", todo, total, energyCost);
     if (error) return error;
 
     spendWork(bot, energyCost);
     for (const p of todo) tillPlot(p);
+    const byproducts = grantHoeByproducts(world, bot, hoeLevel, todo.length);
     plan.push({
       type: "till",
       minutes: total,
@@ -1653,7 +1723,7 @@ export function toolTill(ctx: ToolCtx, args: FieldArgs): ToolResult {
       args: { count: todo.length, workTiles: fieldWorkTiles(todo) },
       desc: `开垦北方新田 ${todo.length} 格`,
     });
-    return ok(ctx, { 开垦了: `北方新田 ${todo.length} 格`, 田块: "北方新田" });
+    return ok(ctx, { 开垦了: `北方新田 ${todo.length} 格`, 田块: "北方新田", ...(byproducts.length ? { 翻土副产: byproducts } : {}) });
   }
 
   // 1c. 反季农场温室（落成后即带已整备好 48–144 格恒温花床）
@@ -1662,11 +1732,12 @@ export function toolTill(ctx: ToolCtx, args: FieldArgs): ToolResult {
       return fail(ctx, "反季农场温室尚未建造落成", "完成钟楼广场重建、克莱儿好感 > 60 且三工匠好感 >= 40 后，可在语花建造「农场温室」");
     }
     const ghPlots = world.farm.plots.filter((p) => p.map === "farm_greenhouse");
-    const todo = tillablePlots(ghPlots).slice(0, limit);
+    const ghCandidates = tillablePlots(ghPlots);
+    const todo = ghCandidates.slice(0, limitFor(ghCandidates.length));
     if (!todo.length) {
       return fail(ctx, "农场温室花床已全部整备完毕，无需再开垦", "直接调用 plant(area=\"农场温室\", seed=...) 播种即可");
     }
-    const total = todo.length * TIME_COST.till;
+    const total = minutesFor(todo.length);
     const energyCost = energyFor(todo.length);
     const error = approachField(ctx, "farm_greenhouse", "农场温室", todo, total, energyCost);
     if (error) return error;
@@ -1706,7 +1777,7 @@ export function toolTill(ctx: ToolCtx, args: FieldArgs): ToolResult {
     const separateFromExisting =
       lowerArea === "new" || lowerArea === "新田" || lowerArea === "新开" || rawArea === "" || !touchesExisting;
 
-    const coords = selectNewPatchCoords(world, origin, limit, {
+    const coords = selectNewPatchCoords(world, origin, limitFor(12), {
       separateFromExisting: !strictHere && separateFromExisting,
       here: strictHere,
       reachableFrom: bot.position,
@@ -1715,7 +1786,7 @@ export function toolTill(ctx: ToolCtx, args: FieldArgs): ToolResult {
       return fail(ctx, "农场没有可开垦的空草地了", "可以在已有田块播种或收获");
     }
 
-    const total = coords.length * TIME_COST.till;
+    const total = minutesFor(coords.length);
     const energyCost = energyFor(coords.length);
     const walk = fieldWalk(ctx, "free_till", coords);
     if (!walk) return fail(ctx, "走不到目标开垦空地", "换个位置试试");
@@ -1728,6 +1799,7 @@ export function toolTill(ctx: ToolCtx, args: FieldArgs): ToolResult {
 
     const plots = ensurePlotsAt(world, coords);
     for (const p of plots) tillPlot(p);
+    const byproducts = grantHoeByproducts(world, bot, hoeLevel, plots.length);
     const patch = finalizePatchNaming(world, plots[0]!, customName)!;
     const targetId = `patch_${patch.anchorKey}`;
 
@@ -1744,6 +1816,7 @@ export function toolTill(ctx: ToolCtx, args: FieldArgs): ToolResult {
 
     return ok(ctx, {
       开垦了: `${patch.displayName} ${plots.length} 格`,
+      ...(byproducts.length ? { 翻土副产: byproducts } : {}),
       田块: patch.displayName,
       编号: patch.idLabel,
       方位: patch.landmarkLabel,
@@ -1755,7 +1828,7 @@ export function toolTill(ctx: ToolCtx, args: FieldArgs): ToolResult {
   const resolved = resolveFieldPlots(world, bot, rawArea);
   if (resolved?.patch) {
     const patch = resolved.patch;
-    const coords = selectPatchExpansionCoords(world, patch, limit);
+    const coords = selectPatchExpansionCoords(world, patch, limitFor(12));
     if (!coords.length) {
       if (customName) {
         setPatchName(world, patch, customName);
@@ -1770,7 +1843,7 @@ export function toolTill(ctx: ToolCtx, args: FieldArgs): ToolResult {
       return fail(ctx, `${patch.displayName}周围没有可继续扩垦的空草地了`, "可以直接播种，或用 area=\"new\" 另开一片田");
     }
 
-    const total = coords.length * TIME_COST.till;
+    const total = minutesFor(coords.length);
     const energyCost = energyFor(coords.length);
     const walk = fieldWalk(ctx, resolved.targetId, coords);
     if (!walk) return fail(ctx, `到不了${patch.displayName}`, "换一块田试试");
@@ -1783,6 +1856,7 @@ export function toolTill(ctx: ToolCtx, args: FieldArgs): ToolResult {
 
     const plots = ensurePlotsAt(world, coords);
     for (const p of plots) tillPlot(p);
+    const byproducts = grantHoeByproducts(world, bot, hoeLevel, plots.length);
     const updated = finalizePatchNaming(world, plots[0]!, customName)!;
     const targetId = `patch_${updated.anchorKey}`;
 
@@ -1799,6 +1873,7 @@ export function toolTill(ctx: ToolCtx, args: FieldArgs): ToolResult {
 
     return ok(ctx, {
       开垦了: `${updated.displayName} ${plots.length} 格`,
+      ...(byproducts.length ? { 翻土副产: byproducts } : {}),
       田块: updated.displayName,
       编号: updated.idLabel,
       方位: updated.landmarkLabel,
@@ -1850,7 +1925,7 @@ export function toolPlant(ctx: ToolCtx, args: FieldArgs & { seed?: string }): To
     const chosen = spots.slice(0, want);
     if (!chosen.length) return fail(ctx, "农场没有空闲草地可以种下树种了", "先清理空地或留出非道路区域");
     const total = chosen.length * 3;
-    const energyCost = workCost(bot, chosen.length, world.day, "farm");
+    const energyCost = workCost(bot, Math.round((chosen.length)*(bot.research?.farming_ranch.level?0.9:1)), world.day, "farm");
     const walk = fieldWalk(ctx, "plant_timber", chosen);
     if (!walk) return fail(ctx, "走不到农场种植树苗的位置");
     if (!plan.hasBudget(walk.minutes + total)) {
@@ -1886,6 +1961,14 @@ export function toolPlant(ctx: ToolCtx, args: FieldArgs & { seed?: string }): To
   if (have <= 0) return fail(ctx, `背包里没有${targetSeedName}`, "去小镇买，或者换一种作物");
 
   const empty = plots.filter((p) => p.tilled && !p.crop);
+  if (ctx.replayPlots) {
+    const required = ctx.replayPlots.size;
+    if (have < required)
+      return fail(ctx, `预定播种需要${required}份${targetSeedName}，背包只剩${have}份`, "减少播种数量或补充种子");
+    const free = empty.filter(p=>ctx.replayPlots!.has(p.id)).length;
+    if (free !== required)
+      return fail(ctx, `${label}预定种${targetCropName}的${required}格中，有${required-free}格已无法播种`, "重新查看田块，选择空的已耕地");
+  }
   if (empty.length === 0) {
     return fail(ctx, `${label}没有空的已耕地`, "先开垦，或者先收获");
   }
@@ -1895,10 +1978,11 @@ export function toolPlant(ctx: ToolCtx, args: FieldArgs & { seed?: string }): To
   const same = new Set(plots.filter(p => p.crop?.id === targetCropId).map(p => coordKey(p.x, p.y)));
   const todo: Plot[] = [];
   empty.sort((a,b) => a.y - b.y || a.x - b.x);
-  while (empty.length && todo.length < Math.min(have, limit)) {
-    const next = empty.findIndex(({x,y}) => same.has(coordKey(x-1,y)) || same.has(coordKey(x+1,y)) ||
+  const available = ctx.replayPlots ? empty.filter(p=>ctx.replayPlots!.has(p.id)) : empty;
+  while (available.length && todo.length < Math.min(have, limit)) {
+    const next = available.findIndex(({x,y}) => same.has(coordKey(x-1,y)) || same.has(coordKey(x+1,y)) ||
       same.has(coordKey(x,y-1)) || same.has(coordKey(x,y+1)));
-    const p = empty.splice(Math.max(0, next), 1)[0]!;
+    const p = available.splice(Math.max(0, next), 1)[0]!;
     todo.push(p);
     same.add(coordKey(p.x,p.y));
   }
@@ -1923,7 +2007,7 @@ export function toolPlant(ctx: ToolCtx, args: FieldArgs & { seed?: string }): To
     desc: `在${label}种下 ${count} 颗${targetCropName}`,
   });
 
-  return ok(ctx, { 种下了: `${targetCropName} ×${count}`, 田块: label, 剩余空地: empty.length, 剩余种子: have - count });
+  return ok(ctx, { 种下了: `${targetCropName} ×${count}`, 田块: label, 剩余空地: empty.length - (ctx.replayPlots ? count : 0), 剩余种子: have - count });
 }
 
 // ============================================================
@@ -1938,8 +2022,10 @@ export function toolWater(ctx: ToolCtx, args: FieldArgs): ToolResult {
   const { targetId, label, plots } = resolved;
 
   const level = toolLevel(bot, "wateringCan");
-  const discount = world.farmUpgrades.includes("water_cistern") ? 1 : 0;
-  const dryPlots = plots.filter((p) => p.crop && !p.wateredToday);
+  const hasCistern = world.farmUpgrades.includes("water_cistern");
+  const dryPlots = plots.filter((p) => p.crop && !p.wateredToday && (!ctx.replayPlots || ctx.replayPlots.has(p.id)));
+  if (ctx.replayPlots && dryPlots.length !== ctx.replayPlots.size)
+    return fail(ctx, "预定浇水的位置有变", "重新查看田块");
   if (!dryPlots.length) {
     const ids = plots.map(p=>p.id);
     const date = world.townLife.sharedActivities?.find(a => a.participants.includes(bot.id) &&
@@ -1956,12 +2042,12 @@ export function toolWater(ctx: ToolCtx, args: FieldArgs): ToolResult {
     );
   }
 
-  const max = 10 + (level - 1) * 4;
-  const limit = workCount(ctx, args.count, max);
+  const limit = args.count === undefined ? dryPlots.length : workCount(ctx, args.count, 200);
   if (typeof limit !== "number") return limit;
   const todo = dryPlots.slice(0, limit);
-  const total = todo.length * TIME_COST.water;
-  const energyCost = workCost(bot, fieldWorkEnergy(todo.length, level, discount), world.day, "farm");
+  const timing = wateringWorkTime(todo.length, level, hasCistern);
+  const total = timing.totalMinutes;
+  const energyCost = waterCost(ctx,todo.length);
   const error = approachField(ctx, targetId, label, todo, total, energyCost);
   if (error) return error;
 
@@ -1973,12 +2059,23 @@ export function toolWater(ctx: ToolCtx, args: FieldArgs): ToolResult {
     minutes: total,
     energyCost,
     target: targetId,
-    args: { count: todo.length, workTiles: fieldWorkTiles(todo), waterTiles: todo.map(p => ({x:p.x,y:p.y,map:p.map ?? "farm"})) },
+    args: {
+      count: todo.length,
+      refills: timing.refills,
+      workTiles: fieldWorkTiles(todo),
+      waterTiles: todo.map(p => ({x:p.x,y:p.y,map:p.map ?? "farm"})),
+    },
     desc: `给${label} ${todo.length} 格浇水`,
   });
 
   world.wateringPlanned(bot.id);
-  return ok(ctx, { 已安排浇水: `${label} ${todo.length} 格`, 预计完成: formatClock(plan.cursor), 田块: label });
+  const canSpec = wateringCanSpec(level);
+  return ok(ctx, {
+    已安排浇水: `${label} ${todo.length} 格`,
+    ...(timing.refills > 0 ? { 中途补水: `水壶蓄水 ${canSpec.capacity} 格，自动补水 ${timing.refills} 次（+${timing.refillMinutes} 分钟${hasCistern ? "，已用蓄水池就近接水" : ""}）` } : {}),
+    预计完成: formatClock(plan.cursor),
+    田块: label,
+  });
 }
 
 // ============================================================
@@ -1992,7 +2089,9 @@ export function toolHarvest(ctx: ToolCtx, args: FieldArgs): ToolResult {
   if (!resolved) return fail(ctx, "不知道是哪块田", fieldHint(world));
   const { targetId, label, plots } = resolved;
 
-  const ready = plots.filter((p) => p.crop && p.crop.stage >= 4);
+  const ready = plots.filter((p) => p.crop && p.crop.stage >= 4 && (!ctx.replayPlots || ctx.replayPlots.has(p.id)));
+  if(ctx.replayPlots && ready.length!==ctx.replayPlots.size)
+    return fail(ctx,"预定收获的田块范围有变","重新查看成熟作物的位置");
   if (ready.length === 0) {
     const growing = plots.filter((p) => p.crop);
     if (growing.length === 0) {
@@ -2074,10 +2173,9 @@ export function toolFish(ctx: ToolCtx, args: { spot?: string; depth?: string; te
   const minutes = walk.minutes + TIME_COST.fish;
   const warning = agendaWarning(ctx, minutes, walk.path.at(-1) ?? ctx.bot.position);
   if (warning) return warning;
-  const baseEnergy = depth === "deep" ? 8 : 5;
-  const energy = workCost(bot, bot.research?.fishing.spec === "deep_angler"
-    ? Math.max(1, Math.round(baseEnergy * 0.7))
-    : baseEnergy, world.day);
+  const baseEnergy = depth === "deep" ? 14 : 10;
+  const fishing=bot.research?.fishing;
+  const energy = workCost(bot,Math.round(baseEnergy*(fishing?.spec==="deep_angler"&&fishing.level>=4?0.75:fishing?.level?0.9:1)),world.day);
   if (!plan.hasBudget(minutes)) return fail(ctx, `走过去再钓要 ${minutes} 分钟，${budgetLeftText(plan, minutes)}`, "换更近的钓点或下一轮再钓");
   if (bot.energy < walk.energy + energy) return fail(ctx, `钓鱼需要 ${energy} 体力（走路不消耗体力）`, "先休息");
   const until = plan.cursor + minutes;
@@ -2087,6 +2185,11 @@ export function toolFish(ctx: ToolCtx, args: { spot?: string; depth?: string; te
       .some((fish) => canAddToBag({ ...bot, bag: bagAfterBait }, { ...fishItem(fish), ...(quality > 0 ? { quality } : {}) }))) {
     return fail(ctx, "背包装不下这里的鱼", "先卖掉一些物品腾出一格");
   }
+
+  const completedCasts = world.fishingSpotCastCount(spot.id);
+  const queuedSameSpot = plan.actions.filter((a) => a.type === "fish" && a.target === spot.id).length;
+  const priorCasts = completedCasts + queuedSameSpot;
+  const expectedDecay = fishingSpotDecay(priorCasts, world.bots.size);
 
   commitWalk(ctx, walk, spot.id, `走到${spot.name}`);
   if (bait) removeFromBag(bot, baitStacks, 1);
@@ -2100,13 +2203,101 @@ export function toolFish(ctx: ToolCtx, args: { spot?: string; depth?: string; te
     desc: `在${spot.name}钓鱼`,
   });
 
-  return ok(ctx, { 钓点: spot.name, 水深: depth, 手法: technique, ...(baitItem ? { 消耗鱼饵: baitItem.name } : {}),
-    结果: `已安排钓鱼，预计 ${formatClock(until)} 收竿时才会结算鱼获（本轮思考内时钟未前进，现在 look 背包暂不会看到结果，收竿后会自动写入今日记录与背包）`, 完成时间: until });
+  return ok(ctx, {
+    钓点: spot.name,
+    水深: depth,
+    手法: technique,
+    ...(baitItem ? { 消耗鱼饵: baitItem.name } : {}),
+    ...(expectedDecay.penalty > 0
+      ? { 钓点鱼情: `今日此点全镇已收竿/排期 ${priorCasts} 次，水面鱼群受惊变稀（本次预计咬钩率 −${Math.round(expectedDecay.penalty * 100)}%），换个钓点或明日再来会好些` }
+      : {}),
+    结果: `已安排钓鱼，预计 ${formatClock(until)} 收竿时才会结算鱼获（本轮思考内时钟未前进，现在 look 背包暂不会看到结果，收竿后会自动写入今日记录与背包）`,
+    完成时间: until,
+  });
 }
 
 // ============================================================
 // forage / mine —— 地表采集
 // ============================================================
+
+function planOuting(ctx:ToolCtx,area:Area):ToolResult {
+  const {world,bot,plan}=ctx, route=routes[area];
+  if (!hasTool(ctx,route.tool)) return fail(ctx,"缺少"+({hoe:"锄头",axe:"斧头",pickaxe:"镐"})[route.tool]);
+  const level=toolLevel(bot,route.tool), cost=outingCost(area,level);
+  const nature=bot.research?.nature;
+  if(nature?.level)cost.energy=Math.max(1,Math.round(cost.energy*.9));
+  if(nature && nature.level>=2)cost.minutes=Math.round(cost.minutes*(nature.mastery==="roam"?.75:.9));
+  const prior=bot.outings?.day===world.day ? bot.outings.counts[area]??0 : 0;
+  const start=(prior+[...world.bots.keys()].indexOf(bot.id))%route.spots.length;
+  for(let i=0;i<route.spots.length;i++){
+    const [x,y]=route.spots[(start+i)%route.spots.length]!;
+    const pos=resolveUnoccupiedTarget(ctx,{map:area,x,y});
+    const walk=prepareWalk(bot.position,pos,world);
+    if(!walk)continue;
+    const total=walk.minutes+cost.minutes;
+    if(!plan.hasBudget(total))continue;
+    const warning=agendaWarning(ctx,total,pos);
+    if(warning)return warning;
+    const energy=workCost(bot,cost.energy,world.day,area==="forest"?"forage":undefined);
+    if(bot.energy<energy+walk.energy)return fail(ctx,route.name+"需要"+energy+"体力");
+    const items=searchArea(area,level,prior,world.season,world.weather.type==="rain",Math.random,nature?.mastery==="rare");
+    if(items[0] && nature?.spec==="gatherer" && Math.random()<(nature.mastery==="bounty"?.45:nature.level>=4?.25:.15))items[0].count++;
+    if(!addItemsToBag(bot,items))return fail(ctx,"背包装不下这趟收获，请先整理背包");
+    const occupied=occupiedCellsOnMap(world,area,plan.cursor,bot.id);
+    const workTiles=[pos];
+    for(const dx of [-1,1]){
+      const next={...pos,x:pos.x+dx};
+      if(isWalkableCell(next)&&!occupied.has(next.x+","+next.y))workTiles.push(next,pos);
+    }
+    const target="outing_"+area;
+    commitWalk(ctx,walk,target,"前往"+route.name+"地点");
+    spendWork(bot,energy);
+    bot.outings={day:world.day,recent:bot.outings?.recent??[],
+      counts:{...(bot.outings?.day===world.day?bot.outings.counts:{}),[area]:prior+1}};
+    const work=plan.push({type:area==="mountain"?"mine":"forage",minutes:cost.minutes,energyCost:energy,target,
+      args:{area,lessAbundant:prior>=2,workTiles,spotX:pos.x,spotY:pos.y,preSettled:true,gatheredItems:items.map(item=>({...item})),facing:"down"},desc:route.name});
+    return ok(ctx,{探索:route.name,完成时间:formatClock(work.until),预计获得:items.map(i=>i.name+"×"+i.count),
+      当地情况:prior>=4?"翻找过多次，额外收获机会减半":prior>=2?"新发现比早些时候少了些":"还很丰富"});
+  }
+  return fail(ctx,"未找到本轮能走到并完成"+route.name+"的地点，活动本身需"+cost.minutes+"分钟");
+}
+
+function shallowTrip(ctx:ToolCtx,args:Record<string,unknown>){
+  const {bot,world,plan}=ctx,z=world.townLife.shallow!;
+  if(args.guide===true)return ok(ctx,{矿区图鉴:fieldGuide(z,bot.id),总数:21});
+  if(args.report===true)return ok(ctx,z.miners[bot.id]?.guardLog??{提示:"还没有参加过矿区战斗"});
+  if(args.choice===undefined){
+    const view=survey(z,bot,plan.cursor);
+    return ok(ctx,{...view,选路参数:{zone:"shallow",cycle:view.cycle,revision:view.revision,
+      choice:view.choices.length===1?view.choices[0]!.id:"填写 choices 中选定的 id"}});
+  }
+  if(!Number.isInteger(args.cycle)||!Number.isInteger(args.revision)){
+    const view=survey(z,bot,plan.cursor);
+    return fail(ctx,"选路须同时填写 cycle 和 revision，0 也要填写",
+      JSON.stringify({zone:"shallow",choice:args.choice,cycle:view.cycle,revision:view.revision}));
+  }
+  const intent={departure:plan.cursor,cycle:Number(args.cycle),revision:Number(args.revision),choice:String(args.choice),mark:String(args.mark??"")};
+  const c=validate(z,bot,intent);
+  if(typeof c==="string")return fail(ctx,c,"mine(zone=shallow) 查看当前路线与版本");
+  const conflict=mineConflict(world,bot,intent);
+  if(conflict)return fail(ctx,conflict);
+  if(c.id==="joint_guard" && "jointUntil" in intent){
+    c.minutes=Number(intent.jointUntil)-plan.cursor;
+    if(c.minutes<75)return fail(ctx,"集合结束，不能中途加入战斗");
+  }
+  if(!hasTool(ctx,"pickaxe")&&c.id==="enter")return fail(ctx,"入井要带镐");
+  const walk=c.id==="enter"?prepareWalk(bot.position,MINE_ENTRANCE_POS):undefined;
+  if(walk===null)return fail(ctx,"走不到矿洞入口");
+  const total=c.minutes+(walk?.minutes??0);
+  const returning=c.id==="exit"||c.id==="ev:escape";
+  if(!plan.hasBudget(total)||plan.cursor%1440+total+(returning?0:30)>1439)return fail(ctx,"时间不足，须留出返程时间");
+  if(bot.energy<c.energy+(walk?.energy??0))return fail(ctx,"赶路体力不足，先吃些东西");
+  const warning=agendaWarning(ctx,total,MINE_ENTRANCE_POS);
+  if(warning&&!returning)return warning;
+  if(walk)commitWalk(ctx,walk,"old_mine_entrance","前往浅岩升降梯");
+  plan.push({type:"mine",minutes:c.minutes,energyCost:c.energy,target:"shallow_trip",args:{intent},desc:c.label});
+  return ok(ctx,{scheduled:true,已安排:c.label,到时再看现场:formatClock(plan.cursor)});
+}
 
 function toolGather(
   ctx: ToolCtx,
@@ -2115,13 +2306,14 @@ function toolGather(
 ): ToolResult {
   const { bot, world, plan } = ctx;
   if (action === "mine" && Object.hasOwn(args, "target_level")) {
-    return fail(ctx, "山区只有露天矿点，没有矿洞楼层", "把 target_level 换成 node，例如 copper_ledge；下矿洞请用 floor（1–5）");
+    return fail(ctx, "山区只有露天矿点，没有矿洞楼层", "把 target_level 换成 node，例如 copper_ledge；下矿洞请用 mine(zone=shallow)");
   }
   if (action === "mine" && args.floor !== undefined) {
     return delveMine(ctx, args.floor, { activity_id: args.activity_id, solo_ok: args.solo_ok });
   }
   const raw = String(args.node ?? "").trim().toLowerCase();
 
+  if(action==="forage" && (raw==="beach"||raw==="forest"||raw==="mountain"))return planOuting(ctx,raw);
   // 农场内部砍树 / 清石（优先支持批量清理）
   const wantsFarmTree = action === "forage" && (
     ["农场树木", "农场树", "砍树", "树木", "树", "farm_tree", "tree"].includes(raw) ||
@@ -2154,6 +2346,8 @@ function toolGather(
     const picked = sorted.slice(0, Math.min(limit, sorted.length));
     const axeLv = toolLevel(bot, "axe");
     const pickLv = toolLevel(bot, "pickaxe");
+    const axeS = axeSpec(axeLv);
+    const pickS = pickaxeSpec(pickLv);
     const walk = fieldWalk(ctx, kind === "tree" ? "farm_tree" : "farm_rock", picked);
     if (!walk) return fail(ctx, "走不到农场目标位置");
     let workMinutes = 0;
@@ -2164,19 +2358,19 @@ function toolGather(
     for (const ob of picked) {
       if (kind === "tree") {
         const mature = (ob.stage ?? 2) >= 2;
-        workMinutes += mature ? 10 : 5;
-        workEnergy += mature ? Math.max(2, 8 - axeLv) : 2;
+        workMinutes += mature ? axeS.farmTreeMinutes : Math.max(2, Math.round(axeS.farmTreeMinutes / 2));
+        workEnergy += mature ? axeS.farmTreeEnergy : 2;
         if (mature) {
-          totalWood += 7 + (axeLv - 1) * 2;
+          totalWood += axeS.farmWood;
           const sid = timberSeedIdForSpecies(ob.species);
-          seedDrops[sid] += axeLv >= 3 ? 2 : 1;
+          seedDrops[sid] += axeS.seedDrops;
         } else {
           totalWood += 2;
         }
       } else {
-        workMinutes += 8;
-        workEnergy += Math.max(2, 7 - pickLv);
-        totalStone += 3 + (pickLv - 1);
+        workMinutes += Math.max(3, Math.round(8 * pickS.speedMult));
+        workEnergy += pickS.farmRockEnergy;
+        totalStone += pickS.farmRockStone;
       }
     }
     workEnergy = workCost(bot, workEnergy, world.day, action === "forage" ? "forage" : undefined);
@@ -2221,7 +2415,9 @@ function toolGather(
   if (!candidates.length) return fail(ctx, raw ? `没有这个${label}点「${raw}」` : `还没选${label}点`,
     `去${region}用 look 看资源点，或直接填写点名／ID`);
   const available = candidates.filter((node) => !world.usedResourceNodes.has(node.id));
-  if (!available.length) return fail(ctx, "这些点今天已有人安排或采完", "换一个点，或等明早 6 点补充");
+  if (!available.length) return fail(ctx, "这些点今天已有人安排或采完，明早 6 点恢复", action==="mine"
+    ? '也可带镐寻矿 forage(node="mountain")，不占固定矿点，矿种随机'
+    : '也可带斧头探林 forage(node="forest")，不占固定采集点，收获随机');
   if (action === "mine" && !hasTool(ctx, "pickaxe")) {
     return fail(ctx, "缺少镐子", "检查背包或农场的共用工具");
   }
@@ -2234,9 +2430,21 @@ function toolGather(
   const choice = choices[0];
   if (!choice) return fail(ctx, `到不了${label}点`, "换一个点");
   const { node, walk } = choice;
-  const minutes = walk.minutes + TIME_COST[action];
   const pickaxe = toolLevel(bot, "pickaxe");
-  const energy = workCost(bot, action === "mine" ? Math.max(1, 10 - 2 * pickaxe) : 3, world.day, action === "forage" ? "forage" : undefined);
+  const axe = toolLevel(bot, "axe");
+  const isWoodNode = action === "forage" && node.item.id === "wood";
+  const workMinutes = action === "mine"
+    ? pickaxeWorkMinutes(TIME_COST.mine, pickaxe)
+    : isWoodNode
+      ? axeSpec(axe).forestMinutes
+      : TIME_COST.forage;
+  const baseEnergy = action === "mine"
+    ? Math.round(pickaxeSpec(pickaxe).openMineEnergy * (bot.research?.mining.level ? .85 : 1))
+    : isWoodNode
+      ? axeSpec(axe).forestEnergy
+      : 3;
+  const minutes = walk.minutes + workMinutes;
+  const energy = workCost(bot, baseEnergy, world.day, action === "forage" ? "forage" : undefined);
   if (!plan.hasBudget(minutes)) return fail(ctx, `走过去再${label}要 ${minutes} 分钟，${budgetLeftText(plan, minutes)}`, "先走近些，或下一轮再做");
   if (bot.energy < walk.energy + energy) return fail(ctx, `${label}需要 ${energy} 体力（走路不消耗体力）`, "先休息");
 
@@ -2252,7 +2460,7 @@ function toolGather(
   spendWork(bot, energy);
   const gainedList = items.map((item) => `${item.name}×${item.count}`);
   const work = plan.push({
-    type: action, minutes: TIME_COST[action], energyCost: energy, target: node.id,
+    type: action, minutes: workMinutes, energyCost: energy, target: node.id,
     args: {
       facing: node.facing,
       ...(bonusOre > 0 ? { bonusOre } : {}),
@@ -2276,6 +2484,7 @@ function tryLaunchPartyExpedition(
   opts: { activity_id?: string; solo_ok?: boolean },
 ): ToolResult | undefined {
   const { bot, world, plan } = ctx;
+  if (site === "world_tree") return fail(ctx, "世界树已改为共享的年轮之梦，不再按楼层组队；请使用 visit(place='世界树', action='browse') 查看当前梦境路线");
   const activities = world.townLife.sharedActivities ?? [];
   const explicitId = typeof opts.activity_id === "string" && opts.activity_id.trim() ? opts.activity_id.trim() : undefined;
   const activity = explicitId
@@ -2310,31 +2519,27 @@ function tryLaunchPartyExpedition(
     return undefined;
   }
 
-  const def = site === "mine" ? mineFloorDef(floor) : worldTreeFloorDef(floor);
+  const def = mineFloorDef(floor);
   if (!def) return fail(ctx, "探险楼层无效");
-  if (site === "world_tree") {
-    const wt = ensureWorldTree(world);
-    if (!wt.planted || wt.stage < 2 || floor > worldTreeMaxFloorForStage(wt.stage)) {
-      return fail(ctx, `世界树当前尚未开放第 ${floor} 层中空塔`);
-    }
-  }
 
-  const entrancePos = site === "mine" ? MINE_ENTRANCE_POS : WORLD_TREE_POS;
+  const entrancePos = MINE_ENTRANCE_POS;
   const walk = prepareWalk(bot.position, entrancePos);
-  if (!walk) return fail(ctx, site === "mine" ? "走不到矿洞入口" : "走不到世界树入口");
-  const totalMinutes = walk.minutes + def.minutes;
+  if (!walk) return fail(ctx, "走不到矿洞入口");
+  const callerPickLv = toolLevel(bot, "pickaxe");
+  const expeditionMinutes = pickaxeWorkMinutes(def.minutes, callerPickLv);
+  const totalMinutes = walk.minutes + expeditionMinutes;
   if (!plan.hasBudget(totalMinutes)) {
     return fail(ctx, `结伴出发需要 ${totalMinutes} 分钟，${budgetLeftText(plan, totalMinutes)}`, "下一轮再来");
   }
   const departAt = plan.cursor + walk.minutes;
 
   const checkEligibility = (member: Bot, isCaller: boolean): { ok: true } | { ok: false; reason: string } => {
-    const unlocked = site === "mine" ? (member.maxMineFloor ?? 0) + 1 : (member.maxTreeFloor ?? 0) + 1;
+    const unlocked = (member.maxMineFloor ?? 0) + 1;
     if (floor > unlocked) return { ok: false, reason: `尚未解锁第 ${floor} 层（当前可到第 ${unlocked} 层）` };
     if (!hasTool({ world, bot: member, plan }, "pickaxe")) return { ok: false, reason: "缺少矿镐" };
     const pickLv = toolLevel(member, "pickaxe");
     if (pickLv < def.minPickaxe) return { ok: false, reason: `矿镐等级不足（需 ${def.minPickaxe} 级，当前 ${pickLv} 级）` };
-    const needEnergy = (isCaller ? walk.energy : 0) + workCost(member, def.energy, world.day);
+    const needEnergy = (isCaller ? walk.energy : 0) + workCost(member, pickaxeDelveEnergy(def.energy, pickLv), world.day);
     if (member.energy < needEnergy) return { ok: false, reason: `体力不足（需 ${needEnergy}，当前 ${Math.round(member.energy)}）` };
     if (!isCaller) {
       if (member.asleep || member.inConversation) return { ok: false, reason: "正在休息或交谈中" };
@@ -2381,22 +2586,19 @@ function tryLaunchPartyExpedition(
   const partyMembers = eligible.slice(0, 4);
   const memberIds = partyMembers.map((m) => m.id);
   const runId = randomUUID();
-  const target = site === "mine" ? `mine_floor_${floor}` : `world_tree_floor_${floor}`;
+  const target = `mine_floor_${floor}`;
   const rosterLabel = partyMembers.map((m) => m.name).join("、");
-  const desc = site === "mine"
-    ? `与队友（${rosterLabel}）结伴深入矿洞第 ${floor} 层（${def.name}）`
-    : `与队友（${rosterLabel}）结伴攀登世界树第 ${floor} 层（${def.name}）`;
+  const desc = `与队友（${rosterLabel}）结伴深入矿洞第 ${floor} 层（${def.name}）`;
 
-  commitWalk(ctx, walk, site === "mine" ? "old_mine_entrance" : "world_tree", site === "mine" ? "走到矿洞入口集合" : "走到世界树入口集合");
-  const energyCost = workCost(bot, def.energy, world.day);
+  commitWalk(ctx, walk, "old_mine_entrance", "走到矿洞入口集合");
+  const energyCost = workCost(bot, pickaxeDelveEnergy(def.energy, callerPickLv), world.day);
   spendWork(bot, energyCost);
   const work = plan.push({
     type: "mine",
-    minutes: def.minutes,
+    minutes: expeditionMinutes,
     energyCost,
     target,
     args: {
-      ...(site === "world_tree" ? { tower: "world_tree" } : {}),
       floor,
       partyRunId: runId,
       partyActivityId: activity.id,
@@ -2408,7 +2610,7 @@ function tryLaunchPartyExpedition(
   // 同步排入已到场达标队友的探险动作（缺席者不扣资源、不排动作）
   for (const mate of partyMembers) {
     if (mate.id === bot.id) continue;
-    const mateCost = workCost(mate, def.energy, world.day);
+    const mateCost = workCost(mate, pickaxeDelveEnergy(def.energy, toolLevel(mate, "pickaxe")), world.day);
     spendWork(mate, mateCost);
     mate.position = { ...entrancePos };
     const mateAction = {
@@ -2419,7 +2621,6 @@ function tryLaunchPartyExpedition(
       target,
       position: { ...entrancePos },
       args: {
-        ...(site === "world_tree" ? { tower: "world_tree" } : {}),
         floor,
         partyRunId: runId,
         partyActivityId: activity.id,
@@ -2456,7 +2657,7 @@ function tryLaunchPartyExpedition(
   return ok(ctx, {
     结伴探险: true,
     队伍标识: runId,
-    地点: site === "mine" ? `矿洞第 ${floor} 层·${def.name}` : `世界树中空塔第 ${floor} 层·${def.name}`,
+    地点: `矿洞第 ${floor} 层·${def.name}`,
     出发队员: partyMembers.map((m) => ({ id: m.id, name: m.name })),
     ...(excluded.length ? { 未出发队员: excluded } : {}),
     完成时间: work.until,
@@ -2488,29 +2689,33 @@ function delveMine(
   if (pickaxe < def.minPickaxe) {
     return fail(ctx, `深入矿洞第 ${rawFloor} 层需要至少 ${def.minPickaxe} 级镐（当前 ${pickaxe} 级）`, "先去白石铁艺升级矿镐");
   }
-  const loot = def.loot.map(({ id, count }) => resourceItem(id, Math.ceil(count * miningYieldMultiplier(bot))).item);
+  const pickS = pickaxeSpec(pickaxe);
+  const lootMult = miningYieldMultiplier(bot) * pickS.delveLootMult;
+  const loot = def.loot.map(({ id, count }) => resourceItem(id, Math.ceil(count * lootMult)).item);
   if (!canAddItemsToBag(bot, loot)) {
     return fail(ctx, "背包装不下矿洞产物", "先存进农舍储物箱或整理背包");
   }
   const walk = prepareWalk(bot.position, MINE_ENTRANCE_POS);
   if (!walk) return fail(ctx, "走不到矿洞入口");
-  const warning = agendaWarning(ctx, walk.minutes + def.minutes, walk.path.at(-1) ?? ctx.bot.position);
+  const delveMinutes = pickaxeWorkMinutes(def.minutes, pickaxe);
+  const delveEnergy = workCost(bot, pickaxeDelveEnergy(def.energy, pickaxe), world.day);
+  const warning = agendaWarning(ctx, walk.minutes + delveMinutes, walk.path.at(-1) ?? ctx.bot.position);
   if (warning) return warning;
-  const minutes = walk.minutes + def.minutes;
+  const minutes = walk.minutes + delveMinutes;
   if (!plan.hasBudget(minutes)) {
     return fail(ctx, `走到矿洞再深入第 ${rawFloor} 层要 ${minutes} 分钟，${budgetLeftText(plan, minutes)}`, "下一轮再来");
   }
-  if (bot.energy < walk.energy + workCost(bot, def.energy, world.day)) {
-    return fail(ctx, `下第 ${rawFloor} 层需要 ${walk.energy + workCost(bot, def.energy, world.day)} 体力`, "先吃点东西或休息");
+  if (bot.energy < walk.energy + delveEnergy) {
+    return fail(ctx, `下第 ${rawFloor} 层需要 ${walk.energy + delveEnergy} 体力`, "先吃点东西或休息");
   }
 
   const preview = previewMineFloor(bot, rawFloor, world.day);
   commitWalk(ctx, walk, "old_mine_entrance", "走到矿洞入口");
-  const energyCost = workCost(bot, def.energy, world.day);
+  const energyCost = delveEnergy;
   spendWork(bot, energyCost);
   const work = plan.push({
     type: "mine",
-    minutes: def.minutes,
+    minutes: delveMinutes,
     energyCost,
     target: `mine_floor_${rawFloor}`,
     args: { floor: rawFloor },
@@ -2543,7 +2748,7 @@ export function toolEat(ctx: ToolCtx, args: { item?: string }, beforeMeal?:()=>v
   if (!items[0]) return fail(ctx, `背包里没有「${requested}」`, "看看背包");
   const item = items[0];
   if (item.id === "lumen_revive_elixir") {
-    return fail(ctx, "辉羽复苏剂是被动保命药，放背包即可在矿洞或世界树塔濒死时自动生效，无需手动服用");
+    return fail(ctx, "辉羽复苏剂是被动保命药，放背包即可在矿洞或年轮之梦濒死时自动生效，无需手动服用");
   }
   const entry = catalogItem(item.id, item.kind);
   const med = findWendyMedicine(item.id);
@@ -2561,8 +2766,15 @@ export function toolEat(ctx: ToolCtx, args: { item?: string }, beforeMeal?:()=>v
   const energyGainRaw = entry
     ? entry.energyGain
     : (rawProduce ? 8 : item.kind === "food" ? 10 : undefined);
-  const energyGain = scaleRecoveryByQuality(energyGainRaw, quality);
-  const hpGain = scaleRecoveryByQuality(entry?.hpGain, quality);
+  const explorer = bot.research?.adventure;
+  const fortified = !med && explorer?.spec==="explorer" && explorer.level>=4 &&
+    (world.townLife.shallow?.miners[bot.id]?.at || world.townProjects?.worldTree?.dream?.run?.players[bot.id]);
+  const recover=(amount:number|undefined)=>{
+    const n=scaleRecoveryByQuality(amount,quality);
+    return fortified && n && n>0 ? Math.round(n*1.15) : n;
+  };
+  const energyGain = recover(energyGainRaw);
+  const hpGain = recover(entry?.hpGain);
 
   bot.hunger = Math.min(100, bot.hunger + hungerGain);
   if (energyGain !== undefined) bot.energy = Math.min(100, bot.energy + energyGain);
@@ -2633,7 +2845,7 @@ function watchTV(ctx:ToolCtx,args:Record<string,unknown>):ToolResult{
   const {world,bot,plan}=ctx;
   if(ctx.chatOnly)return fail(ctx,"生活决策时再看电视");
   if(args.action==="list")return ok(ctx,{今日:tvSchedule(world,bot),
-    回看:availableShows(world.day).map(e=>({episode:e.id,栏目:channels[e.channel],标题:e.title,简介:e.preview,已看:bot.knowledge.has("tv:"+e.id)}))});
+    回看:showsFor(world).map(e=>({episode:e.id,栏目:channels[e.channel],标题:e.title,简介:e.preview,已看:bot.knowledge.has("tv:"+e.id)}))});
   if(args.action!==undefined && !["watch","replay"].includes(String(args.action)))return fail(ctx,"请选择 list、watch 或 replay");
   const show=episode(world,bot,args);
   if(!show)return fail(ctx,"尚未播出或找不到节目","watch_tv(action=list) 查看今日节目和回看编号");
@@ -2838,7 +3050,7 @@ export function toolShop(
 //   城镇的存在感来自这种具体的空间记忆。
 // ============================================================
 
-type VisitArgs = { site_map?:string; building_id?:string; recipient?:string; slot?:string; place?: string; action?: string; item?: string; count?: number; items?: Array<{ item: string; count?: number }>; gold?: number; floor?: number; text?: string; notice_id?: string; activity_id?: string; solo_ok?: boolean; confirm?: boolean; teacher?: string; hairStyle?: string; hairColor?: string; x?: number; y?: number };
+type VisitArgs = { max_gold?: number; memo?: string; site_map?:string; building_id?:string; recipient?:string; slot?:string; place?: string; action?: string; item?: string; count?: number; items?: Array<{ item: string; count?: number }>; gold?: number; floor?: number; text?: string; notice_id?: string; activity_id?: string; solo_ok?: boolean; confirm?: boolean; teacher?: string; hairStyle?: string; hairColor?: string; x?: number; y?: number };
 
 type CounterOffer = {
   id: string; bot: Bot; at: number; shop: ItemShop | "marnie_ranch"; seller: string;
@@ -2919,7 +3131,14 @@ function counterMenu(ctx: ToolCtx, seller: string) {
   return { shop, products, multiplier };
 }
 
+import { designs, quoteHeritage, finishHeritage, heritageList, springHint, springOpen, type HeritageOrder } from "../core/heritage.ts";
 export function toolVisit(ctx: ToolCtx, args: VisitArgs & { quote?: string }): ToolResult {
+  if(args.max_gold!==undefined && (!Number.isSafeInteger(args.max_gold)||args.max_gold<0||args.action!=="buy"||
+      !Array.isArray(args.items)||!args.items.length||args.quote))
+    return fail(ctx,"max_gold 仅用于批量采购，填非负整数金币");
+  if(args.action==="buy" && Array.isArray(args.items) && (args.items.length>12||
+    args.items.some(i=>!i?.item?.trim?.()||!Number.isSafeInteger(i.count??1)||(i.count??1)<1)))
+    return fail(ctx,"采购清单最多 12 项，每项需要商品名和正整数数量；整单未购买");
   if (args.quote !== undefined) {
     const offer = counterOffers.get(ctx.plan);
     if (!offer || offer.bot !== ctx.bot || offer.id !== args.quote || offer.at !== ctx.plan.cursor ||
@@ -3057,6 +3276,7 @@ function visitWeekendMarket(ctx: ToolCtx, args: VisitArgs): ToolResult {
       totalPrice += price;
       planned.push({ deal, count: reqCount, item, price });
     }
+    if(args.max_gold!==undefined && totalPrice>args.max_gold)return fail(ctx,`合计 ${totalPrice} G，超出预算 ${args.max_gold} G，整单未购买`);
     if (bot.wallet < totalPrice) {
       return fail(ctx, `钱不够：本次采购共需 ${totalPrice} G，你只有 ${bot.wallet} G`);
     }
@@ -3886,6 +4106,7 @@ function visitMailbox(ctx: ToolCtx, args: VisitArgs): ToolResult {
       未领附件数: unclaimedMailCount(world, bot.id),
       信件: mails.map((m) => ({
         ...(m.recipeId ? { 食谱附件: catalogItem(m.recipeId)?.name } : {}),
+        ...(m.saltPortions ? { 已存入共用调料槽: `盐×${m.saltPortions}` } : {}),
         id: m.id,
         第几天: m.day,
         寄件人: m.fromName,
@@ -4001,6 +4222,32 @@ function visitCommission(ctx: ToolCtx, args: VisitArgs): ToolResult {
 
 function visit(ctx: ToolCtx, args: VisitArgs): ToolResult {
   const { bot, plan } = ctx;
+  if(args.place==="农舍典藏"||args.place==="小镇奇观"||args.place==="万愿之泉"){
+    const {world}=ctx;
+    const art=args.place==="农舍典藏";
+    if(art?!world.farmUpgrades.includes("house_upgrade"):!springOpen(world))
+      return fail(ctx,art?"升级农舍后开放":"世界树七阶次日开放万愿之泉");
+    if(!args.action||args.action==="browse")return ok(ctx,{
+      地点:art?"木木木匠铺":springHint,
+      登记册:heritageList(world.townProjects,art),
+      办理:"visit 同地点 action=contribute，item 填全名。个人金币、背包和农舍箱材料一次交齐，缺一不扣。"+(art?"recipient 填居民姓名，默认自己；text 可题词80字。":"省略 gold 即付全款。")
+    });
+    const d=designs.find(x=>x.art===art&&(x.name===args.item||x.id===args.item));
+    if(args.action!=="contribute"||!d)return fail(ctx,"请 browse 查看登记册，再用 contribute 和 item 指定名称");
+    const recipient=args.recipient?[...world.bots.values()].find(b=>b.id===args.recipient||b.name===args.recipient):bot;
+    if(!recipient)return fail(ctx,"找不到受赠居民");
+    const order:HeritageOrder={kind:"heritage",design:d.id,gold:args.gold,recipient:recipient.id,text:args.text};
+    const bill=quoteHeritage(world,bot,order);
+    if(typeof bill==="string")return fail(ctx,bill);
+    const destination=art?"木木木匠铺":"万愿之泉";
+    const walk=prepareWalk(bot.position,art?{map:"town",...findPlace("shop_carpenter")!.door}:{map:"forest",x:38,y:31});
+    if(!walk||!plan.hasBudget(walk.minutes+15)||bot.energy<walk.energy)return fail(ctx,"暂时无法前往"+destination);
+    commitWalk(ctx,walk,d.id,"前往"+destination);
+    const a=plan.push({type:"landmark",minutes:15,target:d.id,args:{action:"contribute"},desc:destination+" · "+d.name,interaction:order});
+    const deferred=world.isPlanActive(plan);
+    if(!deferred)finishHeritage(world,bot,a);
+    return ok(ctx,{项目:d.name,个人款:bill.gold,材料:bill.takes.map(t=>t.stack.name+"×"+t.count),状态:deferred?"抵达再核算":a.desc});
+  }
 
   const rawName = String(args.place ?? "").trim();
   const cleanName = rawName.replace(/（室内）$|门口$/u, "").trim();
@@ -4167,9 +4414,10 @@ function visitLibraryService(
       books: BOOKS.map(({ id, title }) => ({ id, title, 已读: bot.knowledge.has(`book:${id}`) })),
       选书参数: `使用 visit(place="${place.name}", action="read", item="书名或书目 id") 指定阅读；不填 item 查看书目`,
       research: researchSummary(world, bot),
+      大师能力: MASTERIES.filter(m=>RESEARCH_SPECS.some(s=>s.id===m.spec && bot.research?.[s.domain].spec===s.id)),
       可选流派: RESEARCH_SPECS.map((s) => ({ id: s.id, 学科: s.domain, 名称: s.name, 效果: s.desc })),
       提示: libDone
-        ? "可用 action='choose' 结题或花 500 G 重选流派；可用 action='appraise' 鉴定古物（如奇异种子）"
+        ? `choose 指定流派或大师名称，首次免费，改流派 ${RESPEC_COST} G 并清除大师，改大师 ${MASTERY_COST} G；appraise 鉴定古物`
         : "完成「翻新石砖图书馆」重建工程后，可结题选流派、重选流派、鉴定古物并显现工程科",
       scheduled: true,
     });
@@ -4182,7 +4430,7 @@ function visitLibraryService(
     }
     const seed = bot.bag.find((i) => i.id === "strange_seed" && i.count > 0);
     if (!seed) {
-      return fail(ctx, "背包里没有「奇异种子」", "击败矿洞第 12 层 BOSS 海沟热泉鳗后可首次获得");
+      return fail(ctx, "背包里没有「奇异种子」", "击败海沟根室的 海沟热泉鳗后可首次获得");
     }
     if (!libDone) {
       return fail(ctx, "图书馆藏书尚残缺，薇拉暂时查不出奇异种子的来历（须先完成「翻新石砖图书馆」工程）");
@@ -4215,7 +4463,8 @@ function visitLibraryService(
       return fail(ctx, "石砖图书馆尚未翻新，薇拉的结题档案室暂未开放", "先完成三大工程旁的「翻新石砖图书馆」");
     }
     const specQuery = String(args.item ?? "").trim();
-    const spec = findResearchSpec(specQuery);
+    const mastery = MASTERIES.find(m=>m.id===specQuery || m.name===specQuery);
+    const spec = mastery ? RESEARCH_SPECS.find(s=>s.id===mastery.spec) : findResearchSpec(specQuery);
     if (!spec) {
       return fail(ctx, "请指定要结题选定的流派名称或 ID", `可选：${RESEARCH_SPECS.map((s) => `${s.name}(${s.id})`).join("、")}`);
     }
@@ -4224,12 +4473,15 @@ function visitLibraryService(
     if (prog.level < 3) {
       return fail(ctx, `你的「${domainName}」尚未达到 3 阶（当前 ${prog.level} 阶，心得 ${prog.xp}/${LEVEL_THRESHOLDS[3]}），暂不能结题`);
     }
-    if (prog.spec === spec.id) {
+    if (mastery && (prog.level < 5 || prog.spec !== spec.id)) return fail(ctx, `需先达到五阶并选择「${spec.name}」`);
+    if (mastery && prog.mastery === mastery.id) return fail(ctx,"已经掌握该大师能力");
+    if (!mastery && prog.spec === spec.id) {
       return fail(ctx, `你在「${domainName}」已经选定了「${spec.name}」`);
     }
-    const isRespec = prog.spec !== undefined;
-    if (isRespec && bot.wallet < RESPEC_COST) {
-      return fail(ctx, `更换流派需要 ${RESPEC_COST} G 档案重构费，你只有 ${bot.wallet} G`);
+    const isRespec = mastery ? !!prog.mastery : !!prog.spec;
+    const fee = mastery ? MASTERY_COST : RESPEC_COST;
+    if (isRespec && bot.wallet < fee) {
+      return fail(ctx, `改选需要 ${fee} G 档案重构费，你只有 ${bot.wallet} G`);
     }
     const walk = prepareWalk(bot.position, place.position);
     if (!walk) return fail(ctx, `到不了${place.name}`);
@@ -4237,9 +4489,11 @@ function visitLibraryService(
     if (!plan.hasBudget(total)) return fail(ctx, `走过去办理结题要 ${total} 分钟，${budgetLeftText(plan, total)}`, "下一轮再来");
     if (bot.energy < walk.energy) return fail(ctx, "体力不够走过去了", "先休息");
     commitWalk(ctx, walk, place.id, `走到${place.name}`);
-    if (isRespec) bot.wallet -= RESPEC_COST;
+    if (isRespec) bot.wallet -= fee;
+    if (mastery) prog.mastery = mastery.id;
+    else delete prog.mastery;
     prog.spec = spec.id;
-    const desc = isRespec
+    const desc = mastery ? `在图书馆选定「${mastery.name}」${isRespec ? "，花费"+fee+" G" : ""}` : isRespec
       ? `花费 ${RESPEC_COST} G 在图书馆把「${domainName}」流派改选为「${spec.name}」`
       : `在图书馆完成「${domainName}」3 阶结题，选定流派「${spec.name}」`;
     remember(bot, plan.cursor + 15, desc, 8);
@@ -4249,13 +4503,14 @@ function visitLibraryService(
       在: place.name,
       学科: domainName,
       流派: spec.name,
-      效果: spec.desc,
-      ...(isRespec ? { 改流派费用: `${RESPEC_COST} G` } : {}),
+      效果: mastery?.desc ?? spec.desc,
+      ...(mastery ? {大师:mastery.name} : {}),
+      ...(isRespec ? { [mastery?"改大师费用":"改流派费用"]: `${fee} G` } : {}),
       scheduled: true,
     });
   }
 
-  return fail(ctx, "图书馆支持 read 读书、browse 查研究进度、choose 结题/改选流派、appraise 鉴定奇异种子");
+  return fail(ctx, "图书馆支持 read 读书、browse 查研究进度、choose 三阶选专精、五阶选大师或改选、appraise 鉴定奇异种子");
 }
 
 function visitLandmark(ctx: ToolCtx, place: NonNullable<ReturnType<typeof findLandmark>>,
@@ -4469,6 +4724,7 @@ export function toolTalk(ctx: ToolCtx, args: Record<string, unknown>, npcLlm?: L
   };
   if (args.thread_id === undefined && Array.isArray(args.to) &&
     args.to.length === 1 && typeof args.to[0] === "string" && !world.bots.has(resolveBotRecipient(args.to[0]))) {
+      if(world.townLife.shallow?.miners[bot.id]?.at)return fail(ctx,"井下只能远程联系同住居民");
     const npc = findNpc(world, args.to[0]);
     if (npc) {
       if (npc.away) {
@@ -4497,6 +4753,19 @@ export function toolTalk(ctx: ToolCtx, args: Record<string, unknown>, npcLlm?: L
       // 未传 text 触发第一句开场白时优先使用手写原声台词（staticTalkLine），既原汁原味又可作为后续 LLM 续聊的 1-shot 语气示范
       let offer: CounterOffer | undefined;
       let desk: ReturnType<typeof merchantDesk>;
+      if ((ctx.casualCaller || ctx.casualPreview) && args.casual===true && text && !draft && at>world.time &&
+          !currentCounterOffer(plan) && !/[?？]/u.test(text)) {
+        const exchange:NpcExchange={kind:"npc-exchange",casual:true,npcId:npc.id,botText:text,
+          diary:"与"+npc.name+"交谈，我说：「"+text+"」"};
+        const encounter=npc.memoryCounters[bot.id]?.encounter;
+        const turnNumber=encounter && at-encounter.startedAt<60 ? encounter.turnCount+1 : 1;
+        if (turnNumber>MAX_NPC_TALK_TURNS || plan.actions.some(a=>a.interaction?.kind==="npc-exchange" && a.interaction.npcId===npc.id))
+          return fail(ctx,"本次相遇已有对话，请稍后再聊");
+        recordNpcExchange(ctx,exchange);
+        if (ctx.casualCaller) prepareSmallTalk(exchange,generateNpcReply({world,npc:projectedNpc,bot,botText:text,turnNumber,
+          maxTurns:MAX_NPC_TALK_TURNS,llm:ctx.casualCaller,at}));
+        return ok(ctx,{scheduled:true,提示:"到场再听回应。只安排不依赖答复的行动。"});
+      }
       counterOffers.delete(plan);
       const pending = talkToNpc(world, npc, bot, at, text ?? "", npcLlm && text
         ? (turnNumber, gift) => {
@@ -4629,7 +4898,7 @@ export function toolTalk(ctx: ToolCtx, args: Record<string, unknown>, npcLlm?: L
       a.interaction.recipients.some((id) => recipients.includes(id)),
   );
   if (alreadyTalkedThisTurn) {
-    return fail(ctx, "本轮已经给这位搭档排过一条传话了，请等对方回应或下一轮再发，不要同一轮连发多条刷屏");
+    return { ...fail(ctx, "本轮已给这位搭档排过传话，请等下一轮再联系。"), queuedContact: true };
   }
   const inPerson = recipients.every((id) => {
     const peer = world.bots.get(id);
@@ -4647,7 +4916,7 @@ export function toolTalk(ctx: ToolCtx, args: Record<string, unknown>, npcLlm?: L
   plan.push({ type: "talk", minutes: TIME_COST.talk, target: threadId, desc: inPerson ? "和邻居说话" : "给搭档远程传话",
     interaction: { kind: "talk", text, tone, threadId, recipients, replyAt: reusableOpenThread?.turns.length,
       ...(draft ? { commitment: draft } : {}) } });
-  return ok(ctx, { scheduled: true, thread_id: threadId, 方式: inPerson ? "面对面" : "远程传话" });
+  return ok(ctx, { scheduled: true, thread_id: threadId, 方式: inPerson ? "面对面" : "远程传话", 提示: "本轮已安排传话，不要再向同一人发消息；可继续其他行动或 done 等回复。" });
 }
 
 function toolCompleteCommitment(ctx: ToolCtx, args: Record<string, unknown>): ToolResult {
@@ -4892,7 +5161,7 @@ function handleRecipeTeaching(
   const virtualBag = bot.bag.map((it) => ({ ...it }));
   virtualBag[bagIdx]!.count -= 1;
   const cleanedBag = virtualBag.filter((it) => it.count > 0);
-  if (!canAddItemStack(cleanedBag, giftDish, bagCapacity(bot))) {
+  if (!canAddItemStack(cleanedBag, giftDish, bagCapacity(bot),bot.materialPouch)) {
     return fail(ctx, "背包装不下现场做好的成品", "先腾出一格背包空间再来请教");
   }
 
@@ -5030,7 +5299,7 @@ function visitShop(
 
   // ---------- 买 ----------
   if (Array.isArray(args.items) && args.items.length > 0) {
-    const entries = args.items.slice(0, 12);
+    const entries = args.items;
     const resolved: Array<{
       kind: "bag" | "pantry";
       label: string;
@@ -5089,6 +5358,7 @@ function visitShop(
     const generalDiscount = npcFriendshipDiscount(world, bot, ["npc_01", "npc_02"]);
     const rawTotalPrice = resolved.reduce((sum, r) => sum + r.price, 0);
     const totalPrice = discountedPrice(rawTotalPrice, generalDiscount.multiplier);
+    if(args.max_gold!==undefined && totalPrice>args.max_gold)return fail(ctx,`合计 ${totalPrice} G，超出预算 ${args.max_gold} G，整单未购买`);
     if (bot.wallet < totalPrice) {
       return fail(ctx, `钱不够：这批商品共需 ${totalPrice} G，你只有 ${bot.wallet} G`, "减少数量或先卖点东西");
     }
@@ -5624,8 +5894,8 @@ function shopAction(ctx: ToolCtx, place: TownPlace, arrive: () => void, args: Re
 }
 
 const TOOL_NAMES = {
-  wateringCan: "水壶", hoe: "锄头", pickaxe: "镐", fishingRod: "钓竿",
-} satisfies Record<Exclude<keyof ToolLevels, "axe">, string>;
+  wateringCan: "水壶", hoe: "锄头", pickaxe: "镐", fishingRod: "钓竿", axe: "斧头",
+} satisfies Record<keyof ToolLevels, string>;
 const TOOL_IDS = Object.keys(TOOL_NAMES) as Array<keyof typeof TOOL_NAMES>;
 import { UPGRADE_RECIPES, PEN_QUOTES } from "../data/workshop-prices.ts";
 
@@ -5671,7 +5941,16 @@ function visitBlacksmith(ctx: ToolCtx, place: TownPlace, args: { action?: string
     return ok(ctx, {
       在: place.name,
       好友折扣: smithDiscount.label,
-      工具: TOOL_IDS.map((id) => ({ id, 名称: TOOL_NAMES[id], 等级: toolLevel(bot, id) })),
+      工具: TOOL_IDS.map((id) => {
+        const lv = toolLevel(bot, id);
+        const next = lv < 7 ? (lv + 1) as ToolTier : undefined;
+        return {
+          id,
+          名称: TOOL_NAMES[id],
+          等级: lv,
+          下级提升: next ? toolUpgradeHighlight(id, next) : "已满级",
+        };
+      }),
       配方: UPGRADE_RECIPES.map((r) => `${r.from} → ${r.to} 级（${r.material}）：${r.price} G + ${r.ore}×${r.count}`),
       备料: nextToolNeeds(world, bot),
       装备: {
@@ -5684,6 +5963,11 @@ function visitBlacksmith(ctx: ToolCtx, place: TownPlace, args: { action?: string
         等级: `${g.from} → ${g.to} 级`,
         配方: gearCostText(g),
       })),
+      ...(world.townLife.shallow?{远征装备:kitRecipes.map(r=>({
+        名称:r.name,价格:discountedPrice(r.price,smithDiscount.multiplier),材料:formatCostMaterials(r.materials),用途:r.effect,图纸:r.plan
+      }))}:{}),
+      ...(world.townLife.shallow?{浅岩武器:{已解锁:world.townLife.shallow.miners[bot.id]?.unlocked??["长剑"],
+        锻造:"upgrade 填双刃、战锤或长枪，每种铜锭1、"+discountedPrice(150,smithDiscount.multiplier)+"G。共享武器等级，值班室或修好的营地换装。"}}:{}),
       鱼笼与湖区构件: {
         海洋鱼笼: seaCost
           ? `当前 ${state.seaTrapLevel} 级 → ${seaCost.nextLevel} 级：${seaCost.gold} G + ${formatCostMaterials(seaCost.materials)}`
@@ -5718,6 +6002,42 @@ function visitBlacksmith(ctx: ToolCtx, place: TownPlace, args: { action?: string
   }
 
   // 优先检查武器 / 护戒锻造
+  const zone=world.townLife.shallow;
+  const style=weapons.find(x=>x===name);
+  const kit=kitRecipes.find(r=>r.name===name);
+  if(zone&&kit){
+    const recipe=kit;
+    const m=zone.miners[bot.id];
+    if(!m?.kit)return fail(ctx,"先到浅岩升降梯免费领矿灯和素材袋");
+    if(m.collection?.includes(name)||name==="矿工徽章"&&m.badgeOwned)return fail(ctx,"已经收藏"+name);
+    if(recipe.plan&&!m.plans?.includes(recipe.plan)&&!(name==="矿工徽章"&&m.badgePlan)&&
+      !(name==="守望者徽记"&&m.cleared)&&name!=="萤光矿灯")return fail(ctx,"需要先"+recipe.plan);
+    const price=discountedPrice(recipe.price,smithDiscount.multiplier);
+    const costs=Object.entries(recipe.materials).map(([id,n])=>({n,stacks:bot.bag.filter(x=>x.id===id)}));
+    if(bot.wallet<price||costs.some(x=>stackCount(x.stacks)<x.n))
+      return fail(ctx,"需要"+formatCostMaterials(recipe.materials)+" "+price+"G");
+    const item=recipe.consumable?itemStack(catalogItem(recipe.consumable)!,1):undefined;
+    if(item&&!canAddToBag(bot,item))return fail(ctx,"背包装不下"+name);
+    shopAction(ctx,place,arrive,{action:"upgrade",item:name,price},"在白石铁艺取得"+name);
+    for(const x of costs)removeFromBag(bot,x.stacks,x.n);
+    bot.wallet-=price;
+    if(item)addToBag(bot,item);
+    else if(name==="矿工徽章")m.badgeOwned=true;
+    else (m.collection??=[]).push(name);
+    return ok(ctx,{取得:name,花费:price,用途:recipe.effect,提示:"饰品在家、值班室或修好的营地佩戴；工具随身生效"});
+  }
+  if(zone&&style&&style!=="长剑"){
+    const price=discountedPrice(150,smithDiscount.multiplier);
+    const bars=bot.bag.filter(x=>x.id==="copper_bar"&&x.count>0);
+    if(zone.miners[bot.id]?.unlocked?.includes(style))return fail(ctx,"已解锁，去值班室或修好的营地换装");
+    if(bot.wallet<price||!bars.length)return fail(ctx,"需要铜锭1和"+price+"G");
+    shopAction(ctx,place,arrive,{action:"upgrade",item:style,price},"在白石铁艺锻造了"+style);
+    const miner=zone.miners[bot.id]??={rev:0,kit:false,seen:[],tips:[]};
+    (miner.unlocked??=["长剑"]).push(style);
+    bot.wallet-=price;
+    removeFromBag(bot,bars,1);
+    return ok(ctx,{永久解锁:style,花费:price,提示:"前往浅岩值班室换装，武器共享等级"});
+  }
   const gearSlot: "weapon" | "armor" | undefined =
     ["weapon", "武器", "剑", "铜剑", "铁剑", "精钢长剑", "高压铜巨剑", "黑曜战刃", "辉金圣剑"].includes(name) ? "weapon"
     : ["ring", "戒指", "护戒", "铜护戒", "铁护戒", "石英护佑戒", "高压铜护戒", "黑曜壁垒戒", "辉金穹顶戒", "armor", "防具", "护甲", "皮甲", "铜鳞甲", "铁板甲"].includes(name) ? "armor"
@@ -5802,8 +6122,12 @@ function visitBlacksmith(ctx: ToolCtx, place: TownPlace, args: { action?: string
     return ok(ctx, { 在: place.name, 锻造了: `${autoRecipe.name}×1`, 花了: costText });
   }
 
-  const tool = name === "镐子" ? "pickaxe" : TOOL_IDS.find((id) => id.toLowerCase() === name || TOOL_NAMES[id] === name);
-  if (!tool) return fail(ctx, "请指定要升级的工具、装备或鱼笼", "可选：水壶、锄头、镐、钓竿、武器(weapon)、护戒(ring)、海洋鱼笼、淡水鱼笼、湖区诱鱼灯柱");
+  const tool = name === "镐子"
+    ? "pickaxe"
+    : name === "斧" || name === "斧子"
+      ? "axe"
+      : TOOL_IDS.find((id) => id.toLowerCase() === name || TOOL_NAMES[id] === name);
+  if (!tool) return fail(ctx, "请指定要升级的工具、装备或鱼笼", "可选：水壶、锄头、镐、钓竿、斧头、武器(weapon)、护戒(ring)、海洋鱼笼、淡水鱼笼、湖区诱鱼灯柱");
   const level = toolLevel(bot, tool);
   const recipe = UPGRADE_RECIPES.find((entry) => entry.from === level);
   if (!recipe) return fail(ctx, `${TOOL_NAMES[tool]}已经是最高等级（7 级）`);
@@ -5816,7 +6140,12 @@ function visitBlacksmith(ctx: ToolCtx, place: TownPlace, args: { action?: string
   removeFromBag(bot, ore, recipe.count);
   bot.wallet -= recipe.price;
   bot.tools = { ...DEFAULT_TOOL_LEVELS, ...bot.tools, [tool]: recipe.to };
-  return ok(ctx, { 在: place.name, 升级了: label, 花了: `${recipe.price} G + ${recipe.ore}×${recipe.count}` });
+  return ok(ctx, {
+    在: place.name,
+    升级了: label,
+    提升: toolUpgradeHighlight(tool, recipe.to),
+    花了: `${recipe.price} G + ${recipe.ore}×${recipe.count}`,
+  });
 }
 
 const FARM_PROJECTS: ReadonlyArray<{
@@ -5828,7 +6157,7 @@ const FARM_PROJECTS: ReadonlyArray<{
 }> = [
   { id: "cottage", name: "独居小屋", price: 700, materials: { wood: 20, stone: 10 }, effect: "从共享农舍搬入独居小屋" },
   { id: "house_upgrade", name: "农舍暖炉扩建", price: 500, materials: { wood: 12, stone: 6 }, effect: "饥饿入睡时次晨多恢复 15 点体力，最多 100；农舍槽位 +4" },
-  { id: "water_cistern", name: "农田蓄水池", price: 350, materials: { stone: 8, wood: 4 }, effect: "浇水每格少用 1 体力，最低 1" },
+  { id: "water_cistern", name: "农田蓄水池", price: 350, materials: { stone: 8, wood: 4 }, effect: "田边就近补水（水壶中途补水由 6 分缩至 2 分），且浇水每格额外省 0.25 体力（最低 0.25，与高阶水壶叠加）" },
   { id: "workshop", name: "工坊棚", price: 650, materials: { wood: 18, stone: 12 }, effect: "在农场自选一块 6×4 空地铺设半透明工坊棚（24 格 = 12 槽，1 槽机占 1×2、2 槽机占 2×2 自动重排，可建多座）" },
   { id: "chest_upgrade", name: "1 级铁木加固储物箱", price: 1000, materials: { wood: 30, copper_bar: 5, iron_bar: 5 }, effect: "农舍储物箱从 36 格扩容至 72 格" },
   { id: "chest_upgrade_2", name: "2 级精铸金库储物箱", price: 3000, materials: { wood: 50, gold_bar: 5, pressurized_copper_bar: 5 }, effect: `农舍储物箱从 72 格扩容至 ${CHEST_TIER2_CAPACITY} 格` },
@@ -5879,6 +6208,7 @@ function visitCarpenter(ctx: ToolCtx, place: TownPlace, args: VisitArgs, arrive:
     return ok(ctx, {
       在: place.name,
       好友折扣: carpDiscount.label,
+      农舍典藏:world.farmUpgrades.includes("house_upgrade")?"visit(place='农舍典藏',action='browse') 可定制艺术品，自藏或赠给同伴，附80字以内题词。":"扩建农舍可增设床位、升级灶台并开放典藏柜与艺术品定制。",
       项目: FARM_PROJECTS.map((project) => ({
         id: project.id, 名称: project.name, 价格: projectCost(project), 效果: project.effect,
         状态: projectStatus(project.id),
@@ -6274,7 +6604,8 @@ function handleTrapUpgrade(
   else state.lakeTrapLevel = cost.nextLevel;
   const costText = `${cost.gold} G + ${formatCostMaterials(cost.materials)}`;
   const desc = `在${placeLabel}将${label}升到 ${cost.nextLevel} 级`;
-  remember(bot, plan.cursor + 20, `${desc}（每日可捕 ${trapDailyCatchCount(cost.nextLevel)} 条）`, 6);
+  const forecast=trapForecast(state,world,kind);
+  remember(bot, plan.cursor + 20, `${desc}（容量 ${forecast.capacity} 条，满笼后暂停收鱼）`, 6);
   world.log("action", desc, bot.name);
   enqueueMail(world, {
     day: world.day + 1,
@@ -6293,7 +6624,8 @@ function handleTrapUpgrade(
   return ok(ctx, {
     在: placeLabel,
     升级了: `${label} ${current} → ${cost.nextLevel} 级`,
-    每日捕获量: `${trapDailyCatchCount(cost.nextLevel)} 条/天`,
+    每日捕获量: `下次清晨预计 ${forecast.daily} 条，按当前余量可收 ${forecast.next} 条`,
+    容量:forecast.capacity,
     花了: costText,
   });
 }
@@ -6451,7 +6783,9 @@ function visitFishTrap(ctx: ToolCtx, kind: "sea" | "lake", args: VisitArgs): Too
     return ok(ctx, {
       设施: label,
       等级: level,
-      每日捕获量: trapDailyCatchCount(level),
+      每日捕获量: trapForecast(state,world,kind).daily,
+      容量:trapForecast(state,world,kind).capacity,
+      按当前余量可收:trapForecast(state,world,kind).next,
       待收取: bucket.map((i) => `${i.name}×${i.count}`),
       下级升级费用: `${nextCost.gold} G + ${formatCostMaterials(nextCost.materials)}（瓦特工坊或白石铁艺均可升级）`,
     });
@@ -6526,6 +6860,54 @@ function checkAndPayCost(
       for (const { stacks, need } of matChecks) removeFromBag(bot, stacks, need);
     },
   };
+}
+
+// 梦境材料的培育价值独立于商店回收价。
+import {dreamNutrients,nutrientHint,nutrientQuote} from "../core/tree-nutrients.ts";
+
+function planTreeNutrients(
+  ctx: ToolCtx,
+  requiredValue: number,
+  currentCredit: number,
+  offers: VisitArgs["items"],
+): { ok: true; used: Array<{ item: Item; count: number }>; suppliedValue: number; remainingCredit: number } | ToolFailure {
+  const need = Math.max(0, requiredValue - currentCredit);
+  const stacks: Array<{ item: Item; count: number; unitValue: number }> = [];
+  for (const offer of offers ?? []) {
+    const held = ctx.bot.bag.find(item => item.id === offer.item || item.name === offer.item);
+    const entry = held ?? catalogItem(offer.item);
+    if (!entry) {
+      return fail(ctx, `背包中找不到「${offer.item}」，请查看世界树的背包报价`);
+    }
+    const count = Math.max(0, Math.floor(offer.count ?? 1));
+    const heldStacks = ctx.bot.bag.filter(item => item.id === entry.id && item.kind === entry.kind && nutrientQuote(item,ctx.world.day)>0);
+    if(!heldStacks.length)return fail(ctx,"「"+entry.name+"」不在背包中或不能作为世界树培育养分");
+    if (!count || stackCount(heldStacks) < count) return fail(ctx, `背包中的「${entry.name}」不足 ${count} 份`);
+    if (stacks.some(s => s.item.id === entry.id)) return fail(ctx, `「${entry.name}」重复填写了，请合并数量`);
+    let left=count;
+    for (const item of heldStacks) {
+      const unitValue = nutrientQuote(item,ctx.world.day);
+      if (unitValue <= 0) return fail(ctx, `「${entry.name}」没有基础出售价值，不能抵作树养分`);
+      const take=Math.min(left,item.count);
+      stacks.push({item,count:take,unitValue});
+      left-=take;
+      if (!left) break;
+    }
+  }
+  let value = 0;
+  const used: Array<{ item: Item; count: number }> = [];
+  for (const stack of stacks) {
+    const count = Math.min(stack.count, Math.max(0, Math.ceil((need - value) / Math.max(1, stack.unitValue))));
+    if (!count) continue;
+    value += count * stack.unitValue;
+    used.push({ item: stack.item, count });
+    if (value >= need) break;
+  }
+  if (value < need) {
+    return fail(ctx, `本次还需提交价值 ${need} G 的培育养分（现有抵扣余额 ${currentCredit} G；当前所选物品价值 ${value} G）`, nutrientHint(ctx.world.day)+" 用 browse 查背包逐摞报价，再用 items 指定物品和数量。");
+  }
+  const remainingCredit = currentCredit + value - requiredValue;
+  return { ok: true, used, suppliedValue: value, remainingCredit };
 }
 
 function visitAquaculture(ctx: ToolCtx, water: "sea" | "lake", args: VisitArgs): ToolResult {
@@ -6835,7 +7217,7 @@ function visitYelinCabin(ctx: ToolCtx, args: VisitArgs): ToolResult {
     return fail(ctx, "巡林员木屋支持 browse 查看兑换，或 action='buy' 兑换「树灵培育剂」");
   }
   if (!appraised && !wt.planted) {
-    return fail(ctx, "叶琳还不能调配世界树培育素材", "先击败矿洞第 12 层 BOSS 取得「奇异种子」，并在翻新后的图书馆完成鉴定");
+    return fail(ctx, "叶琳还不能调配世界树培育素材", "先击败海沟根室的热泉鳗 取得「奇异种子」，并在翻新后的图书馆完成鉴定");
   }
   const itemQuery = String(args.item ?? "").trim().toLowerCase();
   if (itemQuery && !["树灵培育剂", "魔法培育素材", "世界树培育剂", "培育剂", "world_tree_catalyst"].includes(itemQuery)) {
@@ -6870,11 +7252,79 @@ function visitYelinCabin(ctx: ToolCtx, args: VisitArgs): ToolResult {
   });
 }
 
+import { dreamOptions, dreamChoice, writeDreamJournal, releaseMeteor } from "../core/tree-dream.ts";
+
 function visitWorldTree(ctx: ToolCtx, args: VisitArgs): ToolResult {
   const { bot, world, plan } = ctx;
   const action = String(args.action ?? "browse").toLowerCase();
   const summary = worldTreeSummary(world);
   const wt = ensureWorldTree(world);
+  const archive = wt.dreamJournals?.[bot.id] ?? [];
+  if(action==="browse"&&args.text==="生物志")return ok(ctx,{世界树生物志:dreamGuide(wt.dreamFauna,bot.id),总数:15});
+  if(action==="gather" && args.text==="流星之愿"){
+    if(festivalForDay(world.day,world.townProfile?.initialSeason))return fail(ctx,"节日的夜空留给庆典，改天再放吧。");
+    if(!plan.hasBudget(5))return fail(ctx,"还需要五分钟。");
+    const error=releaseMeteor(world,bot);
+    if(error)return fail(ctx,error);
+    const desc="你张开手，一颗流星越过山脊，碎成三点金光。";
+    plan.push({type:"landmark",minutes:5,target:"world_tree",args:{action:"meteor"},desc});
+    return ok(ctx,{结果:desc});
+  }
+  if (action==="gather" && (args.text==="云海樱" || args.text==="浮空庭灯")) {
+    const record=wt.canopyVictory;
+    if (!record) return fail(ctx,"首次击败树冠辉灵后才能领取纪念装饰。");
+    if (record.souvenir) return fail(ctx,"农场已经选过"+record.souvenir+"。");
+    if (wt.dream?.run?.players[bot.id]) return fail(ctx,"请先离开梦境，再到树下领取。");
+    if (args.confirm!==true) return fail(ctx,"全农场只能选一次，确认后传 confirm=true。");
+    const walk=prepareWalk(bot.position,WORLD_TREE_POS);
+    if (!walk || !plan.hasBudget(walk.minutes+5) || bot.energy<walk.energy) return fail(ctx,"路程、时间或体力不足。");
+    commitWalk(ctx,walk,"world_tree","前往世界树");
+    record.souvenir=args.text;
+    const desc="在世界树下选定农场的首通纪念装饰："+args.text;
+    plan.push({type:"landmark",minutes:5,target:"world_tree",args:{action:"souvenir"},desc});
+    return ok(ctx,{结果:desc});
+  }
+  if (action === "gather" && args.text === "log") {
+    const logs = wt.dreamLogs?.[bot.id] ?? [];
+    return ok(ctx,{冒险日志:logs.slice(-Math.min(60,Math.max(1,args.count??4)))});
+  }
+  const marked = archive.filter(entry=>entry.bookmarked);
+  if (action === "gather" && args.text === "journal") {
+    const entry = archive.find(e=>e.day===args.count && e.text);
+    if (args.count === undefined) return ok(ctx,{手记日期:archive.filter(e=>e.text).map(e=>e.day),书签:marked.map(e=>e.day)});
+    if (!entry) return fail(ctx,"这一天没有写过探索手记。");
+    if (args.confirm === true && !entry.bookmarked && marked.length >= 3)
+      return fail(ctx,"三枚书签都用完了，先取下一枚。");
+    if (typeof args.confirm === "boolean") entry.bookmarked=args.confirm;
+    return ok(ctx,{手记:entry});
+  }
+  if (action === "gather" && !args.text && args.memo) {
+    return writeDreamJournal(world,bot,args.memo) ? ok(ctx,{手记:"已保存今日探索手记。"}) : fail(ctx,"只能为本人今天的梦境补写手记。");
+  }
+  if (action === "gather" && (typeof args.text !== "string" || !args.text.trim())) {
+    const keys=dreamOptions(world,bot).map(o=>o.key);
+    return fail(ctx,"梦境选路缺少 text。",keys.length ? "text 填当前完整 key："+keys.join("、") : "暂无路线，用 browse 核对阶数与今日离场记录。");
+  }
+  if (action === "gather" && args.text) {
+    const choice = dreamChoice(world,bot,args.text);
+    if (!choice) {
+      const options=dreamOptions(world,bot);
+      return options.length
+        ? fail(ctx,"当前没有这个梦境选项。","用 visit(place=世界树, action=gather)，text 填完整 key："+options.map(o=>o.key).join("、"))
+        : fail(ctx,"当前没有可用梦境选项，请查看世界树阶数或今日离场记录。");
+    }
+    const walk = prepareWalk(bot.position, WORLD_TREE_POS);
+    const leaving = choice.key.endsWith(":leave") || choice.key.endsWith(":retreat");
+    const minutes = leaving || choice.key.includes(":event:aside:") ? 5 : bot.research?.adventure.mastery==="trek" && !choice.key.includes(":event:") ? 21 : 25;
+    const eventChoice = choice.key.includes(":event:");
+    const cost = leaving ? 0 : eventChoice ? (/:(help|energy)$/.test(choice.key) ? 10 : 0) : bot.research?.adventure.spec==="explorer" ? 3 : 4;
+    if (!walk || !plan.hasBudget(walk.minutes + minutes) || bot.energy < walk.energy + cost)
+      return fail(ctx, "路程、时间或体力不足。");
+    commitWalk(ctx, walk, "world_tree", "前往世界树");
+    plan.push({ type: "landmark", minutes, target: "world_tree",
+      args: { action: "dream", key: choice.key, cost, memo: args.memo }, desc: choice.label });
+    return ok(ctx, { scheduled:true, 已安排:choice.label, 完成时间:formatClock(plan.cursor), 提示:"本轮结束，到时再看梦境结果和新选项。" });
+  }
 
   if (action === "browse" || action === "read") {
     const walk = prepareWalk(bot.position, WORLD_TREE_POS);
@@ -6886,14 +7336,28 @@ function visitWorldTree(ctx: ToolCtx, args: VisitArgs): ToolResult {
     plan.push({ type: "landmark", minutes: 5, target: "world_tree", args: { action: "browse" }, desc: "查看森林中心世界树状态" });
     return ok(ctx, {
       在: "森林世界树",
+      年轮之梦: dreamOptions(world, bot),
+      ...(wt.stage >= 7 ? {
+        养分偏好:nutrientHint(world.day),
+        背包报价:bot.bag.flatMap(item=>{
+          const price=nutrientQuote(item,world.day);
+          return price>0?[item.name+"×"+item.count+"："+price+"养分/份"]:[];
+        }),
+        说明:"按背包顺序逐摞抵扣，不另算星级。upgrade 用 items 指定，超额留给全农场。",
+        梦境材料每份养分: Object.fromEntries(
+        [...dreamNutrients].map(([id,value])=>[catalogItem(id)!.name,value])
+      )} : {}),
+      流星之愿:bot.bag.some(i=>i.id==="meteor_wish")?"非节日晴夜19点后在户外使用，gather 的 text 填流星之愿。每晚全谷一次。":undefined,
+      纪念装饰:wt.canopyVictory && !wt.canopyVictory.souvenir ? "全农场任选一件，可稍后决定。gather 的 text 填云海樱或浮空庭灯，确认时传 confirm=true。" : wt.canopyVictory?.souvenir,
+      上篇手记: archive.findLast(e=>!!e.text),
+      书签: marked.map(e=>({日期:e.day,内容:e.text})),
+      翻阅:"gather 传 text=journal 列日期，加 count 指定游戏日；再加 confirm=true 夹书签，false 取下。最多三枚。",
+      入梦方式: "action=gather，text 填选项 key。本人离开今日不能再入，最后一人离开关闭。",
       ...summary,
-      最高已通树塔层数: bot.maxTreeFloor ?? 0,
-      ...(wt.planted && wt.stage >= 2 ? {
-        可用树塔层: `1–${worldTreeMaxFloorForStage(wt.stage)} 层（用 action='gather' + floor/count 攀登）`,
-      } : {}),
+      当日范围: wt.stage >= 4 ? "树内与云冠" : wt.stage >= 2 ? "树内" : "尚未开放",
       操作提示: !wt.planted
         ? (summary.appraised ? "持有「奇异种子」后可用 action='build' 种下世界树" : "请先在翻新后的图书馆鉴定「奇异种子」")
-        : "可用 action='upgrade' 培育世界树，2 阶起用 action='gather'（填 floor 或 count）挑战中空树塔",
+        : "upgrade 培育，二阶起可入梦。古鹿之后保住树内收益，主动撤离保留全部。",
     });
   }
 
@@ -6938,8 +7402,14 @@ function visitWorldTree(ctx: ToolCtx, args: VisitArgs): ToolResult {
       return fail(ctx, "森林中心还没有种下世界树", "请先鉴定「奇异种子」并用 action='build' 种下");
     }
     const cost = worldTreeNurtureCost(wt.stage);
-    const pay = checkAndPayCost(ctx, `培育世界树至第 ${cost.nextStage} 阶`, cost);
-    if (!("commit" in pay)) return pay;
+    const infinite = wt.stage >= 7;
+    const creditUsed = Math.min(cost.nutrientValue, wt.nutrientCredit ?? 0);
+    if (infinite && bot.wallet < cost.gold) return fail(ctx, `培育世界树至第 ${cost.nextStage} 阶还需要 ${cost.gold} G，你只有 ${bot.wallet} G`);
+    const pay = infinite
+      ? planTreeNutrients(ctx, cost.nutrientValue, wt.nutrientCredit ?? 0, args.items)
+      : checkAndPayCost(ctx, `培育世界树至第 ${cost.nextStage} 阶`, cost);
+    if (!("ok" in pay) || !pay.ok) return pay;
+    if (infinite && !("used" in pay)) return fail(ctx, "世界树养分结算失败，请重新查看培育需求");
     const walk = prepareWalk(bot.position, WORLD_TREE_POS);
     if (!walk) return fail(ctx, "走不到森林中心的世界树");
     const workMinutes = 15;
@@ -6950,8 +7420,17 @@ function visitWorldTree(ctx: ToolCtx, args: VisitArgs): ToolResult {
     commitWalk(ctx, walk, "world_tree", "走到森林中心世界树");
     const energyCost = workCost(bot, 6, world.day);
     spendWork(bot, energyCost);
-    pay.commit();
+    if (infinite && "used" in pay) {
+      for (const used of pay.used) {
+        removeFromBag(bot, [used.item], used.count);
+      }
+      bot.wallet -= cost.gold;
+      wt.nutrientCredit = pay.remainingCredit;
+    } else if ("commit" in pay) {
+      pay.commit();
+    }
     wt.stage = cost.nextStage;
+    if(wt.stage===7)world.townProjects.springDay=world.day+1;
     wt.totalNurtures += 1;
     const desc = `将森林世界树培育至第 ${wt.stage} 阶：${cost.title}`;
     const yelinDialogue = WORLD_TREE_STAGE_DIALOGUES[wt.stage];
@@ -6963,80 +7442,16 @@ function visitWorldTree(ctx: ToolCtx, args: VisitArgs): ToolResult {
     return ok(ctx, {
       在: "森林世界树",
       培育至: `第 ${wt.stage} 阶（${cost.title}）`,
-      花费: `${cost.gold} G + ${formatCostMaterials(cost.materials)}`,
+      花费: infinite ? `${cost.gold} G + 树养分价值 ${cost.nutrientValue} G（本次抵扣 ${creditUsed} G）` : `${cost.gold} G + ${formatCostMaterials(cost.materials)}`,
+      ...(infinite && "suppliedValue" in pay ? { 养分: `提交价值 ${pay.suppliedValue} G，剩余树养分抵扣余额 ${wt.nutrientCredit ?? 0} G` } : {}),
       ...(yelinDialogue ? { 剧情: yelinDialogue } : {}),
-      中空塔开放上限: worldTreeMaxFloorForStage(wt.stage) > 0 ? `第 1–${worldTreeMaxFloorForStage(wt.stage)} 层` : "2 阶开启中空树塔",
-      战斗常驻加成: `攻 +${wt.stage * 3} / 防 +${wt.stage * 2} / 敏 +${wt.stage} / 抗 +${wt.stage * 3}`,
+      下一局: wt.stage >= 4 ? "树内与云冠" : wt.stage >= 2 ? "树内" : "二阶开放树内",
+      战斗常驻加成: (() => { const b = worldTreeCombatBonuses(wt.stage); return `攻 +${b.atk} / 防 +${b.def} / 敏 +${b.agi} / 抗 +${b.res}${b.temporaryHp ? ` / 梦境临时生命 +${b.temporaryHp}` : ""}`; })(),
       解锁技能: worldTreeSkillsForStage(wt.stage),
     });
   }
 
-  if (["climb", "delve", "mine", "gather"].includes(action)) {
-    if (!wt.planted || wt.stage < 2) {
-      return fail(ctx, "世界树中空塔入口尚未打开", "需先将世界树培育至至少 2 阶（开启浅层浸水根窟 F1–4）");
-    }
-    const maxOpen = worldTreeMaxFloorForStage(wt.stage);
-    const rawFloor = args.floor ?? args.count ?? Math.min(maxOpen, (bot.maxTreeFloor ?? 0) + 1);
-    const floor = typeof rawFloor === "number" && Number.isInteger(rawFloor) ? rawFloor : Number(rawFloor);
-    const def = worldTreeFloorDef(floor);
-    if (!def) {
-      return fail(ctx, "世界树中空塔层数必须是正整数", `当前开放 1–${maxOpen} 层`);
-    }
-    if (floor > maxOpen) {
-      return fail(ctx, `世界树当前第 ${wt.stage} 阶仅开放中空塔至第 ${maxOpen} 层`, `继续培育世界树至第 ${wt.stage + 1} 阶可解锁更多高层`);
-    }
-    const partyTreeRes = tryLaunchPartyExpedition(ctx, "world_tree", floor, {
-      activity_id: args.activity_id,
-      solo_ok: args.solo_ok,
-    });
-    if (partyTreeRes) return partyTreeRes;
-    const unlockedByProgress = (bot.maxTreeFloor ?? 0) + 1;
-    if (floor > unlockedByProgress) {
-      return fail(ctx, `中空塔第 ${floor} 层尚未解锁，须先通过第 ${floor - 1} 层`, `当前可攀登至第 ${unlockedByProgress} 层`);
-    }
-    if (!hasTool(ctx, "pickaxe")) {
-      return fail(ctx, "缺少镐子", "检查背包或农场的共用工具");
-    }
-    const pickaxe = toolLevel(bot, "pickaxe");
-    if (pickaxe < def.minPickaxe) {
-      return fail(ctx, `攀登世界树中空塔第 ${floor} 层（${def.zone}）需要至少 ${def.minPickaxe} 级镐（当前 ${pickaxe} 级）`, "先去白石铁艺强化高阶矿镐");
-    }
-    const loot = def.loot.map(({ id, count }) => resourceItem(id, Math.ceil(count * miningYieldMultiplier(bot))).item);
-    if (!canAddItemsToBag(bot, loot)) {
-      return fail(ctx, "背包装不下树塔产物", "先整理背包腾出空间");
-    }
-    const walk = prepareWalk(bot.position, WORLD_TREE_POS);
-    if (!walk) return fail(ctx, "走不到森林中心世界树");
-    const total = walk.minutes + def.minutes;
-    if (!plan.hasBudget(total)) return fail(ctx, `走到世界树并闯塔第 ${floor} 层要 ${total} 分钟，${budgetLeftText(plan, total)}`, "下一轮再来");
-    if (bot.energy < walk.energy + workCost(bot, def.energy, world.day)) return fail(ctx, `闯世界树第 ${floor} 层需要 ${walk.energy + workCost(bot, def.energy, world.day)} 体力`, "先吃料理或休息");
-
-    const preview = previewWorldTreeFloor(bot, floor, world.day, wt.stage);
-    commitWalk(ctx, walk, "world_tree", "走到森林世界树入口");
-    const energyCost = workCost(bot, def.energy, world.day);
-    spendWork(bot, energyCost);
-    const work = plan.push({
-      type: "mine",
-      minutes: def.minutes,
-      energyCost,
-      target: `world_tree_floor_${floor}`,
-      args: { tower: "world_tree", floor },
-      desc: `攀登世界树中空塔第 ${floor} 层（${def.name}）`,
-    });
-    recordTeammateBroadcast(world, bot, `决定攀登世界树中空塔第 ${floor} 层（${def.name}）`, plan.cursor);
-    return ok(ctx, {
-      所在塔层: `第 ${floor} 层·${def.name}（${def.zone}）`,
-      危险度: def.danger,
-      自身战力: `攻 ${preview.stats.atk} / 防 ${preview.stats.def} / 敏 ${preview.stats.agi} / 抗 ${preview.stats.res}${preview.stats.skills.length ? ` · 技能：${preview.stats.skills.join("、")}` : ""}`,
-      遭遇魔物: preview.monsters.map((m) => `${m.isBoss ? "[BOSS]" : ""}${m.name}（血 ${m.hp}/攻 ${m.atk}/防 ${m.def}/敏 ${m.agi}/${m.damageType === "elemental" ? "元素" : "物理"}）`),
-      预计扣血: preview.predictedHpLoss,
-      预计出塔血量: preview.predictedHpAfter,
-      战局预判: preview.predictedVictory ? "可安全通关并带回高阶矿石与树塔战利品" : "战力不足或血量过低，有昏迷风险！请强化装备、培育世界树或吃料理增益",
-      完成时间: work.until,
-    });
-  }
-
-  return fail(ctx, `世界树不支持 action='${args.action}'`, "可用 browse、build(播种)、upgrade(培育) 或 gather(闯塔，传 floor/count)");
+  return fail(ctx, "世界树没有固定楼层。用 browse 查看路线，再用 gather 的 text 提交当前选项 key。");
 }
 
 function visitWorkshopSilo(ctx: ToolCtx, args: VisitArgs): ToolResult {
@@ -7045,7 +7460,7 @@ function visitWorkshopSilo(ctx: ToolCtx, args: VisitArgs): ToolResult {
   if (!state.siloBuilt) {
     return fail(ctx, "农场尚未建造「工坊料仓」", "工程科达 1 阶后可在瓦特工坊安装工坊料仓");
   }
-  const cap = siloCapacity(state);
+  const cap = siloCapacity(state,world);
   const action = String(args.action ?? "browse").toLowerCase();
   const workMinutes = action === "browse" || action === "read" ? 5 : 4;
   const walk = prepareWalk(bot.position, { map: "farm", ...FARM_HOUSE_DOOR });
@@ -7194,12 +7609,12 @@ function visitWatermill(ctx: ToolCtx, args: VisitArgs): ToolResult {
     arrive();
     plan.push({ type: "shop", minutes: workMinutes, target: "watermill", args: { action: "browse" }, desc: "在瓦特工坊查看鱼笼改造与自动化产线" });
     const nextSilo = siloUpgradeCost(auto.siloTier);
-    const nextHub = hubUpgradeCost(auto.hubLevel);
+    const nextHub = hubUpgradeCost(auto.hubLevel, world);
     return ok(ctx, {
       在: "瓦特工坊",
       好友折扣: wattDiscount.label,
       海洋鱼笼: state.seaTrapLevel >= 1
-        ? `当前 ${state.seaTrapLevel} 级（每日 ${trapDailyCatchCount(state.seaTrapLevel)} 条），下一级：${trapUpgradeCost(state.seaTrapLevel).gold} G + ${formatCostMaterials(trapUpgradeCost(state.seaTrapLevel).materials)}`
+        ? `当前 ${state.seaTrapLevel} 级（下次预计 ${trapForecast(state,world,'sea').daily} 条），下一级：${trapUpgradeCost(state.seaTrapLevel).gold} G + ${formatCostMaterials(trapUpgradeCost(state.seaTrapLevel).materials)}`
         : "需先完成「修缮海湾老灯塔」",
       淡水鱼笼蓝图研究: state.freshwaterBlueprintDone
         ? "已完成（下一步请前往白石铁艺打造「湖区诱鱼灯柱」）"
@@ -7207,19 +7622,19 @@ function visitWatermill(ctx: ToolCtx, args: VisitArgs): ToolResult {
           ? `可研究：${FRESHWATER_BLUEPRINT_COST.gold} G + ${formatCostMaterials(FRESHWATER_BLUEPRINT_COST.materials)}`
           : "需先完成「修缮海湾老灯塔」后方可研究",
       淡水鱼笼: state.lakeTrapLevel >= 1
-        ? `当前 ${state.lakeTrapLevel} 级（每日 ${trapDailyCatchCount(state.lakeTrapLevel)} 条），下一级：${trapUpgradeCost(state.lakeTrapLevel).gold} G + ${formatCostMaterials(trapUpgradeCost(state.lakeTrapLevel).materials)}`
+        ? `当前 ${state.lakeTrapLevel} 级（下次预计 ${trapForecast(state,world,'lake').daily} 条），下一级：${trapUpgradeCost(state.lakeTrapLevel).gold} G + ${formatCostMaterials(trapUpgradeCost(state.lakeTrapLevel).materials)}`
         : "未安放（需先研究蓝图并打造湖区诱鱼灯柱）",
       自动化系统: {
         当前最高工程科阶数: engLevel,
         工坊料仓: auto.siloBuilt
-          ? `${auto.siloTier}/${SILO_MAX_TIER} 级（容量 ${siloCapacity(auto)} 格）${nextSilo ? `，下级：${nextSilo.gold} G + ${formatCostMaterials(nextSilo.materials)}` : "（已满级）"}`
+          ? `${auto.siloTier}/${SILO_MAX_TIER} 级（容量 ${siloCapacity(auto,world)} 格）${nextSilo ? `，下级：${nextSilo.gold} G + ${formatCostMaterials(nextSilo.materials)}` : "（已满级）"}`
           : `未建造（需工程科 1 阶）：${nextSilo!.gold} G + ${formatCostMaterials(nextSilo!.materials)}`,
         自动收集与喂食挂点: `已安装 ${auto.collectors.length} 个（${auto.collectors.join("、") || "无"}）；支持收集器/鸡舍或牛棚自动喂食器（工程 1 阶）及田间收割机（工程 3 阶），下个造价：${describeCollectorCost(auto.collectors.length)}`,
         工坊藏书: "石砖图书馆可读《" + WORKSHOP_BOOK.title + "》，讲接线、停工和经营。",
         产线调度中枢: auto.hubLevel >= 1
-          ? `${auto.hubLevel} 级（托管上限 ${hubManagedSlotCap(auto.hubLevel)} 槽，当前出货模式 ${auto.outputMode}），下级（+${6}槽）：${nextHub.gold} G + ${formatCostMaterials(nextHub.materials)}`
-          : `未安装（需工程科 2 阶，1 级即可管 ${hubManagedSlotCap(1)} 槽）：${nextHub.gold} G + ${formatCostMaterials(nextHub.materials)}`,
-        每日自动维护费: `${computeAutomationUpkeep(auto)} G/天`,
+          ? `${auto.hubLevel} 级（托管上限 ${hubManagedSlotCap(auto.hubLevel, world)} 槽，当前出货模式 ${auto.outputMode}），下级（${nextHub.nextSlots}槽）：${nextHub.gold} G + ${formatCostMaterials(nextHub.materials)}`
+          : `未安装（需工程科 2 阶，1 级即可管 ${hubManagedSlotCap(1, world)} 槽）：${nextHub.gold} G + ${formatCostMaterials(nextHub.materials)}`,
+        每日自动维护费: `${computeAutomationUpkeep(auto, world)} G/天`,
       },
     });
   }
@@ -7301,7 +7716,7 @@ function visitWatermill(ctx: ToolCtx, args: VisitArgs): ToolResult {
     remember(bot, plan.cursor + workMinutes, desc, 7);
     world.log("narration", desc, bot.name);
     plan.push({ type: "shop", minutes: workMinutes, target: "watermill", args: { action: "upgrade", item: "silo", tier: next.nextTier }, desc });
-    return ok(ctx, { 在: "瓦特工坊", 建成了: `工坊料仓 ${next.nextTier} 级（容量 ${siloCapacity(auto)} 格）`, 花了: costText });
+    return ok(ctx, { 在: "瓦特工坊", 建成了: `工坊料仓 ${next.nextTier} 级（容量 ${siloCapacity(auto,world)} 格）`, 花了: costText });
   }
 
   // 安装自动收集器 / 自动喂食器 / 田间自动收割机（等差递增造价）
@@ -7346,7 +7761,7 @@ function visitWatermill(ctx: ToolCtx, args: VisitArgs): ToolResult {
       建成了: resolved.label,
       花了: costText,
       已装收集器总数: auto.collectors.length,
-      每日维护费: `${computeAutomationUpkeep(auto)} G/天`,
+      每日维护费: `${computeAutomationUpkeep(auto, world)} G/天`,
     });
   }
 
@@ -7358,7 +7773,7 @@ function visitWatermill(ctx: ToolCtx, args: VisitArgs): ToolResult {
     if (!auto.siloBuilt) {
       return fail(ctx, "请先建造「工坊料仓」，调度中枢才能从中取料并存放成品");
     }
-    const cost = hubUpgradeCost(auto.hubLevel);
+    const cost = hubUpgradeCost(auto.hubLevel, world);
     if (bot.wallet < cost.gold) return fail(ctx, `升级产线调度中枢到 ${cost.nextLevel} 级需要 ${cost.gold} G，你只有 ${bot.wallet} G`);
     const matChecks = Object.entries(cost.materials).map(([id, need]) => ({
       id,
@@ -7389,7 +7804,7 @@ function visitWatermill(ctx: ToolCtx, args: VisitArgs): ToolResult {
       升级了: `产线调度中枢 ${cost.nextLevel} 级`,
       托管槽位上限: cost.nextSlots,
       花了: costText,
-      每日维护费: `${computeAutomationUpkeep(auto)} G/天`,
+      每日维护费: `${computeAutomationUpkeep(auto, world)} G/天`,
     });
   }
 
@@ -7567,7 +7982,7 @@ export function toolStore(ctx: ToolCtx, args: { item?: string; count?: number })
   return ok(ctx, {
     存入: `${name}×${count}`,
     储物箱已用: `${nextChest.length}/${cap}`,
-    背包: `${bot.bag.length}/${bagCapacity(bot)}`,
+    背包: `${bagUsage(bot.bag,bot.materialPouch).slots}/${bagCapacity(bot)}`,
   });
 }
 
@@ -7587,9 +8002,9 @@ export function toolTake(ctx: ToolCtx, args: { item?: string; count?: number }):
   if (typeof count === "string") return fail(ctx, count, chestHint);
 
   const name = itemDisplayName(stacks[0]);
-  const nextBag = prepareItemTransfer(stacks, count, bot.bag, bagCapacity(bot));
+  const nextBag = prepareItemTransfer(stacks, count, bot.bag, bagCapacity(bot),bot.materialPouch);
   if (!nextBag) {
-    return fail(ctx, `背包满了（${bot.bag.length}/${bagCapacity(bot)}）`, "先存点东西或去麦金百货扩容 28 格或 40 格背包");
+    return fail(ctx, `背包满了（${bagUsage(bot.bag,bot.materialPouch).slots}/${bagCapacity(bot)}）`, "先存点东西或去麦金百货扩容 28 格或 40 格背包");
   }
 
   const walk = approachFacility(ctx, HOUSE_CHEST_POS, TIME_COST.storage, "农舍储物箱");
@@ -7617,7 +8032,7 @@ export function toolTake(ctx: ToolCtx, args: { item?: string; count?: number }):
   });
   return ok(ctx, {
     取出: `${name}×${count}`,
-    背包: `${bot.bag.length}/${bagCapacity(bot)}`,
+    背包: `${bagUsage(bot.bag,bot.materialPouch).slots}/${bagCapacity(bot)}`,
     储物箱已用: `${world.farm.chest.length}/${cap}`,
   });
 }
@@ -7669,7 +8084,7 @@ function visitPublicTreasury(ctx: ToolCtx, args: VisitArgs): ToolResult {
   const walk = approachFacility(ctx, SHIPPING_BIN_POS, TIME_COST.ship, "农场公共账户");
   if (!("path" in walk)) return walk;
   const bal = publicTreasuryBalance(world);
-  const autoUpkeep = computeAutomationUpkeep(ensureAutomation(world));
+  const autoUpkeep = computeAutomationUpkeep(ensureAutomation(world), world);
   const multiResident = isMultiResidentWorld(world);
   const shortfall = multiResident && autoUpkeep > 0 ? Math.max(0, autoUpkeep - bal) : 0;
 
@@ -7802,10 +8217,31 @@ function machineStatusText(world: GameWorld, m: FarmMachine): string {
   return `加工中（投入 ${m.job.inputName}，第 ${m.job.readyDay} 天可收）`;
 }
 
-function craftList(ctx: ToolCtx): ToolResult {
+function finishArtisanQuality(world: GameWorld, output: Item, baseStar: number) {
+  if (!isArtisanOutputId(output.id)) return output;
+  const quality = Math.min(5, baseStar + artisanStarBonus(world, output.id));
+  return quality > 0 ? { ...output, quality } : output;
+}
+
+function craftList(ctx: ToolCtx, query?: string): ToolResult {
   const { world } = ctx;
   const machines = world.farm.machines ?? [];
+  const input = query && bagStacks(ctx.bot, query)[0];
+  const quote = input && input.kind === "crop" ? {
+    原料: itemDisplayName(input), 单件直售G: itemSellPrice(input),
+    方案: (["drying_rack","preserves_jar","simmering_kettle"] as const).map(kind => {
+      const res = resolveMachineJob(kind,input,world.day);
+      const 机器 = machineLabel(kind);
+      if (!res.ok) return {机器, 限制:res.error};
+      const output = finishArtisanQuality(world,res.job.output,input.quality ?? 0);
+      const sale = itemSellPrice(output)*output.count;
+      return {机器, 空闲台数:machines.filter(m=>m.kind===kind&&!m.job&&!m.line).length,
+        成品:itemDisplayName(output), 占机天数:res.job.readyDay-world.day, 普通售价G:sale,
+        比直售多G:sale-itemSellPrice(input)*res.consume};
+    }),
+  } : undefined;
   return ok(ctx, {
+    ...(quote && {作物试算:quote}),
     机器配方: MACHINE_RECIPES.map((r) => ({
       id: r.kind,
       名称: r.name,
@@ -7840,6 +8276,7 @@ function craftList(ctx: ToolCtx): ToolResult {
       };
     }),
     待学配方提示: "可去红砖酒馆找巴克（正餐）、菲娅（饮品/四季限定）或去麦金百货找麦琪（烘焙甜品）请教新配方",
+    ...(world.townLife.shallow?{矿区配方:mineBench.map(r=>({名称:r.name,消耗:formatCostMaterials(r.ingredients),效果:r.desc}))}:{}),
     高级肥料配方: FERTILIZER_DEFS.filter((f) => f.craftMaterials).map((f) => ({
       id: f.id,
       名称: f.name,
@@ -7965,7 +8402,7 @@ function craftMake(ctx: ToolCtx, args: CraftArgs): ToolResult {
     }
     const entry = catalogItem(sprinkler.id)!;
     const product = itemStack(entry, 1);
-    if (!canAddItemStack(taken.nextBag, product, bagCapacity(bot))) {
+    if (!canAddItemStack(taken.nextBag, product, bagCapacity(bot),bot.materialPouch)) {
       return fail(ctx, "背包装不下制作出来的洒水器", "先整理背包腾出一格");
     }
     const walk = approachFacility(ctx, { map: "farm", ...FARM_HOUSE_DOOR }, TIME_COST.craft, "农场工作台");
@@ -8024,7 +8461,7 @@ function craftMake(ctx: ToolCtx, args: CraftArgs): ToolResult {
     });
   }
 
-  const treeFert = findTreeFertilizerRecipe(itemQuery);
+  const treeFert = findTreeFertilizerRecipe(itemQuery) ?? (world.townLife.shallow?mineBench.find(r=>r.name===itemQuery):undefined);
   if (treeFert) {
     const matChecks = Object.entries(treeFert.ingredients).map(([id, need]) => ({
       id,
@@ -8039,7 +8476,9 @@ function craftMake(ctx: ToolCtx, args: CraftArgs): ToolResult {
       return fail(ctx, `配制${treeFert.name}缺少${missing.join("、")}`);
     }
     const out = itemStack(catalogItem(treeFert.id)!, 1);
-    if (!canAddToBag(bot, out)) return fail(ctx, "背包满了，放不下树木肥料");
+    const trial={...bot,bag:bot.bag.map(x=>({...x}))};
+    for(const {id,need} of matChecks)removeFromBag(trial,trial.bag.filter(x=>x.id===id),need);
+    if (!canAddToBag(trial, out)) return fail(ctx, "背包满了，放不下"+out.name);
     const walk = approachFacility(ctx, { map: "farm", ...FARM_HOUSE_DOOR }, TIME_COST.craft, "农场工作台");
     if (!("path" in walk)) return walk;
     commitWalk(ctx, walk, treeFert.id, `走到农场工作台配制${treeFert.name}`);
@@ -8075,6 +8514,7 @@ function craftCook(ctx: ToolCtx, args: CraftArgs): ToolResult {
     return fail(
       ctx,
       `尚未学会「${recipe.name}」的配方`,
+      recipe.tier==="mail" ? recipe.desc :
       recipe.tier==="broadcast" ? "在农舍电视回看《家常厨房》："+recipe.name+"。"+recipe.desc :
       recipe.seasonalBuy
         ? `请趁对应季节去红砖酒馆向菲娅花 ${recipe.seasonalBuy.price} G 购买该限定配方`
@@ -8106,7 +8546,7 @@ function craftCook(ctx: ToolCtx, args: CraftArgs): ToolResult {
       return fail(ctx, prefix+"制作"+recipe.name+"食材不足："+batch.missing.join("；"));
     }
     bag = batch.taken.nextBag;
-    if (!addItemStack(bag, batch.dish, bagCapacity(bot))) {
+    if (!addItemStack(bag, batch.dish, bagCapacity(bot),bot.materialPouch)) {
       return fail(ctx, prefix+"背包装不下刚做好的成品", "先清理一格背包空间");
     }
     pantry = batch.pantryTaken.nextPantry;
@@ -8204,7 +8644,7 @@ function craftLine(ctx: ToolCtx, args: CraftArgs, remove: boolean): ToolResult {
     if (machines.some(x => x.line?.to === m.id)) return fail(ctx, "请先解除上游，再解除本机");
     if (m.line.reserve?.length) {
       const reserve = m.line.reserve;
-      returned = prepareItemTransfer(reserve, stackCount(reserve), auto.inputBin, siloCapacity(auto));
+      returned = prepareItemTransfer(reserve, stackCount(reserve), auto.inputBin, siloCapacity(auto,world));
       if (!returned) return fail(ctx, "请先腾出原料仓空间以退回暂存料");
     }
   }
@@ -8227,7 +8667,7 @@ function craftLine(ctx: ToolCtx, args: CraftArgs, remove: boolean): ToolResult {
   }
   plan.push({ type: "craft", minutes: 2, target: m.id, args: { action: args.action, item: args.item, to: args.to }, desc });
   return ok(ctx, { 机器: m.id, 调度: desc, ...(m.line ? { 产线: m.line } : {}),
-    ...(config ? { 单线试算_按现有库存不计抢料和直出: firstDelivery(world, m, hubManagedSlotCap(auto.hubLevel)) } : {}),
+    ...(config ? { 单线试算_按现有库存不计抢料和直出: firstDelivery(world, m, hubManagedSlotCap(auto.hubLevel, world)) } : {}),
   });
 }
 
@@ -8244,6 +8684,7 @@ function loadCooker(ctx: ToolCtx, m: FarmMachine, query: string): ToolResult {
   if (!("path" in walk)) return walk;
   commitWalk(ctx, walk, m.id, "走到料理机旁");
   m.job = cookerJob(recipe, batch.dish, world.day);
+  processBatch(world,m,m.job,true,false);
   bot.bag = batch.taken.nextBag;
   world.farm.pantry = batch.pantryTaken.nextPantry;
   plan.push({ type: "craft", minutes: TIME_COST.craft, target: m.id, args: { action: "load", item: recipe.id }, desc: "启动料理机制作" + recipe.name });
@@ -8312,11 +8753,8 @@ function craftLoad(ctx: ToolCtx, args: CraftArgs): ToolResult {
     const extraId = matched.extraConsume.id;
     removeFromBag(bot, bot.bag.filter((i) => i.id === extraId && i.count > 0), matched.extraConsume.count);
   }
-  const outId = matched.job.output.id;
-  if (isArtisanOutputId(outId)) {
-    const star = Math.min(5, baseStar + artisanStarBonus(world, outId));
-    if (star > 0) matched.job.output = { ...matched.job.output, quality: star };
-  }
+  matched.job.output = finishArtisanQuality(world, matched.job.output, baseStar);
+  processBatch(world,matched.machine,matched.job,isArtisanOutputId(matched.job.output.id),false);
   matched.machine.job = matched.job;
   matched.machine.lastCollected = undefined;
   plan.push({
@@ -8568,7 +9006,7 @@ export function toolCraft(ctx: ToolCtx, args: CraftArgs): ToolResult {
   const action = String(args.action ?? "list").toLowerCase();
   switch (action) {
     case "list":
-      return craftList(ctx);
+      return craftList(ctx, String(args.item ?? "").trim());
     case "make":
       return craftMake(ctx, args);
     case "cook":
@@ -8609,7 +9047,7 @@ export function toolSleep(ctx: ToolCtx): ToolResult {
     return fail(ctx, "已经安排或已经睡下了", "等天亮");
   }
 
-  const home = homePosition(bot);
+  const home = homePosition(bot,ctx.world.farmUpgrades.includes("house_upgrade"));
   const walk = prepareWalk(bot.position, home);
   const dayEndLimit = Math.floor(plan.cursor / MINUTES_PER_DAY) * MINUTES_PER_DAY + 23 * 60 + 50;
   // 若人不在农舍/住处内，且走回去后离 23:59 仍有余量、体力足够，先改为走回住处并告知屋里情况，由居民决定是否再睡或先互动。
@@ -8754,6 +9192,7 @@ export type ToolName =
   | "shop"
   | "visit"
   | "eat"
+  | "leisure"
   | "nap"
   | "sleep"
   | "wardrobe"
@@ -8771,6 +9210,18 @@ export function executeTool(ctx: ToolCtx, name: string, args: Record<string, unk
   attachSceneImage?: (png: Buffer, caption?: string) => void, npcLlm?: LLMCaller): ToolResult | Promise<ToolResult> {
   const before = ctx.plan.cursor;
   const beforeIndex=ctx.plan.actions.length;
+  const zone=ctx.world.townLife.shallow;
+  if(zone){
+    if(name!=="done"&&ctx.plan.actions.some(a=>a.target==="shallow_trip" || a.args?.action==="dream"))return fail(ctx,"等待本段完成，请结束本轮规划");
+    if(name==="mine" && args.zone===undefined && (zone.miners[ctx.bot.id]?.at ||
+        ["choice","revision","cycle","guide","report"].some(k=>args[k]!==undefined))){
+      const v=survey(zone,ctx.bot,ctx.plan.cursor);
+      return fail(ctx,"矿洞操作缺少 zone，请填 shallow。","mine(zone=shallow) 查看路线；cycle="+v.cycle+"，revision="+v.revision+"，choice："+(v.choices.map(c=>c.id).join("、")||"暂无"));
+    }
+    if(zone.miners[ctx.bot.id]?.at&&!(name==="mine"&&args.zone==="shallow")&&!["eat","see","look","talk","reply_user","read_note","write_note","commitment","complete_commitment","personal_goal","done","end_turn"].includes(name))
+      return fail(ctx,"井下可传话、进食、查阅；其他行动先用 mine(zone=shallow) 查询返程选项");
+    if(name==="mine"&&args.floor!==undefined)return fail(ctx,"矿区按地点探索，请用 mine(zone=shallow)");
+  }
   if (ctx.plan.actions.some(a=>playing(a)))return fail(ctx,"已经在看电视，看完再继续；边吃边看可在 watch_tv 填 food");
   if (!ctx.chatOnly && ctx.world.townLife.sharedActivities?.length) {
     ctx = { ...ctx, agenda: { name, proceed: args.proceed === true } };
@@ -8779,6 +9230,28 @@ export function executeTool(ctx: ToolCtx, name: string, args: Record<string, unk
       const warning = agendaWarning(ctx, minutes, ctx.bot.position);
       if (warning) return warning;
     }
+  }
+  if(name==="farm"){
+    const steps=args.steps;
+    if(!Array.isArray(steps)||!steps.length||steps.length>16||ctx.chatOnly)return fail(ctx,"农务需要 1 至 16 步");
+    const completed=[];
+    for(const step of steps){
+      const {action,area,count,seed}=step??{};
+      const valid=["plant","water","harvest","till"].includes(action)&&typeof area==="string"&&area.trim()&&
+        Number.isInteger(count)&&count>0&&count<=((action==="plant"||action==="harvest")?32:200)&&
+        (action==="plant"?typeof seed==="string"&&seed.trim():seed===undefined);
+      if(valid)ctx.farmPreview?.before(action,{area,count,seed});
+      const result=valid?executeTool(ctx,action,{area,count,seed}):fail(ctx,"核对 action、area 和 count；仅 plant 必填 seed");
+      if(valid)ctx.farmPreview?.after(result);
+      const last=ctx.plan.actions.at(-1);
+      const tiles=last?.args?.workTiles;
+      const done=result.ok&&last?.type===action?Array.isArray(tiles)?tiles.length:Number(last?.args?.count??0):0;
+      const remaining=valid?count-done:undefined;
+      completed.push({action,area,seed,done,remaining,minutes:result.time_cost_minutes});
+      if(!result.ok||remaining)return {...fail(ctx,String(result.error??"可处理格数不足"),String(result.hint??"仅补剩余部分")),
+        completed,failedStep:completed.length,time_cost_minutes:ctx.plan.cursor-before,remaining_minutes:ctx.plan.remaining(),planned_until:ctx.plan.cursor};
+    }
+    return ok(ctx,{completed,time_cost_minutes:ctx.plan.cursor-before,remaining_minutes:ctx.plan.remaining(),planned_until:ctx.plan.cursor});
   }
   const capture = captureResources(ctx.world, ctx.bot, ctx.plan);
   const prevRouteWorld = activeRouteWorld;
@@ -8834,6 +9307,13 @@ function toolSee(
     return fail(ctx, `不支持的视角模式「${String(args.mode)}」`, 'mode 只能是 "2d"（标注俯视图）或 "3d"（3D 实景图）');
   }
   const requestedMode = rawMode === "3d" ? "3d" : "2d";
+  const expedition=expeditionView(world,bot);
+  if(expedition){
+    const {map,overview}=expedition;
+    if(!attachSceneImage)return ok(ctx,{map,requestedMode,attachedImage:false,overview});
+    attachSceneImage(expedition.render(requestedMode),"刚才 see 拍到的"+(requestedMode==="3d"?"当前房间 3D 实景":"个人探索图")+"。"+overview);
+    return ok(ctx,{map,requestedMode,actualMode:requestedMode,attachedImage:true,fallbackTo2d:false,caption:overview});
+  }
   if (!attachSceneImage) {
     return ok(ctx, { map, requestedMode, attachedImage: false, note: "当前模型未开启视觉看图，已提供文字概览", overview });
   }
@@ -9047,6 +9527,10 @@ function dispatchTool(ctx: ToolCtx, name: string, args: Record<string, unknown>)
       return toolFish(ctx, args);
     case "forage":
     case "mine":
+      if(name==="mine"&&args.zone!==undefined){
+        if(!ctx.world.townLife.shallow||args.zone!=="shallow")return fail(ctx,"请用 mine(zone=shallow) 查询矿区路线");
+        return shallowTrip(ctx,args);
+      }
       return toolGather(ctx, name, args);
     case "shop":
       return toolShop(ctx, args);
@@ -9066,6 +9550,73 @@ function dispatchTool(ctx: ToolCtx, name: string, args: Record<string, unknown>)
       return toolTake(ctx, args);
     case "ship":
       return toolShip(ctx, args);
+    case "leisure": {
+      const { bot, plan } = ctx;
+      if (ctx.chatOnly || bot.asleep) return fail(ctx, "现在不能安排独处活动");
+      const activity = typeof args.activity === "string" ? args.activity.trim() : "";
+      const allowed = new Set(["看海","看日落","晒太阳","听雨","散步","看星星","发呆","翻书","窗边小坐"]);
+      if (!allowed.has(activity)) return fail(ctx, "请选择一个可识别的独处活动");
+      const minutes = args.minutes === undefined ? 30 : args.minutes;
+      if(typeof minutes!=="number" || !Number.isInteger(minutes) || minutes<10 || minutes>120)
+        return fail(ctx,"休闲时长请填10至120之间的整数分钟");
+      const {map,x,y}=bot.position;
+      const hour=(plan.cursor%1440)/60;
+      const sky=ctx.world.weather.type;
+      const indoors=map==="house" || map.startsWith("in_");
+      if(map==="mine" || plan.actions.some(a=>a.type==="sleep")) return fail(ctx,"请先离开矿洞或等睡醒再安排");
+      if(activity==="看海" && map!=="beach") return fail(ctx,"先用 go 前往海滩，再看海。");
+      if(["听雨","窗边小坐"].includes(activity) && map!=="house") return fail(ctx,"先回农舍，再到窗边坐坐。");
+      if(activity==="听雨" && sky!=="rain" && sky!=="storm") return fail(ctx,"没有下雨，可以改为窗边小坐。");
+      if(indoors && ["晒太阳","看星星","散步","看日落"].includes(activity)) return fail(ctx,"请先到室外。");
+      if(activity==="看星星" && (hour<19 || sky!=="sunny")) return fail(ctx,"晴夜19点后再观星。");
+      if(activity==="晒太阳" && (hour>=17 || sky!=="sunny")) return fail(ctx,"晴天17点前才适合晒太阳。");
+      if(activity==="看日落" && hour<17) return fail(ctx,"17点后再来等日落吧。");
+      const late=activity==="看日落" && hour>=19;
+      const gathering=ctx.world.townLife.sharedActivities?.find(a=>a.id===args.activity_id);
+      if(args.activity_id!==undefined){
+        if(!gathering || gathering.kind!=="gathering" || !gathering.participants.includes(bot.id) ||
+          !["scheduled","active","completed"].includes(gathering.status))
+          return fail(ctx,"请使用自己已排期的小聚编号；想独处可省略 activity_id。");
+        if(plan.cursor<gathering.startsAt || plan.cursor>=gathering.endsAt)
+          return fail(ctx,"不在约定时间内，可以等候或独自休闲。");
+        if(!withinWalkingSteps(bot.position,gathering.position,3))
+          return fail(ctx,"先用 go(activity_id) 到约定地点。");
+      }
+      let approach: Walk | undefined;
+      if(activity==="听雨" || activity==="窗边小坐"){
+        const occupied=occupiedCellsOnMap(ctx.world,map,plan.cursor,bot.id);
+        // 农舍西窗、卧室北窗和厨房北窗前的空格。
+        const seats:Position[]=[[1,3],[2,4],[12,2],[12,1],[3,2],[4,2]].map(([x,y])=>({map,x,y}));
+        approach=seats.filter(p=>!occupied.has(p.x+","+p.y) &&
+          (!gathering || withinWalkingSteps(p,gathering.position,3)))
+          .map(p=>prepareWalk(bot.position,p,ctx.world)).filter((w):w is Walk=>!!w)
+          .sort((a,b)=>a.minutes-b.minutes)[0];
+        if(!approach)return fail(ctx,"附近的窗边没有空位，稍后再来吧。");
+        if(gathering && plan.cursor+approach.minutes>=gathering.endsAt)
+          return fail(ctx,"走到窗边时小聚就结束了，可以另约时间。");
+      }
+      const total=minutes+(approach?.minutes??0);
+      if(ctx.agenda && gathering)ctx.agenda.attending=gathering.id;
+      const warning=agendaWarning(ctx,total,approach?.path.at(-1)??bot.position);
+      if(warning)return warning;
+      if (!plan.hasBudget(total)) return fail(ctx, "今天剩余时间不够安排这段独处活动");
+      let path: Position[]|undefined;
+      if(activity==="散步"){
+        for(const [dx,dy] of [[4,0],[0,4],[-4,0],[0,-4],[2,0],[-2,0]] as const){
+          const walk=prepareWalk(bot.position,{map,x:x+dx,y:y+dy},ctx.world);
+          if(!walk || walk.path.length<2 || walk.minutes*2>minutes || walk.path.some(p=>p.map!==map))continue;
+          path=[...walk.path,...walk.path.slice(0,-1).reverse()];
+          break;
+        }
+        if(!path)return fail(ctx,"附近没有合适的往返小路，换个地方或多留几分钟。");
+      }
+      const label=late?"看夜景":activity;
+      if(approach)commitWalk(ctx,approach,"窗边","走到窗边");
+      const action = plan.push({ type: "leisure", target: late?"发呆":activity, minutes, path, desc: label+" · "+minutes+"分钟" });
+      if(gathering) action.args={gatheringId:gathering.id,revision:gathering.revision,label,...(path?{walkMinutes:minutes}:{})};
+      action.position = { ...bot.position };
+      return ok(ctx, { 已安排: label, 时长: minutes, 结束:formatClock(plan.cursor) });
+    }
     case "nap": {
       const { bot, plan } = ctx;
       if (ctx.chatOnly || bot.asleep || plan.actions.some(a => a.type === "sleep" && !a.interrupted))
@@ -9073,11 +9624,27 @@ function dispatchTool(ctx: ToolCtx, name: string, args: Record<string, unknown>)
       if (plan.cursor >= 18 * 60 || !plan.hasBudget(45)) return fail(ctx, "小憩需要白天留出45分钟，晚了可以直接就寝");
       if (bot.energy >= 100) return fail(ctx, "现在精力充沛，不需要小憩");
       if (bot.position.map === "mine") return fail(ctx, "矿洞里不适合睡觉，先出去吧");
+      const map = bot.position.map;
+      if (isInteriorMap(map) && INTERIORS[map].theme !== "farmhouse")
+        return fail(ctx, "这里不方便小憩，先出门或回家吧");
+      if (map === "town") {
+        const walk = TOWN_BLUEPRINT.props.filter(p => p.type === "bench")
+          .flatMap(p => [[0,1],[0,-1],[1,0],[-1,0]].map(([dx,dy]): Position => ({map, x:p.x+dx, y:p.y+dy})))
+          .filter(p => isWalkableCell(p))
+          .map(p => prepareWalk(bot.position, p, ctx.world))
+          .filter((w): w is Walk => !!w).sort((a,b) => a.minutes-b.minutes)[0];
+        if (!walk || !plan.hasBudget(walk.minutes + 45) || plan.cursor + walk.minutes >= 1080)
+          return fail(ctx, "来不及走到长椅旁小憩了");
+        const warning = agendaWarning(ctx, walk.minutes + 45, walk.path.at(-1)!);
+        if (warning) return warning;
+        commitWalk(ctx, walk, "bench", "走到长椅旁");
+      }
+      const desc = map === "town" ? "在长椅旁歇脚" : isInteriorMap(map) ? "小憩片刻" : "坐下歇脚";
       const gain = Math.min(15, 100 - bot.energy);
-      const rest = plan.push({ type: "idle", minutes: 45, desc: "小憩片刻", target: "nap" });
+      const rest = plan.push({ type: "idle", minutes: 45, desc, target: "nap" });
       rest.position = { ...bot.position };
       bot.energy += gain;
-      return ok(ctx, { 小憩: "原地休息了45分钟", 恢复体力: gain, 醒来: formatClock(plan.cursor) });
+      return ok(ctx, { 小憩: desc + "（45分钟）", 恢复体力: gain, 醒来: formatClock(plan.cursor) });
     }
     case "sleep":
       return toolSleep(ctx);

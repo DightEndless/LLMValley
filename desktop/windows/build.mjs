@@ -1,7 +1,7 @@
 import { buildIcon } from "./icon.mjs";
 import { execFileSync } from "node:child_process";
 import { copyFileSync, cpSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import { join, resolve } from "node:path";
+import { basename, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 process.chdir(fileURLToPath(new URL("../../", import.meta.url)));
@@ -37,7 +37,8 @@ const lock = JSON.parse(readFileSync("package-lock.json", "utf8"));
 for (const [name, pkg] of Object.entries(lock.packages)) {
   if (!name || pkg.dev || (pkg.os && !pkg.os.includes("win32")) || (pkg.cpu && !pkg.cpu.includes("x64"))) continue;
   if (JSON.parse(readFileSync(join(name, "package.json"))).version !== pkg.version) throw Error("Run npm ci first: " + name);
-  cpSync(name, join(game, name), { recursive: true });
+  // Nested packages have their own lock entries and platform filters.
+  cpSync(name, join(game, name), { recursive: true, filter: file => basename(file) !== "node_modules" });
 }
 buildIcon(cache);
 const { version } = JSON.parse(readFileSync("package.json"));

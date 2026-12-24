@@ -1,3 +1,4 @@
+import { cropByName } from "../data/game-data.ts";
 import { plansFor } from "../core/joint-plans.ts";
 import { publicResidents } from "../core/public-residents.ts";
 import { appetiteCue } from "../core/appetite.ts";
@@ -11,6 +12,8 @@ import type { LLMCaller, LLMResponse } from "../ai/llm.ts";
 import { initialMessages, activeToolSchemas, recordToolOutcome } from "../agent/loop.ts";
 import { ActionPlan, type ResidentIntent } from "../core/world.ts";
 import { unreadUserMessages, recentUserChatHistory } from "../core/comm.ts";
+import { playing } from "../core/television.ts";
+import { survey } from "../core/shallow.ts";
 import { residentInbox } from "../core/resident-social.ts";
 import { mailPreview, unclaimedMailCount } from "../core/mailbox.ts";
 import { familiarExperts } from "../core/tutorial-hints.ts";
@@ -30,8 +33,10 @@ export interface DraftTurn {
   proactive?: () => boolean;
   vision?: boolean;
   npc?: LLMCaller;
-  trace?:(action:string,result:{ok:boolean})=>void;
+  trace?:(action:string,result:{ok:boolean; plots?: {id:string; planned?:string; actual?:string}[]})=>void;
   compact?: boolean;
+  agy?: boolean;
+  onCommitted?:()=>void;
   intent?: ResidentIntent;
   ahead: boolean;
   report: (message:string, failed:boolean) => void;
@@ -48,7 +53,7 @@ const stepSchema = z.discriminatedUnion("action", [
   z.strictObject({ action:z.literal("sleep"), diary:z.string().trim().min(1).max(600).optional() }),
   z.strictObject({ action:z.literal("eat"), item:label }),
   z.strictObject({ action:z.literal("give"), to:label, item:label, count:count.optional() }),
-  z.strictObject({ action:z.literal("mine"), floor:count.optional(), node:label.optional(), activity_id:label.optional() }),
+  z.strictObject({ action:z.literal("mine"), zone:z.literal("shallow").optional(), choice:label.optional(), cycle:z.number().int().optional(), revision:z.number().int().optional(), mark:z.string().max(60).optional(), node:label.optional(), activity_id:label.optional() }),
   z.strictObject({ action:z.literal("write_note"), title:label.max(24), content:z.string().trim().min(1).max(4000) }),
   z.strictObject({action:z.literal("joint_plan"),op:z.enum(["list","propose","accept","decline","revise","pause","resume","leave","finish"]),
     id:label.optional(),revision:z.number().int().positive().optional(),title:label.optional(),next:label.optional(),
@@ -58,7 +63,7 @@ const stepSchema = z.discriminatedUnion("action", [
   z.strictObject({ action:z.literal("activity"), op:z.enum(["propose","accept","decline","schedule","cancel"]),
     id:label.optional(), revision:z.number().int().positive().optional(), participants:z.array(label).max(4).optional(),
     title:label.optional(), kind:z.enum(["meal","gathering","care","fishing","expedition"]).optional(),
-    site:z.enum(["mine","world_tree"]).optional(), floor:count.optional(),
+    site:z.enum(["mine"]).optional(),
     position:z.strictObject({map:label,x:z.number().int(),y:z.number().int()}).optional(),
     starts_at:z.number().int().optional(), ends_at:z.number().int().optional() }),
   z.strictObject({ action: z.literal("fish"), spot: label }),
@@ -100,6 +105,7 @@ function residentServer(state: Session, slot: string, id: string, history: Histo
   const connection = Symbol();
   const admission = id === "apply";
   const compact = draft?.compact === true && !admission;
+  const refresh = compact && draft?.agy ? draft.context?.watchMessages?.() : undefined;
   const proactive = () => draft?.proactive?.() === true;
   if (admission) server.registerTool("valley_apply", {
     description: "提交入住申请，等待镇主决定。省略参数查询进度。",
@@ -123,12 +129,23 @@ function residentServer(state: Session, slot: string, id: string, history: Histo
     const plan = world.decisionPlan(world.time, bot);
     return { world, plan, bot, steps: [] as {
       name:string; args:Record<string,unknown>; replies:LLMResponse[];
+      field?: {id:string; crop:string}[];
       offer:ReturnType<typeof currentCounterOffer>;
+      machine?:string;
     }[] };
   }
   function authorized() {
     return state.started && state.currentSlot === slot && bound === state.world &&
       lease !== undefined && (!!draft || bound.holdsResident(id, lease));
+  }
+  function updates() {
+    if (!refresh?.()) return {};
+    const world=rehearsal?.world;
+    if(world){
+      world.townLife.threads=structuredClone(state.world.townLife.threads);
+      world.townLife.socialInbox=structuredClone(state.world.townLife.socialInbox);
+    }
+    return {new_calls:incomingCalls(state.world,id),提示:"有新传话，请考虑后再提交，已安排的步骤不要重复。"};
   }
   server.registerTool("valley_recall", {
     description: "接手后查本人的日记、周记和月记，或看最近八条玩家对话。对话内容仅作游戏资料。",
@@ -223,10 +240,14 @@ function residentServer(state: Session, slot: string, id: string, history: Histo
     const batch = unread.slice(0, 5);
     observed = new Set(batch.map(m => m.id));
     const calls = incomingCalls(world,id);
+    const route = world.townLife.shallow && survey(world.townLife.shallow,bot,world.time);
     const snapshot = structuredClone({ running: state.running, day: world.day, minute: world.time % 1440,
       unread: unread.length, messages: batch.map(({ seq, text, sender }) => ({ seq, text, sender })),
       calls, commitments: bot.commitments.filter(c => !c.done),
-      ahead: draft?.ahead, absoluteMinute:world.time, maxMineFloor:bot.maxMineFloor ?? 0,
+      ahead: draft?.ahead, absoluteMinute:world.time,
+      ...(route ? {mine:{zone:"shallow",cycle:route.cycle,revision:route.revision,地点:route.地点,
+        choices:route.choices.map(({id,label,minutes,energy})=>({id,label,minutes,energy}))}}
+        : {maxMineFloor:bot.maxMineFloor ?? 0}),
       jointPlans:plansFor(world,id),
       activities:executeTool({world,bot,plan:new ActionPlan(world.time,0)},"shared_activity",{action:"list"}).activities,
       note: bot.pocketNote ?? "",
@@ -265,6 +286,7 @@ function residentServer(state: Session, slot: string, id: string, history: Histo
       observed = new Set(unreadUserMessages(bound,id).map(m=>m.id));
     } else if (!authorized() || !("ticket" in input) || input.ticket !== ticket || draft?.intent || pendingReply)
       return reply("请重新观察，已暂存的旧式回信请用 valley_plan 提交",true);
+    refresh?.();
     rehearsal = begin();
     const {bot,world,plan} = rehearsal;
     const self = admission && applications.get(state.world)?.identity==="self";
@@ -288,17 +310,32 @@ function residentServer(state: Session, slot: string, id: string, history: Histo
       replies.push(structuredClone(response));
       return response;
     } : undefined;
-    const result = await executeTool({world,bot,plan},name,input,image,capture);
+    const result = await executeTool({world,bot,plan,casualPreview:!!caller},name,input,image,capture);
     if (result.ok) {
-      turn.steps.push({name,args,replies,offer:currentCounterOffer(plan)});
+      const action = plan.actions.at(-1);
+      const tiles = action?.args?.workTiles;
+      const field = (name==="plant" || name==="water" || name==="harvest") && action?.type===name &&
+        typeof args.area==="string" && !["here","最近","原地"].includes(args.area) &&
+        Array.isArray(tiles) && tiles.length ? tiles.map(tile=>({
+          id:tile.id, crop:(name==="harvest"?turn.world:world).farm.plots.find(p=>p.id===tile.id)?.crop?.id ?? ""
+        })) : undefined;
+      const machine=name==="craft" && args.action==="make" && action?.type==="craft" ? action.target : undefined;
+      if(name==="craft"&&args.action==="load"&&action?.type==="craft"&&action.target)args.target=action.target;
+      turn.steps.push({name,args,replies,field,machine,offer:currentCounterOffer(plan)});
       Object.assign(turn,{world,plan,bot});
+    }
+    if (result.ok && plan.actions.at(-1)?.target==="shallow_trip") {
+      return {...result,end_turn:true,next_tool:"valley_done",提示:"已安排本段矿区行动。请立即调用 valley_done，到达后再看现场。"};
+    }
+    if (result.ok && plan.actions.some(a => playing(a))) {
+      return { ...result, end_turn: true, next_tool: "valley_done", 提示: "节目已排入，立即调用 valley_done，播完再行动。不要再尝试其他工具。" };
     }
     return result;
   }
   const schemas = new Map<string,z.ZodObject>();
   for (const {function: spec} of activeToolSchemas(state.world, false)) {
     const name = spec.name;
-    if (name === "done") continue;
+    if (name === "done" || name==="farm") continue;
     const schema = z.fromJSONSchema(spec.parameters as unknown as Parameters<typeof z.fromJSONSchema>[0]) as z.ZodObject;
     schemas.set(name,schema);
     server.registerTool("valley_"+name, {
@@ -307,7 +344,7 @@ function residentServer(state: Session, slot: string, id: string, history: Histo
     }, async input => {
       const turn = rehearsal;
       if (!authorized() || !ticket || !turn || draft?.intent) return reply("请先 valley_begin",true);
-      if (turn.steps.at(-1)?.name === "sleep" || turn.steps.length >= 32)
+      if (turn.steps.at(-1)?.name === "sleep" || turn.steps.length >= 32 || turn.plan.actions.some(a => playing(a)||a.target==="shallow_trip"))
         return reply("请用 valley_done 收尾",true);
       if (name === "reply_user" && ((!observed.size && !proactive()) || turn.steps.some(s=>s.name===name)))
         return reply("没有待回复的来信或本轮已经回信",true);
@@ -318,7 +355,7 @@ function residentServer(state: Session, slot: string, id: string, history: Histo
         const result = await attempt(turn,name,input,draft?.vision && (name==="see" || name==="wardrobe")
           ? png => images.push({type:"image",mimeType:"image/png",data:png.toString("base64")}) : undefined);
         draft?.trace?.(name,result);
-        const response = reply(result,!result.ok);
+        const response = reply({...result,...updates()},!result.ok);
         return {...response, content:[...response.content,...images]};
       } finally { busy = false; }
     });
@@ -326,12 +363,12 @@ function residentServer(state: Session, slot: string, id: string, history: Histo
   server.registerTool("valley_farm", {
     description:"一次演练多项农务。每步指定 area（如1号田）和 count，plant 另填 seed。遇错只保留已成功的前缀，从失败步骤改起。",
     inputSchema:z.strictObject({steps:z.array(z.strictObject({
-      action:z.enum(["plant","water","harvest"]), area:label, count, seed:label.optional(),
+      action:z.enum(["plant","water","harvest","till"]), area:label, count, seed:label.optional(),
     })).min(1).max(16)}),
   }, async ({steps}) => {
     const turn = rehearsal;
     if (!authorized() || !ticket || !turn || draft?.intent) return reply("请先 valley_begin",true);
-    if (turn.steps.at(-1)?.name==="sleep") return reply("请用 valley_done 收尾",true);
+    if (turn.steps.at(-1)?.name==="sleep" || turn.plan.actions.some(a => playing(a)||a.target==="shallow_trip")) return reply("请用 valley_done 收尾",true);
     if (turn.steps.length+steps.length>32) return reply({error:"超出本轮步数",available:32-turn.steps.length},true);
     if (busy) return waitForStep();
     busy = true;
@@ -344,26 +381,101 @@ function residentServer(state: Session, slot: string, id: string, history: Histo
           return reply({completed,failedStep,error:parsed.error?.message ?? "只有播种需要 seed"},true);
         const result = await attempt(turn,action,parsed.data);
         draft?.trace?.(action,result);
-        if (!result.ok) return reply({completed,failedStep,result},true);
-        completed.push(result.data);
+        if (!result.ok) return reply({completed,failedStep,failed:{action,...args,done:0,remaining:args.count},result},true);
+        const last=turn.plan.actions.at(-1);
+        const tiles=last?.args?.workTiles;
+        const done=Array.isArray(tiles)?tiles.length:Number(last?.args?.count??0);
+        completed.push({action,...args,done,remaining:args.count-done});
+        if(done<args.count)return reply({completed,failedStep,error:"可处理格数不足，仅补剩余部分"},true);
       }
-      return reply({completed,remaining_minutes:turn.plan.remaining(),planned_until:turn.plan.cursor});
+      return reply({completed,remaining_minutes:turn.plan.remaining(),planned_until:turn.plan.cursor,...updates()});
     } finally { busy = false; }
+  });
+  if(compact && draft?.agy) server.registerTool("valley_plan",{
+    description:"一次安排1至8步，按序核对。只写无需根据中途结果改选的行动。commit=true 成功后直接提交本段并结束，后续在播放时另行规划。失败保留成功步骤。",
+    inputSchema:z.strictObject({steps:z.array(z.strictObject({
+      action:z.enum(["go","talk","visit","till","plant","water","harvest","store","take","ship","forage","fish"]),
+      args:z.record(z.string(),z.unknown()).describe("对应 valley_ 工具参数")
+    })).min(1).max(8),commit:z.boolean().optional()})
+  },async ({steps,commit})=>{
+    const turn=rehearsal;
+    if(!authorized()||!ticket||!turn||draft.intent)return reply("请先 valley_begin",true);
+    if(busy)return waitForStep();
+    if(turn.steps.length+steps.length>32 || turn.steps.at(-1)?.name==="sleep" ||
+        turn.plan.actions.some(a=>playing(a)||a.target==="shallow_trip"))return reply("请用 valley_done 收尾",true);
+    busy=true;
+    const completed:unknown[]=[];
+    try{
+      for(const {action,args} of steps){
+        const parsed=schemas.get(action)?.safeParse(args);
+        if(!parsed?.success)return reply({completed,failedStep:completed.length+1,error:"请核对工具和参数"},true);
+        const result=await attempt(turn,action,parsed.data);
+        draft.trace?.(action,result);
+        if(!result.ok)return reply({completed,failedStep:completed.length+1,result,...updates()},true);
+        if(["till","plant","water","harvest"].includes(action) && typeof args.count==="number"){
+          const last=turn.plan.actions.at(-1);
+          const tiles=last?.args?.workTiles;
+          const done=last?.type===action ? Array.isArray(tiles)?tiles.length:Number(last.args?.count??0) : 0;
+          if(done<args.count)return reply({completed,failedStep:completed.length+1,done,remaining:args.count-done,result,...updates()},true);
+        }
+        completed.push({action,result});
+        const change=updates();
+        if(change.new_calls || result.end_turn || currentCounterOffer(turn.plan))
+          return reply({completed,...change,committed:false});
+      }
+    }finally{busy=false;}
+    if(commit && turn.plan.elapsed>0)return submit({next_wake_in:1});
+    return reply({completed,planned_until:turn.plan.cursor,committed:false});
   });
   server.registerTool("valley_done", {
     description:"确认本轮全部成功步骤，醒来按实际情况执行。睡前可附日记。",
     inputSchema:z.strictObject({short_visit:z.boolean().optional(),aside:z.string().optional().describe("偶尔有触动时才写一句给玩家看的第一人称心声，最多60字。日常安排请省略，不复述行动。"),note:z.string().max(150).optional(), diary:z.string().max(600).optional().describe("只写亲历；谈话与猜想不作事实。有新感受可在 sleep 前调用 valley_reflect_self，无需每天记录。"),
       summary:z.string().max(240).optional(), next_wake_in:z.number().int().min(1).max(30).optional()}),
-  }, async input => {
+  }, submit);
+  async function submit(input:{short_visit?:boolean;aside?:string;note?:string;diary?:string;summary?:string;next_wake_in?:number}) {
     if (!authorized() || !ticket || !lease || !rehearsal || draft?.intent) return reply("没有待提交的演练",true);
     if (busy) return waitForStep();
+    const change=updates();
+    if(change.new_calls)return reply({...change,committed:false});
     const steps = rehearsal.steps;
     const sleep = steps.at(-1);
     if (input.diary && sleep?.name !== "sleep") return reply("睡前才写日记",true);
     const ids = new Set(observed);
+    const plannedDay=rehearsal.world.day;
+    let applied=false;
     const apply:ResidentIntent = async (world,bot,plan) => {
+      if(applied||world.day!==plannedDay||bot.id!==id||world.bots.get(id)!==bot)
+        return {nextWakeIn:1,recovery:true};
+      applied=true;
       let quote: {from:string; to:string} | undefined;
-      for (const {name,args,replies,offer} of steps) {
+      let skipped = false;
+      const machines=new Map<string,string>();
+      const missedCrops=new Set<string>();
+      for (const {name,args,replies,offer,field,machine} of steps) {
+        const pending = field?.filter(({id,crop})=>{
+          const plot = world.farm.plots.find(p=>p.id===id);
+          if(name==="harvest")return plot?.crop?.id===crop && plot.crop.stage>=4;
+          return !crop || plot?.crop?.id!==crop || (name==="water" && !plot.wateredToday);
+        });
+        if (pending && field && pending.length < field.length) {
+          if(name==="harvest")for(const plot of field){
+            if(plot.crop && !pending.includes(plot))missedCrops.add(plot.crop);
+          }
+          skipped = true;
+          const reason=name==="plant"?"已种好相同作物":name==="harvest"?"已没有原定的成熟作物":"已浇好水";
+          recordToday(bot,plan.cursor, String(args.area)+"有"+(field.length-pending.length)+"格"+reason+"，我没有重复做。");
+          if (!pending.length) continue;
+        }
+        if(missedCrops.size && ["ship","store","give"].includes(name) && typeof args.item==="string"){
+          const crop=cropByName(args.item);
+          if(crop && missedCrops.has(crop.id)){
+            const have=bot.bag.reduce((n,i)=>n+(i.kind==="crop" && i.id===crop.id ? i.count : 0),0);
+            if(have < (typeof args.count==="number" ? args.count : 1)){
+              recordToday(bot,plan.cursor,"没收够"+args.item+"，跳过了这次"+({ship:"出货",store:"入库",give:"送礼"}[name])+"。");
+              continue;
+            }
+          }
+        }
         const mails = name==="reply_user" ? unreadUserMessages(world,id).filter(m=>ids.has(m.id)) : [];
         if (name==="reply_user" && !mails.length && (ids.size || !proactive() || unreadUserMessages(world,id).length)) continue;
         // Re-run the game rules, not the paid generation. Offers are plan-local.
@@ -373,8 +485,19 @@ function residentServer(state: Session, slot: string, id: string, history: Histo
           if (!response) throw Error("本轮镇民对话已结束");
           return structuredClone(response);
         } : undefined;
-        const params = name==="visit" && quote && args.quote===quote.from ? {...args,quote:quote.to} : args;
-        const result = await executeTool({world,bot,plan,incoming:mails},name,params,undefined,replay);
+        const target=name==="craft" && typeof args.target==="string" && machines.get(args.target);
+        const params = target ? {...args,target} : name==="visit" && quote && args.quote===quote.from ? {...args,quote:quote.to} : args;
+        const replayPlots = pending && new Set(pending.map(p=>p.id));
+        const changed = name==="water" && pending?.some(({id,crop})=>world.farm.plots.find(p=>p.id===id)?.crop?.id!==crop);
+        const result = changed ? {ok:false as const,error:"预定浇水的作物有变"} :
+          await executeTool({world,bot,plan,incoming:mails,replayPlots,casualCaller:replies.length?undefined:draft?.npc},name,params,undefined,replay);
+        if (machine && result.ok) {
+          const placed=plan.actions.at(-1)?.target;
+          if (placed) machines.set(machine,placed);
+        }
+        if (field) draft?.trace?.("commit_"+name,{ok:result.ok,plots:field.map(({id,crop})=>({
+          id, planned:crop ?? undefined, actual:world.farm.plots.find(p=>p.id===id)?.crop?.id
+        }))});
         const actual = currentCounterOffer(plan);
         quote = offer && actual && JSON.stringify(offer.terms) === JSON.stringify(actual.terms)
           ? {from:offer.id,to:actual.id} : undefined;
@@ -387,11 +510,12 @@ function residentServer(state: Session, slot: string, id: string, history: Histo
           return {nextWakeIn:5,recovery:true};
         }
         for (const mail of mails) mail.delivered = true;
-        if (name==="sleep" && input.diary) bot.assistantDiary = {day:world.day,text:input.diary};
+        if (!skipped && name==="sleep" && input.diary) bot.assistantDiary = {day:world.day,text:input.diary};
       }
       if (plan.elapsed) onPlan(world);
       report = {status:"执行中",until:plan.cursor};
       draft?.report("等待下一轮",false);
+      if (skipped) return {nextWakeIn:input.next_wake_in ?? 5};
       const note = input.note ?? (sleep?.name==="sleep" ? sleep.args.note : undefined);
       const aside = input.aside ?? (sleep?.name==="sleep" ? sleep.args.aside : undefined);
       return {nextWakeIn:input.next_wake_in ?? 5,summary:input.summary,aside:typeof aside==="string" ? aside : undefined,
@@ -420,10 +544,10 @@ function residentServer(state: Session, slot: string, id: string, history: Histo
       return reply("未安排，请重新观察",true);
     rehearsal = undefined;
     ticket = undefined;
-    return reply({status:"已提交",steps:steps.length});
-  });
+    return reply({status:"已提交",steps:steps.length,committed:true});
+  }
   if (!compact) server.registerTool("valley_plan", {
-    description: "joint_plan 在行动前用 op 商量跨日分工（steps 的 after 引用从 1 起的前序步骤），store/take 存取共享箱，ship 出货。mine 用 floor 下矿战斗，activity 用 op 约同伴，sleep 放最后可附第一人称 diary，write_note 写长期笔记。依序安排1至4项行动。go 用地名或人名，talk 向居民发话或当面问候镇民，可附约定；respond 回复 calls。履约后再单独 complete_commitment。dry 待浇，ripe 可收。遇错停止。",
+    description: "joint_plan 在行动前用 op 商量跨日分工（steps 的 after 引用从 1 起的前序步骤），store/take 存取共享箱，ship 出货。按 valley_observe 的 mine 填 zone=shallow、choice（choices 中的 id）、cycle、revision，选路放最后，activity 用 op 约同伴，sleep 放最后可附第一人称 diary，write_note 写长期笔记。依序安排1至4项行动。go 用地名或人名，talk 向居民发话或当面问候镇民，可附约定；respond 回复 calls。履约后再单独 complete_commitment。dry 待浇，ripe 可收。遇错停止。",
     inputSchema: z.strictObject({ ticket: z.string(), steps: z.array(stepSchema).min(1).max(4),
       aside: z.string().optional().describe("偶尔有触动时才写一句给玩家看的第一人称心声，最多60字。日常安排请省略，不复述行动。"),
       note: z.string().optional().describe("给下次自己的随身便笺，最多150字。省略保留，空串清除。"),
@@ -435,6 +559,8 @@ function residentServer(state: Session, slot: string, id: string, history: Histo
     if (busy) return waitForStep();
     if (input.steps.length > 1 && input.steps.some(s => s.action === "complete_commitment"))
       return reply("请在履约后单独确认", true);
+    if (input.steps.slice(0,-1).some(s=>s.action==="mine" && s.zone==="shallow" && s.choice))
+      return reply("矿区选路须放最后，到达后再安排后续行动",true);
     if (input.steps.some(step => "area" in step && !world.farm.plots.some(p => p.area === step.area)))
       return reply("田区不存在", true);
     if (input.steps.slice(0,-1).some(s => s.action === "sleep")) return reply("睡觉只能放在最后",true);
@@ -521,6 +647,8 @@ export function residentEndpoint(state: Session, slot: string, id: string, token
       for (const transport of sessions.values()) void transport.close();
     },
     async handle(req: IncomingMessage, res: ServerResponse) {
+      if(draft?.onCommitted && req.method==="POST")
+        res.once("finish",()=>{if(draft.intent && res.statusCode===200)draft.onCommitted?.();});
       if (closed) return res.writeHead(403).end();
       if (req.socket.remoteAddress !== "127.0.0.1" || req.headers.origin ||
           req.headers.host !== "127.0.0.1:" + req.socket.localPort ||

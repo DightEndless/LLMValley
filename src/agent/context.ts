@@ -6,7 +6,8 @@ import { appetiteCue } from "../core/appetite.ts";
 import { voiceCue } from "../ai/voice.ts";
 import { roomTelevision, recallTV } from "../core/television.ts";
 import { plansFor } from "../core/joint-plans.ts";
-import { wateringSchedule } from "../core/watering-schedule.ts";
+import { waterStatus, wateringSchedule } from "../core/watering-schedule.ts";
+import { fishingBait } from "../data/items.ts";
 import { recall } from "../core/growth.ts";
 import type { Bot, AreaId, Item, Plot, Position, UserChatMessage } from "../types.ts";
 import { formatClock, formatTimeOfDay, periodForDay, DAYS_PER_SEASON, DAYS_PER_WEEK } from "../core/time.ts";
@@ -14,7 +15,8 @@ import { recentUserChatHistory, formatIncomingUserMessages } from "../core/comm.
 import { activateRelevantLore } from "../core/notes.ts";
 import { SEASON_LABEL, formatOpenCommitments } from "../core/day-prefix.ts";
 import { recallMoments } from "../core/memory.ts";
-import { bagCapacity, chestCapacity, formatStarTag, itemSellPrice } from "../core/inventory.ts";
+import {fieldMemory} from "../core/valley-notes.ts";
+import { bagUsage, bagCapacity, chestCapacity, formatStarTag, itemSellPrice } from "../core/inventory.ts";
 import { facilitySlots, machineLabel, patchSprinklerCount } from "../core/crafting.ts";
 import { contextualCompendiumHints } from "../core/compendium.ts";
 import { mailPreview, unclaimedMailCount, unreadMailCount } from "../core/mailbox.ts";
@@ -24,22 +26,23 @@ import { livestockSummary } from "../core/livestock.ts";
 import { researchSummary } from "../core/research.ts";
 import { CULINARY_RECIPES, canCookAtFarmhouse, formatCulinaryIngredients, formatPantrySummary, isRecipeUnlocked } from "../core/culinary.ts";
 import { automationSummary } from "../core/automation.ts";
-import { ensureTownProjects, townProjectsSummary, trapDailyCatchCount } from "../core/town-projects.ts";
+import { ensureTownProjects, townProjectsSummary, trapForecast } from "../core/town-projects.ts";
 import { isMultiResidentWorld, publicTreasuryBalance } from "../core/public-treasury.ts";
 import { cropByName, itemDisplayName } from "../data/game-data.ts";
-import { toolLevel } from "../core/tool-levels.ts";
 import type { GameWorld } from "../core/world.ts";
+import {survey,deadline,sackHints} from "../core/shallow.ts";
 import { computeFarmPatches } from "../core/farm-patches.ts";
 import { farmObstacleSummary } from "../core/farm-obstacles.ts";
 import { describeDestinations, MAP_LABEL } from "./tools.ts";
 import { FISHING_SPOTS } from "../data/waterfront.ts";
+import { fishingSpotDecay } from "../data/fish.ts";
 import { RESOURCE_NODES } from "../data/uplands.ts";
 import { socialContext } from "../core/town-life.ts";
 import { sharedActivitiesFor } from "../core/shared-activities.ts";
 import { residentRelationshipContext } from "../core/resident-relationships.ts";
 import { BOOKS } from "../data/town-life.ts";
 import { npcTipText } from "../core/npcs.ts";
-import { ARMOR_TIERS, MINE_FLOORS, WEAPON_TIERS, botCombatStats, botGear } from "../core/mine.ts";
+import { ARMOR_TIERS, WEAPON_TIERS, botCombatStats, botGear } from "../core/mine.ts";
 import { describeAppearance } from "../character/wardrobe-catalog.ts";
 import { publicResidents } from "../core/public-residents.ts";
 import { buildLocalTextView } from "../render/text-map.ts";
@@ -57,6 +60,7 @@ const WORLD_RULES = `## 你所在的地方
 
 ## 你怎么做事
 - 你可以连着做很多件事，不用每做一件就停下来汇报
+- 已确定的连续动作可一次返回多个工具调用，按顺序执行。翻地、播种、浇水优先合用一次 farm 的 steps；需要看结果再决定的事留到下一轮。只向镇民打招呼、无需等答复时用 talk 的 casual=true。
 - 每做完一件事，你会看到结果（成功了还是失败、花了多少时间）
 - 事情做不成的时候，你会收到原因，可以换个做法
 - 当你觉得这一轮差不多了，调用 done 收尾
@@ -67,11 +71,12 @@ const WORLD_RULES = `## 你所在的地方
 - 今日概览是早上 06:00 的记录；查最新天气、约定请用 look，查公告请去公告栏。
 - 用 search_memory 搜索已归档的日记、周记和月记；用 expand_memory 按 M1、W2、D14 这样的编号查看详情。
 - 遇到熟人，想想上回相处得怎样，再决定要不要搭话、帮忙或留点空间。愿望可以慢慢来。想长久记住的感受可用 reflect_self 留下。
-- 一瞬间的期待、犹豫、懊恼，或忽然想起某个人，都可以在 done 或 sleep 的 aside 里用自己的口吻写一句。那是你没说出口的心声，无需向谁解释。平淡时留空。
+- 一瞬间的期待、犹豫、懊恼，或忽然想起某个人，都可以在 done 或 sleep 的 aside 里用自己的口吻写一句。那是你没说出口的心声，不用总结任务或评价自己像不像某种人。平淡时留空。
 - 用 read_note / write_note 查阅或记录长期主题笔记（玩法规律、镇民喜好、长期计划），相关个人笔记也会按关键词自动载入今日积压记忆。
 - 只选地点和要做的事，不用报坐标。田间工具和 visit 会自动跨地图走到作业格、店门口或地标。
 - 日常采购直接 visit(place=店名, action="buy", item=商品名, count=数量)，不清楚货品或服务就先 browse，不必找店主。想听推荐才聊天；报价不等于买到，付款成功后再使用。别同时确认报价和另下同一单。
 - 同一次回复中可以连续发出多个确定性的工具调用（例如同轮直接连排 go + visit/craft/store + done），能明显减少停表等待，不必每做一步都单发一次请求。
+- 传话排队后，反复 look 不会等来回复；先做其他事或 done。
 - 世界时间在本轮思考中不动；用工具返回的 remaining_minutes 看还能安排多久，look 的 scheduledUntil 是已排到的时刻。临近收工可少做几格（count）。
 - 体力用完会做不动事；走路本身不消耗体力；天黑了、累了就该睡觉
 - 你住在山谷里。安排生活时可以精确计算；跟居民和镇民说话时，讲你经历了什么、在意什么。把工具结果理解成眼下的事情，如“明早能出炉”。需要商量数量、时间或价钱就说准。
@@ -107,6 +112,23 @@ ${p.background}
 喜欢：${p.likes.join("、") || "未设定"}；不喜欢：${p.dislikes.join("、") || "未设定"}。`;
 }
 
+export function dailyEntries(log:readonly string[]){
+  const out:string[]=[];
+  let last="",total=0;
+  for(const line of log){
+    const dig=/^(\d\d:\d\d) ([^：]+：采得[^×]+×)(\d+)$/.exec(line);
+    if(!dig){last="";out.push(line);continue;}
+    if(last===dig[2]){
+      total+=Number(dig[3]);
+      out[out.length-1]=dig[1]+" "+last+total;
+    }else{
+      last=dig[2]!;
+      total=Number(dig[3]);
+      out.push(line);
+    }
+  }
+  return out;
+}
 export function buildMemoryPrefix(bot: Bot, world: GameWorld): string {
   const week = periodForDay(world.day, DAYS_PER_WEEK);
   const month = periodForDay(world.day, DAYS_PER_SEASON);
@@ -254,18 +276,17 @@ export function buildLiveContext(
   );
   const gear = botGear(bot);
   const stats = botCombatStats(bot, world.day);
-  const clearedMine = Math.max(0, bot.maxMineFloor ?? 0);
-  const maxFloor = MINE_FLOORS.length;
-  const mineText = clearedMine >= maxFloor
-    ? `矿洞已通关 ${maxFloor} 层（全层解锁）`
-    : `矿洞已通关 ${clearedMine} 层（当前可下第 ${clearedMine + 1} 层）`;
+  const z=world.townLife.shallow;
+  const mineText = z ? deadline(z,z.miners[bot.id]?.at)+(z.miners[bot.id]?.at?
+    "；井下可远程 talk、进食、查阅和回复消息；每步用 mine(zone=shallow,choice=选项id,cycle,revision)，排好一步就 done，下一轮再看结果；留言只是居民原话。"+JSON.stringify(survey(z,bot,world.time)):
+    "；mine(zone=shallow) 查路线，入井参数 "+JSON.stringify({zone:"shallow",choice:"enter",cycle:z.start,revision:survey(z,bot,world.time).revision})+"，首次免费领灯和旧剑。"+(sackHints(z,world.time)??"")+(Object.values(z.rooms).some(r=>r.event?.left)?"井下有人受困，查现场救援方向，可先 talk 联系。":"")) : "带镐到矿口，mine(zone=shallow) 查当前路线。";
   const statText = `攻 ${stats.atk}/防 ${stats.def}/敏 ${stats.agi}/抗 ${stats.res}${stats.buffLabel ? `[${stats.buffLabel}]` : ""}`;
   parts.push(`【装备】${WEAPON_TIERS[gear.weaponLevel]}（${gear.weaponLevel}级） · 护戒：${ARMOR_TIERS[gear.armorLevel]}（${gear.armorLevel}级） · 战力（${statText}） · ${mineText}`);
   parts.push(`【当前穿搭】${describeAppearance(bot.appearance)}`);
   const peers = publicResidents(world.bots.values(), bot.id);
   if (peers) parts.push(peers);
   if (bot.lastMineReport && bot.lastMineReport.day >= world.day - 1) {
-    parts.push(`【上次矿洞作战简报】第 ${bot.lastMineReport.day} 天·${bot.lastMineReport.summary}`);
+    parts.push(`【上次矿区行动】第 ${bot.lastMineReport.day} 天·${bot.lastMineReport.summary}`);
   }
   const walletTag = isMultiResidentWorld(world) ? "【个人钱包（与搭档各自独立，公共支出走农场公账）】" : "【钱】";
   parts.push(`${walletTag}${Math.round(viewBot.wallet)} G`);
@@ -282,7 +303,12 @@ export function buildLiveContext(
       );
     }
   }
-  parts.push(`【背包】${formatBag(viewBot.bag, bagCapacity(bot))}`);
+  parts.push(`【背包】${formatBag(viewBot.bag, bagCapacity(bot),bot.materialPouch)}`);
+  if(!extra.chatOnly){
+    const bait=viewBot.bag.filter(i=>i.count>0 && fishingBait(i.id)).map(i=>i.id+"×"+i.count);
+    parts.push("吃东西只用背包现有食物，箱中物品先取。"+(bait.length?"可用鱼饵："+bait.join("、")+"，每竿耗一份，用完省略 bait。":"没有鱼饵，fish 省略 bait 即可空钩钓。"));
+    parts.push("给居民传话：talk({to:居民ID列表,text:台词})；续聊用 thread_id 替换 to，仍须写 text。只有向附近镇民首次打招呼可省略台词。");
+  }
   const recipes = CULINARY_RECIPES.filter(r => isRecipeUnlocked(bot,r));
   parts.push("【我会的食谱】" + recipes.map(r=>r.name).join("、") +
     "。图鉴是全镇收集记录。用 look(topic=recipes) 查材料和灶台条件，workshop 查两仓，chat 查玩家原话，knowledge 查已读书摘和看过的课程。");
@@ -292,7 +318,7 @@ export function buildLiveContext(
       "按约定时间重新核实。办妥后汇报用 reply_user(text=结果, completed_id=" + c.id + ")，不要重复登记。无需汇报才单用 complete_commitment。");
   }
   const resView = researchSummary(world, bot);
-  const resText = resView.domains.map((d) => `${d.name}${d.level}阶${d.spec ? `[${d.spec.name}]` : ""}`).join(" · ");
+  const resText = resView.domains.map(d => `${d.name}${d.level}阶${d.spec ? `[${d.spec.name}${d.mastery ? "·"+d.mastery.name : d.level===5 ? "·待选大师" : ""}]` : d.level>=3 ? "[待选专精]" : ""}`).join(" · ");
   parts.push(`【图书馆研究${resView.libraryRenovated ? "·已翻新" : ""}】${resText}`);
 
   // 在镇上也要知道田里缺什么，才能决定买种子还是回田。
@@ -300,7 +326,7 @@ export function buildLiveContext(
   parts.push("【农场】");
   const actualFarm = !extra.chatOnly && world.resourceTimeline.some(c => c.plots?.length) ?
     Object.assign(Object.create(world) as GameWorld, {farm:{...world.farm,plots:projectResources(world).plots}}) : viewWorld;
-  parts.push(formatFarm(actualFarm, viewBot));
+  parts.push(formatFarm(actualFarm, viewBot, (extra.incomingUserMessages ?? []).map(m=>m.text).join(" ")));
 
   // 能去哪
   parts.push("");
@@ -316,7 +342,6 @@ export function buildLiveContext(
     parts.push("【当地地标】麦金百货买种子、食品和鱼饵；红砖酒馆聚会或买外带餐点；语花买花种、花礼和花茶。温蒂诊所治疗、白石铁艺升级工具、瓦特工坊、木木木匠铺建造、钟楼市政厅、公告栏、图书馆。");
   }
   if (!bot.asleep) {
-    parts.push(`锄头一次最多开${8 + (toolLevel(viewBot, "hoe") - 1) * 4}格，水壶一次最多浇${10 + (toolLevel(viewBot, "wateringCan") - 1) * 4}格。超过就分批做。`);
     if (world.time < 1080) parts.push("白天累了可以吃东西或小憩（nap）；就寝会睡到明早，想想今天还有什么想做的事。");
   }
   const social = socialContext(viewWorld, viewBot, world.time);
@@ -333,18 +358,27 @@ export function buildLiveContext(
     ...viewBot.bag.map(i=>i.name), ...bot.commitments.filter(c=>!c.done).map(c=>c.withName),
   ]);
   if (recalled.length) parts.push("【想起的往事·不是现况】"+JSON.stringify(recalled));
+  const scene=fieldMemory(bot,world.time,(extra.incomingUserMessages??[]).map(m=>m.text).join(" "),recalled.map(m=>m.text));
+  if(scene&&!bot.todayLog?.some(entry=>entry.endsWith(scene)))parts.push("【自己经历过的往事】"+scene);
   if (social.nearby.some(p => "botId" in p))
-    parts.push("碰见同伴时，想想上次聊到哪儿了。出门采购前可以问对方要不要捎东西，同在田里可以先说自己打算浇哪块地。对方睡着了就让人安心睡。");
+    parts.push("见面也可以各自忙。想说话时，按你和这个人的熟悉程度自然开口，不必交代行程。对方睡着了就让人安心睡。");
   const teammateBroadcasts = (world.townLife.teammateFeed ?? [])
     .filter((entry) => entry.day === world.day && entry.botId !== bot.id && entry.at <= world.time)
     .slice(-6);
   if (teammateBroadcasts.length) {
     parts.push(
-      `【队友近期动态（重要节点自动播报，可直接用 talk 远程回应或打招呼）】\n` +
+      `【队友近期动态（自动播报，不是来信）】\n` +
       teammateBroadcasts.map((entry) => `- ${formatClock(entry.at)} ${entry.botName}：${entry.text}`).join("\n"),
     );
   }
-  if (social.threads.length) parts.push(`【近期对话】旧约定有进展再提。接话时回应对方刚说的事，聊完也可以各忙各的。\n${JSON.stringify(social.threads)}`);
+  const unread = new Set(world.townLife.socialInbox?.filter(m=>m.botId===bot.id).map(m=>m.threadId));
+  const current = social.threads.filter(t => unread.has(t.id) || (t.turns.at(-1)?.at ?? 0) >= world.time-30)
+    .map(t => ({...t, turns:t.turns.slice(unread.has(t.id) ? -4 : -1)}));
+  if (current.length) parts.push(`【近期对话】已知的事不必追问，有新进展或想说才聊。\n${JSON.stringify(current)}`);
+  const ownWords = world.townLife.threads.flatMap(t=>t.turns)
+    .filter(t=>t.speakerId===bot.id && t.at<=world.time && t.at>=world.time-120 && !current.some(c=>c.turns.includes(t)))
+    .sort((a,b)=>b.at-a.at)[0];
+  if (ownWords) parts.push("【我此前说过的话】"+ownWords.text+"。若提过打算，对照实际行动再决定是否还想做。说过不代表已安排或完成，也不用续聊。");
   parts.push(residentRelationshipContext(world, bot, { compactFacts: !extra.chatOnly }));
   const personal = recall(bot, world.day, social.nearby.map(p=>p.name));
   if (personal) parts.push(personal);
@@ -370,6 +404,10 @@ export function buildLiveContext(
   }
   const activities = sharedActivitiesFor(world, bot.id).filter((a) => !["completed", "cancelled", "missed", "expired"].includes(a.status));
   for(const a of activities.filter(a=>a.kind!=="labor" && a.status!=="declined")){
+    if (a.kind === "meal" && a.status === "active") {
+      parts.push("共餐按下方现场提示行动；若未到场，用 go(activity_id) 前往约定地点。");
+      continue;
+    }
     if (a.kind === "meal") parts.push("共餐要等大家到齐再吃，每个人都要实际进食。");
     if (a.kind === "fishing") parts.push("结伴钓鱼要在同一钓点同时下竿，约好时间；来不及可联系对方改期。");
     const hint = a.status==="accepted" && a.proposerId===bot.id ? "已到齐回复，请 schedule" :
@@ -384,15 +422,35 @@ export function buildLiveContext(
     if (line) parts.push(`【附近居民近况】${peer.name}上次说：「${line.text}」`);
   }
   const spots = FISHING_SPOTS.filter((spot) => spot.map === viewBot.position.map);
-  if (spots.length) parts.push(`【钓点】${spots.map((spot) => spot.name).join("、")}。用 fish 抛竿；深水鱼的钓法可查图书馆《海湾垂钓志》。`);
+  if (spots.length) {
+    const spotLabels = spots.map((spot) => {
+      const casts = world.fishingSpotCastCount(spot.id);
+      if (casts <= 0) return spot.name;
+      const decay = fishingSpotDecay(casts, world.bots.size);
+      return decay.penalty > 0
+        ? `${spot.name}（今日已收竿 ${casts} 次，鱼口 −${Math.round(decay.penalty * 100)}%）`
+        : `${spot.name}（今日已收竿 ${casts} 次）`;
+    });
+    parts.push(`【钓点】${spotLabels.join("、")}。用 fish 抛竿；深水鱼的钓法可查图书馆《海湾垂钓志》。`);
+  }
+  const area = viewBot.position.map;
+  if (area === "beach" || area === "forest" || area === "mountain") {
+    const clue = {
+      beach:"带锄头赶海45分钟，沙里有蛤蜊、黏土，偶尔能碰见海蟹",
+      forest:"带斧头探林60分钟，能找木材和时令野食，雨天更容易找到野蘑菇",
+      mountain:"带镐露天寻矿60分钟，不必入井，有机会找到铜矿、石英",
+    }[area];
+    const count = bot.outings?.day===world.day ? bot.outings.counts[area]??0 : 0;
+    parts.push("【附近】"+clue+"。forage(node="+area+") 不占固定采集点，今天已探索"+count+"次，前两次收获较多。");
+  }
   const nodes = RESOURCE_NODES.filter((node) => node.map === viewBot.position.map);
   if (nodes.length) {
     const available = nodes.filter((node) => !world.usedResourceNodes.has(node.id));
     parts.push(available.length
       ? `【可用资源】${available.map((node) => `${node.name}（${node.item.name}）`).join("、")}。用 ${nodes[0]!.action} 作业。`
       : "【资源】这里的点今天已安排或采完，明早 6 点补充。");
-    if (viewBot.position.map === "mountain") {
-      parts.push(`【矿洞入口】可用 mine(floor=1..${MINE_FLOORS.length}) 下井探索（当前可下第 ${Math.min(MINE_FLOORS.length, (bot.maxMineFloor ?? 0) + 1)} 层，采用魔塔式确定性自动战斗，可提前预览魔物属性与预计扣血）。`);
+    if (!z && viewBot.position.map === "mountain") {
+      parts.push("【矿洞入口】mine(zone=shallow) 查询，带镐下井；现场可组队，守卫战自动结算。");
     }
   }
 
@@ -458,11 +516,11 @@ export function buildLiveContext(
           const nowClock = formatClock(world.time);
           const past = (bot.todayLog ?? []).filter((entry) => entry.slice(0, 5) <= nowClock);
           return [
-            ...past.map((entry) => `- ${entry}`),
+            ...dailyEntries(past).map((entry) => `- ${entry}`),
             `（以上仅含截至当前时刻 ${nowClock} 已发生的经过；后续已排期动作尚未发生，请按此刻现场自然回复。）`,
           ];
         })()
-      : (bot.todayLog ?? []).map((entry) => `- ${entry}`)
+      : dailyEntries(bot.todayLog ?? []).map((entry) => `- ${entry}`)
   ));
   if (extra.chatOnly) {
     const queued = world.queue
@@ -533,10 +591,10 @@ function actionLabel(type: string): string {
   return m[type] ?? type;
 }
 
-function formatBag(bag: Item[], capacity: number): string {
+function formatBag(bag: Item[], capacity: number,pouch=false): string {
   if (bag.length === 0) return "空";
   const items = bag.map((i) => `${itemDisplayName(i)}${formatStarTag(i.quality)}×${i.count}`).join(" · ");
-  return `${items}（${bag.length}/${capacity}）`;
+  return `${items}（${bagUsage(bag,pouch).slots}/${capacity}${pouch?"，含素材袋，每类前20件免占格":""}）`;
 }
 
 function summarizePlotGroup(ps: readonly Plot[]): string {
@@ -570,17 +628,19 @@ function summarizePlotGroup(ps: readonly Plot[]): string {
   return `已开垦 ${tilled} 格（空地 ${empty} / 生长中 ${planted - readyTotal} / 成熟 ${readyTotal} / 今日待浇 ${dryTotal}）${segs.length ? `，${segs.join("；")}` : ""}`;
 }
 
-export function formatFarm(world: GameWorld, resident?: Bot): string {
+import { dreamBlessings, dreamOptions, shopHint } from "../core/tree-dream.ts";
+export function formatFarm(world: GameWorld, resident?: Bot, conversation = ""): string {
   const lines: string[] = [];
   const patches = computeFarmPatches(world);
 
   if (patches.length > 0) {
     const totalTilled = world.farm.plots.filter((p) => (!p.map || p.map === "farm") && (p.tilled || p.crop)).length;
-    lines.push(`- 已开垦田块共 ${totalTilled} 格：`);
+    lines.push(`- 已开垦田块共 ${totalTilled} 格。只收成熟作物，只浇未预占的干格（含自己已排的都不要重复浇）：`);
     for (const patch of patches) {
       const sp = patchSprinklerCount(world, patch);
       const spText = sp.coverage > 0 ? ` · 自动浇灌 ${sp.coverage} 格` : "";
-      lines.push(`  · ${patch.displayName}（${patch.landmarkLabel}${spText}）：${summarizePlotGroup(patch.plots)}`);
+      const water=waterStatus(world,patch.plots.map(p=>p.id),resident?.id,undefined,world.farm.plots);
+      lines.push(`  · ${patch.displayName}（${patch.landmarkLabel}${spText}）：${summarizePlotGroup(patch.plots)}；已预占${water.reserved}格，可浇${water.free}格`);
     }
     const presetSpace = (["north_field", "east_field", "south_field"] as AreaId[])
       .map((area) => {
@@ -664,11 +724,13 @@ export function formatFarm(world: GameWorld, resident?: Bot): string {
     const trapParts: string[] = [];
     if (tp.seaTrapLevel >= 1) {
       const seaReady = tp.seaTrapCatch.reduce((s, i) => s + i.count, 0);
-      trapParts.push(`海洋鱼笼 ${tp.seaTrapLevel} 级（日捕 ${trapDailyCatchCount(tp.seaTrapLevel)} 条${seaReady > 0 ? `，待收 ${seaReady}` : ""}）`);
+      const f=trapForecast(tp,world,"sea");
+      trapParts.push(`海洋鱼笼 ${tp.seaTrapLevel} 级（待收 ${seaReady}/${f.capacity} 条，按余量明早新增 ${f.next} 条）`);
     }
     if (tp.lakeTrapLevel >= 1) {
       const lakeReady = tp.lakeTrapCatch.reduce((s, i) => s + i.count, 0);
-      trapParts.push(`淡水鱼笼 ${tp.lakeTrapLevel} 级（日捕 ${trapDailyCatchCount(tp.lakeTrapLevel)} 条${lakeReady > 0 ? `，待收 ${lakeReady}` : ""}）`);
+      const f=trapForecast(tp,world,"lake");
+      trapParts.push(`淡水鱼笼 ${tp.lakeTrapLevel} 级（待收 ${lakeReady}/${f.capacity} 条，按余量明早新增 ${f.next} 条）`);
     }
     lines.push(`- 鱼笼设施：${trapParts.join("；")}`);
   }
@@ -733,8 +795,50 @@ export function formatFarm(world: GameWorld, resident?: Bot): string {
   const wt = tp.worldTree;
   const wtAppraised = tp.libraryAppraisals?.includes("strange_seed") ?? false;
   if (wt?.planted) {
-    const unlockedFloor = wt.stage >= 2 ? (wt.stage === 2 ? 4 : wt.stage === 3 ? 8 : wt.stage === 4 ? 12 : 12 + (wt.stage - 4) * 3) : 0;
-    lines.push(`- 森林世界树：${wt.stage} 阶（攻 +${wt.stage * 3}/防 +${wt.stage * 2}/抗 +${wt.stage * 3}${unlockedFloor > 0 ? `，中空塔开放至第 ${unlockedFloor} 层` : "，培育至 2 阶开启中空树塔"}）`);
+    const choices = resident ? dreamOptions(world, resident) : [];
+    const archive = resident ? wt.dreamJournals?.[resident.id] ?? [] : [];
+    lines.push("- 森林世界树：" + wt.stage + " 阶，" + (wt.stage < 2 ? "二阶开启年轮之梦" :
+      choices.length ? "不填楼层，visit 参数示例："+JSON.stringify({place:"世界树",action:"gather",text:choices[0]!.key})+"，text 取下列完整 key，memo 可写探索手记：" + choices.map(o => o.key + " " + o.label).join("；") : "今日不能再入梦"));
+    const today = wt.dream?.day === world.day ? wt.dream : undefined;
+    const active = resident && today?.run?.players[resident.id];
+    if (today && resident && (active || today.entered.includes(resident.id))) {
+      const roster = today.entered.map(id=>{
+        const p = today.run?.players[id];
+        return (world.bots.get(id)?.name ?? id)+"："+(!p?"已离场":p.waiting?"在"+p.waiting+"等人":p.position??"树洞入口");
+      });
+      lines.push("【年轮之梦】"+roster.join("；"));
+      if(wt.dreamFauna)lines.push("查看已遇生物：visit 世界树，action=browse，text=生物志。");
+      if(active?.drinks?.length)lines.push("本趟生效的调饮："+active.drinks.join("、"));
+      if(choices.some(o=>o.key.includes(":event:shop:")))lines.push(shopHint(active));
+      if (active) lines.push("护盾 "+active.shield+"，梦露 "+active.dew+"；祝福："+(dreamBlessings(active).join("、")||"无")+"；奇物："+(active.relics.join("、")||"无")+"。主动撤离带走全部，战败损失当前幕各材料四分之一（向下取整）。");
+      else {
+        const trip=wt.dreamJournals?.[resident.id]?.at(-1);
+        if (trip?.day===world.day) lines.push("今日出梦："+trip.result+(trip.text?"":"；可用世界树 gather 只传 memo 补写手记。"));
+      }
+      lines.push("查个人战报：visit 世界树 gather，text=log。");
+    }
+    if (archive.length && resident) {
+      const entering = active && active.step===0 && !active.position && !active.waiting;
+      const previous = entering ? archive.findLast(e=>e.day<world.day && e.text) : undefined;
+      const cues = [conversation, resident.pocketNote, active?.position, active?.waiting,
+        ...(active?.relics??[]), ...(active?.companions??[])].filter(Boolean).join(" ");
+      const topics = ["园丁","影子","古鹿","辉灵","云冠","辉石","晶羽","树脂","树根润露","流星","梦露","翅果"];
+      for (let i=archive.length-1;i>=0;i--) {
+        const entry=archive[i]!;
+        if (!entry.text || entry.day>=world.day) continue;
+        if (!active && world.day-entry.day>2) break;
+        const terms=[...topics,...entry.companions,...entry.relics??[],entry.position]
+          .filter((s):s is string=>!!s && cues.includes(s));
+        const hit=entry.text.split(/(?<=[。！？；])/u).find(s=>terms.some(t=>s.includes(t)));
+        if (!hit && entry!==previous && !(entering && entry.bookmarked) && !/世界树|年轮之梦|探索手记/.test(conversation)) continue;
+        lines.push("【我的探索手记·第"+entry.day+"天】"+(hit??entry.text).slice(0,80));
+        break;
+      }
+      if (entering) {
+        const marks=archive.filter(e=>e.bookmarked&&e.text).map(e=>e.day);
+        lines.push("回看手记：世界树 gather，text=journal，count 填日期。"+(marks.length?"书签："+marks.join("、"):""));
+      }
+    }
   } else if (wtAppraised) {
     lines.push("- 森林世界树：奇异种子已鉴定，可带去森林中心种下世界树");
   }

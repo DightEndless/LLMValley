@@ -47,6 +47,7 @@ with zipfile.ZipFile(t/'base.apk','a',zipfile.ZIP_DEFLATED,2) as z:
   z.writestr('assets/start.html',splash)
   z.write('assets/brand/llm-valley-logo-v1.png','assets/llm-valley-logo-v1.png')
  z.write(t/'classes.dex','classes.dex')
+ if preview:z.write('android/ZXing-LICENSE.txt','assets/ZXing-LICENSE.txt')
  for name,path in [('c++_shared','libc++_shared.so'),('node','libnode.so'),('jnidispatch','jni/arm64-v8a/libjnidispatch.so'),('resvg','libresvg.so')]:
   if preview and name=='resvg':continue
   z.write(t/path,'lib/arm64-v8a/lib'+name+'.so')

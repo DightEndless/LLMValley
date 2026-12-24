@@ -30,7 +30,9 @@ final class Documents {
         String s=msg.getData();
         if(s==null)return;
         try{
-          if(s.equals("open")){
+          if(s.equals("scan")){
+            host.startActivity(new Intent(host,Companion.class));
+          }else if(s.equals("open")){
             request=OPEN;
             Intent intent=new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*");
             intent.putExtra(Intent.EXTRA_MIME_TYPES,new String[]{"application/json","text/json","text/plain","application/octet-stream"});

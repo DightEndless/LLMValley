@@ -1,3 +1,4 @@
+import { processBatch } from "./talent-effects.ts";
 import type { AutomationState, Bot, FarmMachine, Item, ProductionLine } from "../types.ts";
 import type { GameWorld } from "./world.ts";
 import { cropById, cropByName } from "../data/game-data.ts";
@@ -122,6 +123,7 @@ function start(world: LineWorld, state: AutomationState, m: FarmMachine, sources
     eligible.forEach((x,i) => { x.count = batch.taken.remaining[i]!.count; });
     world.farm.pantry = batch.pantryTaken.nextPantry;
     m.job = cookerJob(recipe, batch.dish, day);
+    processBatch(world,m,m.job,true,true);
   } else {
     const first = m.kind === "stone_mill" ? millInput(trial) : trial.find(x => x.id === line.input);
     if (!first) return "缺料：" + sample(line.input)!.name;
@@ -136,6 +138,7 @@ function start(world: LineWorld, state: AutomationState, m: FarmMachine, sources
       const star = Math.min(5, (first.quality ?? 0) + artisanStarBonus(world, out.id));
       if (star) out.quality = star;
     }
+    processBatch(world,m,result.job,isArtisanOutputId(out.id),true);
     m.job = result.job;
   }
   pool.forEach((x,i) => { x.count = trial[i]!.count; });
@@ -145,7 +148,7 @@ function start(world: LineWorld, state: AutomationState, m: FarmMachine, sources
 }
 
 /** 同深度每日轮换；下游先接昨天的货，上游再补下一批。 */
-export function dispatchLines(world: LineWorld, state: AutomationState, used: number, max: number, issues: string[]) {
+export function dispatchLines(world: LineWorld, state: AutomationState, used: number, max: number, issues: string[], onStart?: (owner:string)=>void) {
   const lines = (world.farm.machines ?? []).filter(m => m.line);
   if (!lines.length) return used;
   const byId = new Map(lines.map(m => [m.id,m]));
@@ -196,7 +199,7 @@ export function dispatchLines(world: LineWorld, state: AutomationState, used: nu
       if (used+cost > max) line.wait = "调度槽不足";
       else {
         line.wait = start(world,state,m,sources);
-        if (!line.wait) used += cost;
+        if (!line.wait) { used += cost; onStart?.(line.owner); }
       }
     }
   }
@@ -219,7 +222,7 @@ export function firstDelivery(world: GameWorld, selected: FarmMachine, max: numb
   const state = structuredClone(world.automation);
   if (state.paused) return { 状态: "已暂停" };
   const sim = { day: world.day, bots: world.bots, farmUpgrades: world.farmUpgrades,
-    farm: { ...world.farm, machines, pantry: structuredClone(world.farm.pantry) } };
+    farm: { ...world.farm, talentCarry:structuredClone(world.farm.talentCarry), machines, pantry: structuredClone(world.farm.pantry) } };
   const goal = machines[0]!;
   for (let n=0; n<8; n++) {
     sim.day++;
@@ -229,7 +232,7 @@ export function firstDelivery(world: GameWorld, selected: FarmMachine, max: numb
       const { output, readyDay } = goal.job;
       return { 成品: output.name, 最早完工日: Math.max(sim.day, readyDay), 预计货值: itemSellPrice(output)*output.count };
     }
-    if (!machines.some(m => m.job && m.job.readyDay > sim.day)) break;
+    if (!machines.some(m => m.job)) break;
   }
   return { 待解决: machines.map(m => m.line?.wait).filter(Boolean) };
 }

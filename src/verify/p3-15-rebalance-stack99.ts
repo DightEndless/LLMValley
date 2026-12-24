@@ -78,7 +78,7 @@ test("全局 99 堆叠上限、自动拆格与背包 16→28→40 两级扩容",
   assert.equal(bot.wallet, 9000);
 });
 
-test("储物箱 36→72→108→144 三级扩容、工具 4 级（1k/5k/10k）、十万级地契与调度中枢 16 槽", () => {
+test("储物箱 36→72→108→144 三级扩容、工具 4 级（1k/3k/7k）、十万级地契与调度中枢 16 槽", () => {
   const world = freshWorld();
   const bot = world.bots.get("bot_1")!;
   assert.equal(chestCapacity(world), CHEST_CAPACITY);
@@ -120,7 +120,7 @@ test("储物箱 36→72→108→144 三级扩容、工具 4 级（1k/5k/10k）�
   assert.equal(executeTool(ctxOf(world), "visit", { place: "白石铁艺", action: "upgrade", item: "镐" }).ok, true);
   assert.equal(executeTool(ctxOf(world), "visit", { place: "白石铁艺", action: "upgrade", item: "镐" }).ok, true);
   assert.equal(bot.tools?.pickaxe, 4);
-  assert.equal(bot.wallet, 4000);
+  assert.equal(bot.wallet, 9000);
 
   // 北方新田十万级地契（无限扩期）& 调度中枢 16 槽起步
   assert.equal(annexDeedPrice(1), 100_000);

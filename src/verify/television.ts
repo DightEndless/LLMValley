@@ -1,3 +1,5 @@
+import {draftDiary} from "../core/diary.ts";
+import {formatClock} from "../core/time.ts";
 import assert from "node:assert/strict";
 import {test} from "node:test";
 import {makeWorld,makeBot} from "../data/init-world.ts";
@@ -5,7 +7,7 @@ import {GameWorld,ActionPlan} from "../core/world.ts";
 import {buildLiveContext} from "../agent/context.ts";
 import {activeToolSchemas} from "../agent/loop.ts";
 import {executeTool} from "../agent/tools.ts";
-import {availableShows,playing,tvNotice} from "../core/television.ts";
+import {availableShows,episode,playing,tvNotice} from "../core/television.ts";
 import {kitchenShows} from "../data/kitchen-shows.ts";
 import {cropById} from "../data/game-data.ts";
 import {itemStack,catalogItem} from "../data/items.ts";
@@ -14,6 +16,20 @@ import {serializeWorld,deserializeWorld} from "../core/save.ts";
 import {existsSync} from "node:fs";
 const persona={name:"小禾",background:"",traits:[],speechStyle:"自然",likes:[],dislikes:[]};
 const options={agent:async()=>({nextWakeIn:720}),lookaheadMinutes:0};
+
+test("出门转转：年轮之梦首播前不可点播，隔天能重看离场规则",()=>{
+  const w=fresh().w;
+  const b=w.bots.get("bot_1")!;
+  const replay={action:"replay",episode:"out_dream"};
+  w.day=21;
+  assert.equal(episode(w,b,replay),undefined);
+  w.day=22;
+  const show=episode(w,b,{channel:"outing"})!;
+  assert.equal(show.id,"out_dream");
+  assert.match(show.body,/二阶.*四阶.*每人每天只能进一次.*最后一人.*明天/);
+  w.day++;
+  assert.deepEqual(episode(w,b,replay),show);
+});
 
 function fresh(){
   const d=makeWorld({botPersona:persona});
@@ -61,7 +77,14 @@ test("天气播完继续吃，不占用屏幕",async()=>{
   await tick(0);await tick(1);
   assert.equal(a.currentAction?.type,"eat");
   assert.equal(playing(a.currentAction,w.time),undefined);
-  assert.ok(w.logs.some(l=>JSON.stringify(l).includes("看完《明日天气》")));
+  const shows=w.logs.filter(l=>l.text.includes("看完《明日天气》"));
+  assert.equal(shows.length,1);
+  const show=shows[0]!;
+  assert.match(show.text,/^看完《明日天气》：今天.*明天是/);
+  const entry=formatClock(show.at)+" "+show.text;
+  for(const lines of [a.todayLog,draftDiary(w,a).events]){
+    assert.deepEqual(lines?.filter(s=>s.includes("看完《明日天气》")),[entry]);
+  }
   assert.ok(watch({channel:"kitchen"},b).result.ok);
   await tick(5);
   assert.equal(a.currentAction,undefined);
@@ -83,9 +106,9 @@ test("同台分座，不能抢台；无食物不出发",()=>{
   assert.ok(!watch({channel:"nature"},b).result.ok);
   assert.equal(watch({channel:"kitchen"},b).plan.actions.at(-1)?.args?.seatX,6);
 });
-test("固定首播和回看，16 道新菜与图标",()=>{
-  assert.equal(CULINARY_RECIPES.length,47);
-  assert.equal(kitchenShows.length,16);
+test("固定首播和回看，21 道新菜与图标",()=>{
+  assert.equal(CULINARY_RECIPES.length,56);
+  assert.equal(kitchenShows.length,21);
   assert.ok(!availableShows(28).some(e=>e.id==="automation"));
   assert.ok(availableShows(29).some(e=>e.id==="automation"));
   for(const e of availableShows(200)){
@@ -122,6 +145,10 @@ test("预报存档后次晨兑现；观看中断不解锁",async()=>{
   const restored=new GameWorld(deserializeWorld(serializeWorld(w)),options);
   while(restored.day===1)assert.ok(await restored.step());
   assert.equal(restored.day,2);
+  const events=restored.bots.get(a.id)!.diary.at(-1)!.events!;
+  const forecast=events.filter(line=>line.includes("明日天气"));
+  assert.equal(forecast.length,1);
+  assert.match(forecast[0]!,/^\d\d:\d\d 看完《明日天气》：今天.*明天是/);
   assert.deepEqual(restored.weather,predicted);
 });
 

@@ -27,6 +27,19 @@ function ctx(world: GameWorld) {
   return { world, bot: world.bots.get("bot_1")!, plan: new ActionPlan(world.time, 240) };
 }
 
+test("机器目录按需试算背包第一批作物，保留原目录、不耗时不扣料",()=>{
+  const c=ctx(fresh());
+  c.bot.bag=[{...stack("pumpkin"),quality:5},stack("pumpkin")];
+  const before=structuredClone(c.bot.bag);
+  const plain=executeTool(c,"craft",{action:"list"});
+  assert.ok(!("作物试算" in plain));
+  const quote=executeTool(c,"craft",{action:"list",item:"南瓜"});
+  assert.ok(quote.ok && "机器配方" in quote);
+  assert.match(JSON.stringify(quote),/"比直售多G":1036/);
+  assert.deepEqual(c.bot.bag,before);
+  assert.equal(c.plan.actions.length,0);
+});
+
 test("同名果酒继承实际果浆基价，提星只结算一次；试算不消耗库存", () => {
   const pantry = normalizePantry({ sugar: 1 });
   for (const [fruit, basis, price] of [["apple", 527, 1001], ["grape", 342, 650]] as const) {

@@ -38,8 +38,28 @@ function matchingStacks(list: Item[], item: Item): Item[] {
     (i.unitPrice ?? 0) === p);
 }
 
-export function canAddItemStack(list: readonly Item[], item: Item, capacity = CHEST_CAPACITY): boolean {
+const pouchIds = new Set(["slime_gel","crystal_shard","obsidian_core","hard_carapace","monster_wing","glow_gland","monster_essence"]);
+
+// The pouch is a partition of the real stacks, never a second inventory.
+export function bagUsage(list: readonly Item[], enabled = false) {
+  const pouch = new Map<string, number>();
+  let slots = 0;
+  for (const item of list) {
+    if (!enabled || !pouchIds.has(item.id)) { slots++; continue; }
+    const used = pouch.get(item.id) ?? 0;
+    const n = Math.min(20 - used, item.count);
+    pouch.set(item.id, used + n);
+    if (item.count > n) slots++;
+  }
+  return {slots, pouch};
+}
+
+export function canAddItemStack(list: readonly Item[], item: Item, capacity = CHEST_CAPACITY, pouch = false): boolean {
   if (item.count <= 0) return true;
+  if (pouch) {
+    const next = list.map(x => ({...x}));
+    return addItemStack(next,item,Infinity) && bagUsage(next,true).slots <= capacity;
+  }
   if (item.kind === "tool" || item.kind === "equipment") {
     return list.length + 1 <= capacity;
   }
@@ -50,9 +70,9 @@ export function canAddItemStack(list: readonly Item[], item: Item, capacity = CH
   return list.length + extraSlots <= capacity;
 }
 
-export function addItemStack(list: Item[], item: Item, capacity = CHEST_CAPACITY): boolean {
+export function addItemStack(list: Item[], item: Item, capacity = CHEST_CAPACITY, pouch = false): boolean {
   if (item.count <= 0) return true;
-  if (!canAddItemStack(list, item, capacity)) return false;
+  if (!canAddItemStack(list, item, capacity, pouch)) return false;
 
   if (item.kind === "tool" || item.kind === "equipment") {
     list.push({ ...item });
@@ -79,18 +99,18 @@ export function addItemStack(list: Item[], item: Item, capacity = CHEST_CAPACITY
 }
 
 export function canAddToBag(bot: Bot, item: Item): boolean {
-  return canAddItemStack(bot.bag, item, bagCapacity(bot));
+  return canAddItemStack(bot.bag, item, bagCapacity(bot),bot.materialPouch);
 }
 
 export function addToBag(bot: Bot, item: Item, capacity = bagCapacity(bot)): boolean {
-  return addItemStack(bot.bag, item, capacity);
+  return addItemStack(bot.bag, item, capacity,bot.materialPouch);
 }
 
 /** 使用真实堆叠规则在独立副本上模拟整批入包，失败不修改任何原有堆叠。 */
 function simulateBagItems(bot: Bot, items: readonly Item[], capacity: number): Item[] | undefined {
   const bag = bot.bag.map((item) => ({ ...item }));
   for (const item of items) {
-    if (!addItemStack(bag, item, capacity)) return undefined;
+    if (!addItemStack(bag, item, capacity,bot.materialPouch)) return undefined;
   }
   return bag;
 }

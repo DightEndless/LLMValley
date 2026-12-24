@@ -28,11 +28,18 @@ public class Main extends Activity {
   File status;
   long deadline;
 
+  protected void onNewIntent(android.content.Intent intent){
+    super.onNewIntent(intent);
+    if(android.content.Intent.ACTION_MAIN.equals(intent.getAction()) && Companion.marker(this).isFile())
+      startActivity(new android.content.Intent(this,Companion.class));
+  }
   public void onCreate(Bundle b){
     super.onCreate(b);
     root=new FrameLayout(this);
     root.setBackgroundColor(0xfffff8dc);
     setContentView(root);
+    if(b==null && !started && Companion.marker(this).isFile())
+      startActivity(new android.content.Intent(this,Companion.class));
     if(Build.VERSION.SDK_INT>=30){
       WindowInsetsController bars=getWindow().getInsetsController();
       if(bars!=null){
@@ -143,7 +150,14 @@ public class Main extends Activity {
     settings.setAllowContentAccess(false);
     settings.setCacheMode(WebSettings.LOAD_NO_CACHE);
     game.setWebViewClient(new WebViewClient(){
-      public boolean shouldOverrideUrlLoading(WebView v,WebResourceRequest r){return !r.getUrl().toString().startsWith(origin);}
+      public boolean shouldOverrideUrlLoading(WebView v,WebResourceRequest r){
+        if(r.isForMainFrame()&&r.hasGesture()&&"https://github.com/DightEndless/LLMValley/releases/latest".equals(r.getUrl().toString())){
+          try{startActivity(new android.content.Intent(android.content.Intent.ACTION_VIEW,r.getUrl()));}
+          catch(android.content.ActivityNotFoundException e){Toast.makeText(Main.this,"未找到浏览器",Toast.LENGTH_SHORT).show();}
+          return true;
+        }
+        return !r.getUrl().toString().startsWith(origin);
+      }
       public WebResourceResponse shouldInterceptRequest(WebView v,WebResourceRequest r){
         String host=r.getUrl().getHost();
         if("127.0.0.1".equals(host)&&!r.getUrl().toString().startsWith(origin))

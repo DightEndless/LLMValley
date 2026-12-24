@@ -86,6 +86,7 @@ export const TOOL_SCHEMAS = Object.freeze([
         type: "object",
         properties: {
           to: { type: "array", items: { type: "string" }, minItems: 1, maxItems: 3, description: "look 中的 Bot ID/名字，或一位 NPC 的名字/ID" },
+          casual: { type:"boolean", description:"前往镇民处只打招呼或闲聊、不依赖回答就能继续时填 true，到场才听到回应。咨询、询价、交易、请求、约定或要继续追问时不要填。" },
           thread_id: { type: "string", description: "回复哪段对话；不与 to 一起填" },
           text: { type: "string", maxLength: 400, description: "给队友居民发话时必填（1–400 字），不可省略；仅对附近 NPC 首次开场可省。只写说出口的话，有人问就先回答，商量事情只说对方做决定需要的细节。" },
           tone: { type: "string", enum: ["neutral", "friendly", "tense"] },
@@ -130,7 +131,7 @@ export const TOOL_SCHEMAS = Object.freeze([
     type: "function",
     function: {
       name: "shared_activity",
-      description: "共同劳动（labor）、交接（handoff）、小聚（gathering，默认在自己当前位置，30分钟后开始、等30分钟）、共餐（meal）、结伴垂钓（fishing）、居民关怀（care）或轻量 2–4 人结伴探险（expedition：约到矿洞或世界树入口集合后由 mine 或 visit('世界树', action='gather') 一起出发）。propose 提出邀请；accept/decline 只代表自己；推荐用 when、with 和地点，全员同意自动尝试排期；旧式绝对时间邀请按通知手动排期。",
+      description: "共同劳动（labor）、交接（handoff）、小聚（gathering，默认在自己当前位置，30分钟后开始、等30分钟）、共餐（meal）、结伴垂钓（fishing）、居民关怀（care）或矿洞入口集合（expedition，只约碰面，之后用 mine(zone='shallow') 选路线）。世界树不再按楼层组队，统一在树下用 visit(place='世界树', action='gather') 进入每日共享年轮之梦。propose 提出邀请；accept/decline 只代表自己；推荐用 when、with 和地点，全员同意自动尝试排期。",
       parameters: {
         type: "object",
         properties: {
@@ -142,8 +143,7 @@ export const TOOL_SCHEMAS = Object.freeze([
           peer_count: { type: "integer", minimum: 1, description: "搭档各做几格，和自己的 count 一起填" },
           task: { type: "string", enum: ["water","plant","harvest"] },
           count: { type: "integer", minimum: 1, description: "field 分工自己做几格；省略 peer_count 时每人相同" },
-          site: { type: "string", enum: ["mine", "world_tree"], description: "仅 kind='expedition' 使用：mine（矿洞）或 world_tree（世界树中空塔）" },
-          floor: { type: "integer", minimum: 1, description: "仅 kind='expedition' 使用：目标探险楼层（矿洞 1–12，世界树 >=1）" },
+          site: { type: "string", enum: ["mine"], description: "仅 kind='expedition' 使用：矿洞结伴；世界树不使用此入口" },
           participants: { type: "array", items: { type: "string" }, description: "真实 Bot ID；自动包含自己（expedition 限 2–4 人）" },
           position: { type: "object", properties: { map: { type: "string" }, x: { type: "integer" }, y: { type: "integer" } }, required: ["map", "x", "y"] },
           when: { type: "string", description: "推荐今天12:00或明天08:00；全员同意后自动尝试排期。已有动作时在动作结束才发出。" },
@@ -180,8 +180,19 @@ export const TOOL_SCHEMAS = Object.freeze([
   {
     type: "function",
     function: {
+      name: "farm",
+      description: "多步农务或混种优先一次填 steps，按顺序翻地、播种、浇水或收获。每步写田名和格数，播种另写 seed。失败或不足即停，已完成部分不用重做。",
+      parameters:{type:"object",properties:{steps:{type:"array",minItems:1,maxItems:16,items:{
+        type:"object",properties:{action:{type:"string",enum:["till","plant","water","harvest"]},
+          area:{type:"string"},seed:{type:"string"},count:fieldCount(200)},required:["action","area","count"]
+      }}},required:["steps"]},
+    },
+  },
+  {
+    type:"function",
+    function:{
       name: "till",
-      description: "自动走到农场开垦田地，或填平没有作物的空耕地（action='clear'）。支持在任意空草地自由新开垦并起名，也支持沿已有田块扩垦或开垦预设田。锄头 1–7 级每次最多 8–32 格，开垦每格 2 分钟，填平空耕地每格 1 分钟且 0 体力。",
+      description: "自动走到农场开垦田地，或填平没有作物的空耕地（action='clear'）。支持在任意空草地自由新开垦并起名，也支持沿已有田块扩垦或开垦预设田。无单次格数上限；高阶锄头按级主升省体、提速与翻土副产，填平空耕地每格 1 分钟且 0 体力。",
       parameters: {
         type: "object",
         properties: { proceed,
@@ -194,7 +205,7 @@ export const TOOL_SCHEMAS = Object.freeze([
             type: "string",
             description: "开垦目标：填 new / here / 原地 在当前或附近空草地自由开垦（也可省略）；填 1号田 或自定义田名（如「草莓圃」）沿该田四邻接扩垦；也可填北边田 north_field、东边田 east_field、南边田 south_field。",
           },
-          count: fieldCount(32),
+          count: fieldCount(200),
           name: {
             type: "string",
             maxLength: 24,
@@ -228,7 +239,7 @@ export const TOOL_SCHEMAS = Object.freeze([
     type: "function",
     function: {
       name: "water",
-      description: "自动走到田块给作物浇水。水壶 1–7 级每次最多 10–34 格；雨天清晨已种的作物自动浇水。",
+      description: "自动走到田块给作物浇水。无单次格数上限，省略 count 默认浇完该田所有待浇格；超过水壶蓄水量时程序自动穿插补水耗时，高阶水壶按级主升蓄水量、省体与浇水速度；雨天清晨已种的作物自动浇水。",
       parameters: {
         type: "object",
         properties: { proceed,
@@ -236,7 +247,7 @@ export const TOOL_SCHEMAS = Object.freeze([
             type: "string",
             description: "田块编号或名称：如 1号田、自定义田名（如「草莓圃」）、here（最近田块），或北边田 north_field、东边田 east_field、南边田 south_field",
           },
-          count: fieldCount(34),
+          count: fieldCount(200),
         },
         required: ["area"],
       },
@@ -269,7 +280,7 @@ export const TOOL_SCHEMAS = Object.freeze([
         type: "object",
         properties: { proceed,
           spot: { type: "string", description: "钓点名或 ID：海钓码头 sea_pier、潮汐礁岸 tidal_rocks、林荫栈桥 lake_pier、湖畔北岸 north_bank。已在海滩或湖区时可省略，选最近钓点。" },
-          depth: { type: "string", enum: ["shallow", "deep"], default: "shallow", description: "浅水用 5 体力；深水用 8 体力，可遇到高价鱼。" },
+          depth: { type: "string", enum: ["shallow", "deep"], default: "shallow", description: "浅水用 10 体力；深水用 14 体力，可遇到高价鱼。同一钓点当日全镇收竿过多会让鱼群受惊变稀，换点或次日恢复。" },
           technique: { type: "string", enum: ["steady", "quick"], default: "steady", description: "稳收或快收，按目标鱼的偏好选手法，选错更容易脱钩。" },
           bait: { type: "string", description: "可选：通用鱼饵 bait_worm、海钓拟饵 bait_sea_lure 或野浆果 wild_berry。成功安排一竿就从包里消耗 1 份。" },
         },
@@ -281,11 +292,11 @@ export const TOOL_SCHEMAS = Object.freeze([
     type: "function",
     function: {
       name: "forage",
-      description: "在森林资源点采集（15 分钟、3 体力），或在农场直接砍伐荒地树木获木材与树种（每棵成树 10+ 木材，比跑森林更省时，支持 count=1..10 批量砍伐）。",
+      description: "区域探索可反复：node=beach 赶海（锄头45分）、forest 探林（斧头60分）、mountain 寻矿（镐60分），各地本人当天前两次最丰富。也可在森林资源点采集（15 分钟、3 体力），或在农场直接砍伐荒地树木获木材与树种（每棵成树 10+ 木材，比跑森林更省时，支持 count=1..10 批量砍伐）。",
       parameters: {
         type: "object",
         properties: { proceed,
-          node: { type: "string", description: "农场砍树填 farm_tree / 农场树（在农场时可省略）；森林采点填蕨叶空地 fern_glade、浆果灌丛 berry_thicket、苔藓林地 mossy_grove（野蘑菇）、倒木林地 fallen_timber（木材），在森林时可省略。" },
+          node: { type: "string", description: "区域探索填 beach（赶海）、forest（探林）、mountain（露天寻矿）。农场砍树填 farm_tree / 农场树（在农场时可省略）；森林定点采集填蕨叶空地 fern_glade、浆果灌丛 berry_thicket、苔藓林地 mossy_grove（野蘑菇）、倒木林地 fallen_timber（木材），在森林时省略为定点采集。" },
           count: { type: "integer", minimum: 1, maximum: 10, description: "选填：农场砍树时一次批量砍伐的棵数（1–10，默认 10 或按剩余体力/时间调整）" },
         },
         required: [],
@@ -296,15 +307,20 @@ export const TOOL_SCHEMAS = Object.freeze([
     type: "function",
     function: {
       name: "mine",
-      description: "带镐到山区挖露天矿点（铜/铁/石英/石头，30 分钟）或下矿洞（floor 1–12）；也可在农场直接清理荒地石头获石头（node 填 farm_rock 或在农场省略，支持 count=1..10 批量清理，不必专程跑山区）。",
+      description: "带镐到山区挖露天矿点（铜/铁/石英/石头，30 分钟）或下矿洞（zone=shallow 查路线，同处可组队；按现场选项行动，受困可传话、分段自救）；也可在农场直接清理荒地石头获石头（node 填 farm_rock 或在农场省略，支持 count=1..10 批量清理，不必专程跑山区）。",
       parameters: {
         type: "object",
         properties: { proceed,
+          zone:{type:"string",enum:["shallow"],description:"三区远征：单填查现场，带 choice、cycle、revision 安排一步"},
+          guide:{type:"boolean",description:"配合 zone=shallow，查询全镇矿区生物图鉴"},
+          report:{type:"boolean",description:"配合 zone=shallow，只读本人最近一场矿区战斗的逐回合记录"},
+          choice:{type:"string",description:"现场 choices 中的 id"},
+          cycle:{type:"integer"},revision:{type:"integer"},mark:{type:"string",maxLength:60},
           node: { type: "string", description: "农场清石填 farm_rock / 农场石头（在农场可省略）；山区露天矿点填铜矿台地 copper_ledge、铁矿山脊 iron_ridge、石英露头 quartz_outcrop、碎岩采石点 stone_quarry（在山区可省略）。" },
           count: { type: "integer", minimum: 1, maximum: 10, description: "选填：农场清石时一次批量清理的块数（1–10）" },
-          floor: { type: "integer", minimum: 1, maximum: 12, description: "选填：下矿洞第 1–12 层（逐层解锁，产出矿石、宝石及 12 层深处奇异种子）" },
-          activity_id: { type: "string", description: "选填：结伴探险共同活动 ID；按入口到场与个人楼层资格组建 2–4 人小队同步出发" },
-          solo_ok: { type: "boolean", description: "选填：结伴探险仅剩自己一人到场且达标时，传 true 允许自行单人下井" },
+
+
+
         },
         required: [],
       },
@@ -327,14 +343,14 @@ export const TOOL_SCHEMAS = Object.freeze([
           action: {
             type: "string",
             enum: ["browse", "buy", "sell", "ship", "donate", "upgrade", "build", "read", "post", "join", "contribute", "complete", "gather", "recipes", "learn", "buy_recipe", "heal", "commission", "hair", "design", "slaughter", "stock", "feed", "clean", "start", "plant", "fertilize", "appraise", "choose"],
-            description: "在店里买卖、升级、建造、向农场公共账户捐款（donate）、一次交齐工程材料和余款（contribute）、请教配方（recipes/learn/buy_recipe）、诊所看病或代配药剂（heal/commission）、语花换发型/定制（hair/design）、肉品台出栏（slaughter）、水产养殖（start/stock/feed/clean）、果园种树施肥（plant/fertilize）、鉴宝/世界树（appraise/choose），或与地标互动",
+            description: "在店里买卖、升级、建造、向农场公共账户捐款（donate）、一次交齐工程或委托所需款项和材料（contribute）、请教配方（recipes/learn/buy_recipe）、诊所看病或代配药剂（heal/commission）、语花换发型/定制（hair/design）、肉品台出栏（slaughter）、水产养殖（start/stock/feed/clean）、果园种树施肥（plant/fertilize）、鉴宝/世界树（appraise/choose），或与地标互动",
           },
           item: { type: "string", description: "商品、调料、配方、药剂、工具、工程或书籍的名称或 ID；发材料公告时填背包物品名，镇建工程默认省略，多人可填「公账」" },
           count: { type: "number", description: "商品、药剂、公告所需材料、本次交付数量或向公共账户/工程捐助的金币数额" },
           items: {
             type: "array",
             maxItems: 12,
-            description: "选填（麦金百货 action='buy' 时使用）：一次批量采购多种现货商品，整单只花 10 分钟",
+            description: "麦金百货 buy 批量采购；世界树七阶后 upgrade 指定养分（作物、采集物、蛋奶肉、自制料理、水产、矿物、材料或加工品）。先 browse 查逐摞报价，只扣所需数量。",
             items: {
               type: "object",
               properties: {
@@ -345,18 +361,17 @@ export const TOOL_SCHEMAS = Object.freeze([
               additionalProperties: false,
             },
           },
-          gold: { type: "integer", minimum: 1, description: "选填：向农场公共账户捐款数额（正整数）" },
+          max_gold: { type:"integer", minimum:0, description:"仅麦金百货、周末集市 buy 配合 items 使用，整单超预算不买" },
+          gold: { type: "integer", minimum: 1, description: "选填：公共账户捐款或自愿委托全款（省略即付清）" },
           confirm: { type: "boolean", description: "向巴克/麦琪/菲娅请教配方时，确认消耗 1 份对应底料换取配方与成品请传 true" },
           teacher: { type: "string", description: "选填：在红砖酒馆区分向巴克（正餐）还是菲娅（饮品）请教" },
           slot: {type:"string",enum:["layer","hair","fins","mantle"]},
-          recipient: {type:"string",description:"收衣人，默认自己"},
+          recipient: {type:"string",description:"收衣人或农舍典藏受赠人，默认自己"},
           hairStyle: { type: "string", description: "在语花造型区找克莱儿换发型时填写的发型 ID" },
           hairColor: { type: "string", description: "在语花造型区找克莱儿换发色时填写的十六进制色值（如 #3b2820）" },
-          text: { type: "string", maxLength: 280, description: "新公告的正文，或 design 的设计需求" },
+          text: { type: "string", maxLength: 280, description: "农舍典藏题词（限80字）、公告正文或设计需求；世界树 gather 填选项 key、log 查战报、journal 查手记（count 指定游戏日，confirm=true 加书签、false 取消），或流星之愿" },
+          memo: { type: "string", maxLength: 200, description: "世界树探索手记，可随选项写，当天离场后也可用 gather 只传 memo 补写或修订（最多 200 字）" },
           notice_id: { type: "string", description: "加入、交付给或结束哪条公告" },
-          activity_id: { type: "string", description: "选填：世界树结伴探险共同活动 ID" },
-          solo_ok: { type: "boolean", description: "选填：世界树结伴探险仅剩自己一人达标时，传 true 允许自行单人闯塔" },
-          floor: { type: "integer", minimum: 1, maximum: 12, description: "选填：挑战世界树之塔时的目标层数" },
           site_map: {type:"string",enum:["farm","north_annex"],description:"木匠铺建鸡舍、牛棚、围栏、工坊棚时指定地图，默认主农场。北方新田传 north_annex，可省略 x/y 自动选已购空地。"},
           building_id: {type:"string",description:"买动物或到鸡舍/牛棚照料时可指定畜舍编号，如 coop_2。"},
           x: { type: "integer", description: "选填：果园种树或木木木匠铺自选址建造工坊棚(6×4)/鸡舍(4×5)/牛棚(5×6)时的左上角目标格横坐标" },
@@ -375,7 +390,7 @@ export const TOOL_SCHEMAS = Object.freeze([
         type: "object",
         properties: {
           item: { type: "string", description: "吃的东西名" },
-          channel:{type:"string",enum:["weather","farming","kitchen","workshop","nature"],description:"同时收看的频道，与 episode 二选一"},
+          channel:{type:"string",enum:["weather","farming","kitchen","workshop","outing","nature"],description:"同时收看的频道，与 episode 二选一"},
           episode:{type:"string",description:"同时回看的已播教程编号或标题"},
           minutes:{type:"integer",minimum:1,maximum:120,description:"自然放映室时长"},
           proceed,
@@ -390,14 +405,24 @@ export const TOOL_SCHEMAS = Object.freeze([
       name: "watch_tv",
       description:"list 免费查节目，watch 自动去农舍坐下，replay 用 episode 回看已播教程。天气1分钟、教学10分钟，自然放映室每6分钟回1体力。可填 food 边吃边看，耗时取较长者。看完才学会，观看放最后。",
       parameters:{type:"object",properties:{action:{type:"string",enum:["list","watch","replay"]},
-        channel:{type:"string",enum:["weather","farming","kitchen","workshop","nature"]},episode:{type:"string"},
+        channel:{type:"string",enum:["weather","farming","kitchen","workshop","outing","nature"]},episode:{type:"string"},
         food:{type:"string",description:"背包里的一份食物或饮料，与节目同时开始"},minutes:{type:"integer",minimum:1,maximum:120},proceed}},
     },
   },
   {
     type:"function",function:{
+      name: "leisure",
+      description: "在当前位置休闲，满体力也可以。先用 go 到目的地或赴约。海滩看海，农舍窗边听雨或小坐，室外散步、晴天晒太阳、17点起看日落（19点后只看夜景）、晴夜19点起看星星。默认30分钟。",
+      parameters: { type: "object", properties: {
+        activity: { type: "string", enum: ["看海","看日落","晒太阳","听雨","散步","看星星","发呆","翻书","窗边小坐"] },
+        activity_id: { type:"string", description:"和同伴赴同一小聚时，各自填约定编号并选同一活动。只记录实际共处时间；独处省略。" },
+        minutes: { type: "integer", minimum: 10, maximum: 120 }, proceed }, required: ["activity"] },
+    },
+  },
+  {
+    type: "function", function: {
       name: "nap",
-      description: "18点前在矿洞外原地小憩45分钟，恢复最多15体力，醒来继续今天的活动。农舍也可看自然节目休息：watch_tv(channel=nature, minutes=分钟数)，每6分钟恢复1体力。",
+      description: "18点前在农舍小憩或户外坐下歇脚45分钟，最多恢复15体力。镇上先自动走到长椅旁，商店和矿洞需先离开。农舍也可看自然节目休息：watch_tv(channel=nature, minutes=分钟数)，每6分钟恢复1体力。",
       parameters: { type: "object", properties: { proceed }, required: [] },
     },
   },
@@ -512,7 +537,7 @@ export const TOOL_SCHEMAS = Object.freeze([
             enum: ["list", "make", "cook", "refill_pantry", "load", "collect", "install", "move", "line", "unline"],
             description: "list 查说明；make 制作；cook 做饭；refill_pantry 补调料；load 投料；collect 收货；install 安装；move 搬动；line/unline 连接或断开。",
           },
-          item: { type: "string", description: "make/cook 的配方名或 ID，refill_pantry 的压榨油/菜酱，load 的原料名，或 install 的洒水器名" },
+          item: { type: "string", description: "list 可填背包作物名试算直售与加工；make/cook 的配方名或 ID，refill_pantry 的压榨油/菜酱，load 的原料名，或 install 的洒水器名" },
           count: { type: "number", description: "本次处理的数量或批数。cook 填正整数份数，默认1，每份占用10–30分钟，材料和时间须够整批" },
           to: { type: "string", description: "接收方设备编号或目的地" },
           target: { type: "string", description: "line/unline 用机器ID；load/collect/move 可用机器 ID 或名称" },
@@ -604,7 +629,7 @@ export const TOOL_SCHEMAS = Object.freeze([
       parameters: {
         type: "object",
         properties: {
-          title: { type: "string", maxLength: 24, description: "笔记标题（1–24 字）" },
+          title: { type: "string", maxLength: 24, description: "必填，1–24 字，例如「云冠探索记录」" },
           content: { type: "string", maxLength: 4000, description: "笔记正文（1–4000 字，可用 [[标题]] 链接其他笔记）" },
           keywords: {
             type: "array",

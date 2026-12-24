@@ -1,14 +1,16 @@
+import {adventureDamage} from "./mine.ts";
 import { catalogItem, resourceItem } from "../data/items.ts";
 import { tryConsumeReviveElixir } from "./culinary.ts";
 import {
   botCombatStats,
+  strikeDamage,
+  encounterTraits,
   botGear,
   mineFloorDef,
   rollFloorMonsters,
   type MineMonsterDef,
   type PlayerCombatStats,
 } from "./mine.ts";
-import { rollWorldTreeMonsters, worldTreeFloorDef } from "./world-tree.ts";
 import type {
   Bot,
   Item,
@@ -34,7 +36,7 @@ export interface PartyMemberOutcome {
 
 export interface PartyExpeditionResolution {
   expeditionId: string;
-  site: "mine" | "world_tree";
+  site: "mine";
   floor: number;
   floorName: string;
   zone: string;
@@ -99,18 +101,18 @@ export function distributePartyLootRoundRobin(
   return result;
 }
 
-type ExpeditionMonsterDef = Omit<MineMonsterDef, "zone"> & { zone: string };
+type ExpeditionMonsterDef = Omit<MineMonsterDef, "zone"> & { zone: string; partyDamageScale?: number };
 
-function scalePartyMonster(mon: ExpeditionMonsterDef, partySize: number): ExpeditionMonsterDef {
+export function scalePartyMonster(mon: ExpeditionMonsterDef, partySize: number): ExpeditionMonsterDef {
   const extra = Math.max(0, partySize - 1);
   return {
     ...mon,
     hp: Math.round(mon.hp * (1 + extra * 0.45)),
-    atk: Math.round(mon.atk * (1 + extra * 0.12)),
+    partyDamageScale: 1 + extra * 0.12,
   };
 }
 
-function simulatePartyEncounter(
+export function simulatePartyEncounter(
   fighters: PartyFighter[],
   monster: ExpeditionMonsterDef,
 ): {
@@ -118,6 +120,7 @@ function simulatePartyEncounter(
   rounds: number;
   totalHpLost: number;
   memberHpDeltas: Record<string, number>;
+  roundLog: string[];
   downedIds: string[];
   skillsTriggered: string[];
 } {
@@ -126,43 +129,63 @@ function simulatePartyEncounter(
   let rounds = 0;
   const triggered = new Set<string>();
   const downedIds: string[] = [];
+  const roundLog:string[]=[];
 
   const aliveList = () => fighters.filter((f) => f.alive && f.hp > 0);
   const fastestAgi = Math.max(...aliveList().map((f) => f.stats.agi), 0);
   const partyFirst = fastestAgi >= monster.agi;
+  const traits=encounterTraits(monster.id,roundLog);
 
   const partyStrike = (round: number) => {
     for (const f of aliveList()) {
       if (monsterHp <= 0) break;
-      let dmg = Math.max(1, f.stats.atk - monster.def);
+      let dmg = strikeDamage(f.stats,monster.def,round);
+      const moves:string[]=[];
       if (f.stats.skills.includes("破甲斩") && round % 2 === 0) {
         dmg += Math.max(3, Math.floor(f.stats.atk * 0.35));
         triggered.add("破甲斩");
+        moves.push("破甲斩");
       }
-      if (f.stats.skills.includes("连击") && f.stats.agi >= monster.agi + 3 && round % 2 === 1) {
+      if (f.stats.skills.includes("连击") && f.stats.agi >= monster.agi + (f.stats.style==="双刃"?1:3) && round % 2 === 1) {
         dmg += Math.max(2, Math.floor(dmg * 0.6));
         triggered.add("连击");
+        moves.push("连击");
       }
       if (f.stats.skills.includes("树心重击") && round % 3 === 0) {
         dmg += Math.max(5, Math.floor(f.stats.atk * 0.5));
         triggered.add("树心重击");
+        moves.push("树心重击");
       }
-      monsterHp -= dmg;
+      if (round % 3 === 0 && f.stats.skills.includes("疾风追击")) {
+        dmg += Math.max(2, Math.floor(dmg * .35));
+        triggered.add("疾风追击");
+        moves.push("疾风追击");
+      }
+      if (round === 2 && f.stats.skills.includes("雷鸣破势")) {
+        dmg += Math.max(4, Math.floor(f.stats.atk * .5));
+        triggered.add("雷鸣破势");
+        moves.push("雷鸣破势");
+      }
+      monsterHp -= adventureDamage(f.stats,traits.incoming(round,dmg),monster.isBoss);
+      roundLog.push("第"+round+"回合："+f.bot.name+(moves.length?"使出"+moves.join("、")+"，击中":"攻击")+monster.name+(monsterHp<=0?"，将其击倒":"")+"。");
     }
   };
 
   const applyHitToFighter = (f: PartyFighter, round: number, splashScale: number) => {
+    const moves:string[]=[];
     const mitigation = monster.damageType === "elemental" ? f.stats.res : f.stats.def;
-    let dmg = Math.max(1, Math.round((monster.atk - mitigation) * splashScale));
+    let dmg = Math.max(1, Math.round((monster.atk - mitigation) * splashScale))+traits.outgoing(round);
     if (monster.isBoss && round % 3 === 0) {
       dmg += Math.max(1, Math.round(3 * splashScale));
     }
+    if(f.stats.style==="长枪"&&round===1)dmg=Math.max(1,Math.round(dmg*.8));
     if (f.stats.skills.includes("护戒壁垒") && round === 1) {
       const hasCanopy = f.stats.skills.includes("穹顶辉佑");
       const mult = hasCanopy ? 0.85 : 0.45;
       const blocked = Math.max(3, Math.floor(mitigation * mult));
       dmg = Math.max(1, dmg - blocked);
       triggered.add("护戒壁垒");
+      moves.push(hasCanopy?"穹顶辉佑强化了护戒壁垒":"护戒壁垒挡下部分攻击");
       if (hasCanopy) triggered.add("穹顶辉佑");
     }
     if (f.shieldLeft > 0) {
@@ -170,18 +193,31 @@ function simulatePartyEncounter(
       f.shieldLeft -= absorbed;
       dmg -= absorbed;
       triggered.add("热泉护盾");
+      moves.push("热泉护盾吸收冲击");
     }
+    // 人数只放大穿过防御和护盾的实际伤害，不改变破防门槛。
+    dmg = Math.round(dmg * (monster.partyDamageScale ?? 1)*(f.stats.incoming??1));
     f.hp = Math.max(0, f.hp - dmg);
+    if (f.hp > 0 && monsterHp > 0 && f.stats.skills.includes("荆棘反刺")) {
+      monsterHp -= Math.max(1, Math.floor(f.stats.def * .3));
+      triggered.add("荆棘反刺");
+      moves.push(monsterHp <= 0 ? "荆棘反刺将其击倒" : "荆棘反刺回敬");
+    }
     if (f.hp > 0 && f.stats.skills.includes("根系汲取") && f.hp < (startHp.get(f.bot.id) ?? f.hpBefore)) {
       f.hp = Math.min(startHp.get(f.bot.id) ?? f.hpBefore, f.hp + 2);
       triggered.add("根系汲取");
+      moves.push("根系汲取恢复了健康");
     }
     if (f.hp <= 0 && f.alive) {
       f.alive = false;
       downedIds.push(f.bot.id);
+      moves.push(f.bot.name+"倒下了");
     }
+    roundLog.push("第"+round+"回合："+monster.name+(monster.isBoss&&round%3===0?"使出"+monster.skillName+"，击中":"攻击")+f.bot.name+(moves.length?"，"+moves.join("，"):"")+"。");
   };
 
+  // Keep the cursor in the original formation: casualties must not shift the next target.
+  let nextTarget = 0;
   const monsterStrike = (round: number) => {
     const alive = aliveList();
     if (!alive.length) return;
@@ -189,14 +225,19 @@ function simulatePartyEncounter(
       // 首领周期范围震击：全员吃适度减伤溅射
       for (const f of [...alive]) applyHitToFighter(f, round, 0.65);
     } else {
-      const target = alive[(round - 1) % alive.length]!;
-      applyHitToFighter(target, round, 1);
+      for (let i = 0; i < fighters.length; i++) {
+        const target = fighters[nextTarget]!;
+        nextTarget = (nextTarget + 1) % fighters.length;
+        if (!target.alive || target.hp <= 0) continue;
+        applyHitToFighter(target, round, 1);
+        break;
+      }
     }
   };
 
   while (aliveList().length > 0 && monsterHp > 0 && rounds < 30) {
     rounds += 1;
-    if (partyFirst) {
+    if (traits.first(rounds,partyFirst)) {
       partyStrike(rounds);
       if (monsterHp <= 0) break;
       monsterStrike(rounds);
@@ -208,16 +249,19 @@ function simulatePartyEncounter(
   }
 
   const won = monsterHp <= 0 && aliveList().length > 0;
+  if(!won)roundLog.push("第"+rounds+"回合：挑战结束，队伍撤退。");
   if (won) {
     for (const f of aliveList()) {
       const cap = startHp.get(f.bot.id) ?? f.hpBefore;
       if (f.stats.skills.includes("石英回春") && f.hp < cap) {
         f.hp = Math.min(cap, f.hp + 4);
         triggered.add("石英回春");
+        roundLog.push("战后："+f.bot.name+"触发石英回春。");
       }
       if (f.stats.healOnWin > 0 && f.hp < cap) {
         f.hp = Math.min(cap, f.hp + f.stats.healOnWin);
         triggered.add("地窟疗愈");
+        roundLog.push("战后："+f.bot.name+"触发地窟疗愈。");
       }
     }
   }
@@ -236,6 +280,7 @@ function simulatePartyEncounter(
     rounds,
     totalHpLost,
     memberHpDeltas,
+    roundLog,
     downedIds,
     skillsTriggered: [...triggered],
   };
@@ -246,7 +291,7 @@ function simulatePartyEncounter(
  * 一次出发只生成一组遭遇与一份普通掉落，按件轮流分给存活队员，共享同一条回放时间线。
  */
 export function resolvePartyExpedition(opts: {
-  site: "mine" | "world_tree";
+  site: "mine";
   floor: number;
   day: number;
   time: number;
@@ -267,11 +312,9 @@ export function resolvePartyExpedition(opts: {
     worldTreeStage,
     allowPassiveRevive = true,
   } = opts;
-  const def = site === "mine" ? mineFloorDef(floor)! : worldTreeFloorDef(floor)!;
+  const def = mineFloorDef(floor)!;
   const partySeed = `party:${runId}`;
-  const rawMonsters: ExpeditionMonsterDef[] = site === "mine"
-    ? rollFloorMonsters(floor, day, partySeed)
-    : rollWorldTreeMonsters(floor, day, partySeed);
+  const rawMonsters: ExpeditionMonsterDef[] = rollFloorMonsters(floor, day, partySeed);
   const scaledMonsters = rawMonsters.map((m) => scalePartyMonster(m, members.length));
 
   const fighters: PartyFighter[] = members.map((bot) => {
@@ -296,9 +339,7 @@ export function resolvePartyExpedition(opts: {
   const playback: MinePlaybackStep[] = [
     {
       kind: "enter",
-      label: site === "mine"
-        ? `结伴进入第 ${floor} 层·${def.name}`
-        : `结伴踏入世界树·${def.name}`,
+      label: `结伴进入第 ${floor} 层·${def.name}`,
       detail: `同行队员：${rosterLabel} · ${def.zone}（危险度 ${def.danger}）`,
     },
   ];
@@ -322,6 +363,7 @@ export function resolvePartyExpedition(opts: {
       damageType: mon.damageType,
       skillName: mon.skillName,
       rounds: res.rounds,
+      roundLog: res.roundLog,
       hpLost: res.totalHpLost,
       won: res.won,
       skillsTriggered: res.skillsTriggered,
@@ -352,9 +394,7 @@ export function resolvePartyExpedition(opts: {
     const hazardDowned: string[] = [];
     let hazardTotal = 0;
     for (const f of aliveBeforeHazard) {
-      const hazard = site === "mine"
-        ? Math.max(1, Math.floor(floor / 2) + 2 - f.armorLevel)
-        : Math.max(2, Math.floor(def.danger / 2) + 1 - f.armorLevel);
+      const hazard = Math.max(1, Math.floor(floor / 2) + 2 - f.armorLevel);
       const loss = Math.min(f.hp, Math.max(1, hazard));
       f.hp = Math.max(0, f.hp - loss);
       hazardDeltas[f.bot.id] = -loss;
@@ -364,13 +404,7 @@ export function resolvePartyExpedition(opts: {
         hazardDowned.push(f.bot.id);
       }
     }
-    const envLabel = site === "mine"
-      ? `合力开采${def.name}矿脉`
-      : def.zone === "世界树·浸水根窟"
-        ? "合力采集根窟深海原矿"
-        : def.zone === "世界树·古木树心"
-          ? "合力开采树心黑曜石矿脉"
-          : "合力开采云端辉石晶簇";
+    const envLabel = `合力开采${def.name}矿脉`;
     playback.push({
       kind: "mine",
       label: envLabel,
@@ -490,9 +524,7 @@ export function resolvePartyExpedition(opts: {
     }
     playback.push({
       kind: "exit",
-      label: site === "mine"
-        ? `小队撤离第 ${floor} 层（${survivors.map((f) => f.bot.name).join("、")}生还）`
-        : `小队撤离世界树第 ${floor} 层（${survivors.map((f) => f.bot.name).join("、")}生还）`,
+      label: `小队撤离第 ${floor} 层（${survivors.map((f) => f.bot.name).join("、")}生还）`,
     });
   }
 
@@ -523,7 +555,7 @@ export function resolvePartyExpedition(opts: {
     const fainted = f.hp <= 0 && !f.revivedByElixir && !f.revivedByTeammate;
     const teammates = members.filter((m) => m.id !== f.bot.id).map((m) => m.name).join("、");
     const gainedLabels = memberLoot.map((i) => `${i.name}×${i.count}`);
-    const placeLabel = site === "mine" ? `矿洞第 ${floor} 层（${def.name}）` : `世界树中空塔第 ${floor} 层（${def.name}）`;
+    const placeLabel = `矿洞第 ${floor} 层（${def.name}）`;
     const totalHpLost = Math.max(0, f.hpBefore - f.hp);
     const helpedNote = f.revivedByTeammate ? "（战斗中曾昏迷，战后由队友扶起以 1 HP 站立）" : "";
     const summary = memberVictory

@@ -274,10 +274,14 @@ export function formatActionFacts(facts: RelationshipFact[]): string {
   return table.length < plain.length ? table : plain;
 }
 
-export function residentRelationshipContext(world: GameWorld, bot: Bot, options: { compactFacts?: boolean } = {}): string {
-  const peers = Object.entries(bot.residentRelationships ?? {}).filter(([id]) => world.bots.has(id));
+export function residentRelationshipContext(world: GameWorld, bot: Bot, options: { compactFacts?: boolean; speakers?: Set<string> } = {}): string {
+  const focus = options.speakers;
+  const peers = Object.entries(bot.residentRelationships ?? {}).filter(([id]) => world.bots.has(id) && (!focus?.size || focus.has(id)));
   if (!peers.length) return "【关系边界】未设置恋爱倾向时，亲近不自动变成暧昧；只理解自己经历的事，不揣读别人的内心。";
-  const known = (world.townLife.relationshipFacts ?? []).filter((fact) => fact.at <= world.time && fact.participants.includes(bot.id));
+  const known = (world.townLife.relationshipFacts ?? []).filter(fact =>
+    fact.at <= world.time && fact.participants.includes(bot.id) &&
+    (!focus?.size || fact.participants.some(id => focus.has(id))) &&
+    (fact.kind !== "dialogue" || (!focus && (!options.compactFacts || fact.at >= world.time - 30))));
   // 留两个位置给最近的经历，避免旧的高权重事件挤掉新对话。
   const latest = options.compactFacts ? [...known].reverse().sort((a,b) => b.at - a.at).slice(0, 2) : [];
   const facts = [...new Set([...latest, ...known.sort((a, b) => b.importance - a.importance || b.at - a.at)])]

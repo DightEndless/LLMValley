@@ -4,13 +4,13 @@ import type { RenderActionStep } from "./billboard.ts";
 // Match workPose/toolEffect: first water and seeds, pull, impact, first tool stroke.
 const contact = { water: .30, plant: .32, harvest: .49, chop: .42, mine: .53, hoe: .53, craft: .25 };
 type WorkSound = keyof typeof contact;
-const timber = new Set(["farm_tree", "fallen_timber", "pine_grove", "cedar_hollow"]);
+const timber = new Set(["outing_forest", "farm_tree", "fallen_timber", "pine_grove", "cedar_hollow"]);
 
 function workSound(step: RenderActionStep): WorkSound | undefined {
   switch (step.type) {
     case "till": return "hoe";
     case "harvest": case "water": case "plant": return step.type;
-    case "forage": return timber.has(step.target ?? "") ? "chop" : "harvest";
+    case "forage": return step.target==="outing_beach"?"hoe":timber.has(step.target ?? "") ? "chop" : "harvest";
     // Expeditions share the mining action but are not pick strikes.
     case "mine": return /^(mine|world_tree)_floor_/.test(step.target ?? "") ? undefined : "mine";
     // Fertiliser is scattered over a series of tiles, not made on a workbench.

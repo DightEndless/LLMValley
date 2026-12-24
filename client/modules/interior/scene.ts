@@ -72,6 +72,7 @@ export interface InteriorFurniture {
 }
 
 export interface InteriorBlueprint {
+  expanded?: InteriorBlueprint;
   id: string;
   name: string;
   parentMap: InteriorParentMap;
@@ -82,10 +83,10 @@ export interface InteriorBlueprint {
   door: { x: number; y: number };
   outsideDoor: { map: InteriorParentMap | "house" | `in_${string}`; x: number; y: number };
   parentInterior?: "house" | `in_${string}`;
-  innerDoors?: Array<{ x: number; y: number; targetMap?: "house" | `in_${string}` }>;
+  innerDoors?: ReadonlyArray<{ x: number; y: number; targetMap?: "house" | `in_${string}` }>;
   floor: InteriorFloorType;
   wallColor: string;
-  furniture: InteriorFurniture[];
+  furniture: readonly InteriorFurniture[];
   spots?: Record<string, { x: number; y: number; facing?: "up" | "down" | "left" | "right" }>;
 }
 
@@ -94,7 +95,7 @@ export interface InteriorSceneHandle {
   bounds: THREE.Box3;
   screen?: THREE.Mesh;
   broadcast?: (show?:Broadcast)=>void;
-  setHouseLevel?: (level: number) => void;
+  setHouseLevel?: (level: number, exhibits?:string[]) => void;
   update?: (elapsedSec: number) => void;
   dispose: () => void;
 }
@@ -1229,7 +1230,9 @@ export function buildInteriorScene(blueprint: InteriorBlueprint): InteriorSceneH
   }
 
   // 4. 全部家具（面向镜头的横向内墙上半段进入半透明幽灵层，既交代房间隔断又不遮挡视线）
+  const mansion=blueprint.id==="house"&&blueprint.width===26;
   for (const f of blueprint.furniture ?? []) {
+    if(mansion && ((f.type==="bookshelf"&&f.y===10)||(f.type==="counter"&&f.y===13)||(f.type==="table"&&f.y===12)))continue;
     appendFurniture(solidVb, emissiveVb, ghostVb, f, blueprint, rand);
     furnish(solidVb, blueprint, f);
   }
@@ -1264,6 +1267,8 @@ export function buildInteriorScene(blueprint: InteriorBlueprint): InteriorSceneH
   }
   const kitchen = blueprint.id === "house" ? kitchenUpgrade(blueprint) : undefined;
   if (kitchen) group.add(kitchen);
+  const gallery=mansion?installGallery(group,solidVb,emissiveVb):undefined;
+  gallery?.(false,[]);
 
   // Framed private-wing entrances: full architectural separation, cutaway upper trim.
   for(const g of partitionDoorGaps(blueprint)) {
@@ -1365,5 +1370,6 @@ export function buildInteriorScene(blueprint: InteriorBlueprint): InteriorSceneH
 
   // 只在拼装时量一次；台阶、水车引水渠等会伸出蓝图的寻路边界。
   const bounds = new THREE.Box3().setFromObject(group);
-  return { group, bounds, update, dispose, screen, broadcast, setHouseLevel: kitchen ? level => { kitchen.visible = level >= 2; } : undefined };
+  return { group, bounds, update, dispose, screen, broadcast, setHouseLevel: kitchen ? (level,ids=[]) => { kitchen.visible = level >= 2; gallery?.(level>=2,ids); } : undefined };
 }
+import {installGallery} from "./gallery.ts";

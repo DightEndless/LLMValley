@@ -1,4 +1,4 @@
-import { crops, itemDisplayName, matchesItemName } from "../data/game-data.ts";
+import { itemDisplayName, matchesItemName } from "../data/game-data.ts";
 import { catalogItem, itemStack } from "../data/items.ts";
 import { awayActivity, npcAwayForDay, npcSlotsForDay, resolveNpcPlace, resolveNpcStation } from "../data/npcs.ts";
 import { interiorForBuilding, isInteriorMap } from "../data/interiors.ts";
@@ -24,8 +24,8 @@ export const NPC_HIGH_AFFINITY_TIPS: Readonly<Record<string, string>> = {
   npc_02: "多轮收作物（如草莓、番茄、玉米）摘完第一次后留在地里继续浇水，隔几天就能反复收。",
   npc_03: "森林浆果灌丛每天都会重新结野浆果，拿来垫饥或当湖钓锦鲤的鱼饵都很省钱。",
   npc_04: "语花玻璃温室里常年留着当季花苗，好感够深的朋友我随时欢迎来后栋坐坐。",
-  npc_05: "把水壶和锄头升到铜制后每次能一次浇灌或开垦更多格子，早起种田省时不少。",
-  npc_06: "木木木匠铺能造农田蓄水池，建好后以后浇水每格能省 1 点体力。",
+  npc_05: "把水壶和锄头升到铜制后每次能一次浇灌或开垦更多格子，早起种田省时不少。想去幽蓝？镐子得升到三级，晶簇魔像也得你亲自打过才行。",
+  npc_06: "木木木匠铺能造农田蓄水池，浇水每格最多省 0.25 点体力，中途补水也快得多。",
   npc_07: "图书馆里的《海湾垂钓志》记着几种深水稀鱼的出没时段、天气和对应收线手法，动手前先翻一翻最省鱼饵。",
   npc_08: "如果不想每天回农场走太远，攒够木材和石头可以在农场空地建一间独居小屋。",
   npc_09: "海风吹向深海的时候我每隔九天会出海六天、在港停留三天，想找我带信最好趁我在港的时候。",
@@ -153,7 +153,7 @@ export function settleNpcWalk(npc: NpcState, time: number): void {
   npc.currentAction = undefined;
 }
 
-function planNpcSlot(npc: NpcState, slot: NpcScheduleSlot, at: number): boolean {
+function planNpcSlot(world:GameWorld,npc: NpcState, slot: NpcScheduleSlot, at: number): boolean {
   const oldWalk = npc.currentAction;
   if (oldWalk) {
     const point = oldWalk.path.findLast((p) => p.at <= at) ?? oldWalk.path[0]!;
@@ -163,7 +163,7 @@ function planNpcSlot(npc: NpcState, slot: NpcScheduleSlot, at: number): boolean 
   }
   const station = resolveNpcStation(slot, npc.id);
   const destination:Position = {map:station.map,x:station.x,y:station.y};
-  const path = routeNpc(npc.position, destination);
+  const path = routeNpc(npc.position, destination,{heritage:world.townProjects.heritage});
   if (!path) return false;
   npc.activity = slot.activity;
   if (path.length < 2) { npc.facing = station.facing; return true; }
@@ -182,7 +182,7 @@ export function startNpcSlot(world: GameWorld, npc: NpcState, slot: NpcScheduleS
   if (npc.currentAction) {
     world.queue = world.queue.filter((event) => event.type !== "npc_arrive" || event.npc !== npc.id);
   }
-  if (!planNpcSlot(npc, slot, world.time)) {
+  if (!planNpcSlot(world,npc, slot, world.time)) {
     world.log("narration", `无法前往 ${slot.map}:${slot.place}`, npc.name);
   } else if (npc.currentAction) {
     world.schedule({ at: npc.currentAction.until, type: "npc_arrive", npc: npc.id });
@@ -198,7 +198,7 @@ export function projectNpc(world: GameWorld, npc: NpcState, at: number): NpcStat
     if (event.type !== "npc_schedule" || event.npc !== npc.id) continue;
     if (projected === npc) projected = { ...npc };
     settleNpcWalk(projected, event.at);
-    planNpcSlot(projected, event.slot, event.at);
+    planNpcSlot(world,projected, event.slot, event.at);
   }
   return projected;
 }
@@ -408,13 +408,26 @@ function say(world: GameWorld, npc: NpcState, bot: Bot, line: string, hint?: str
     at: world.time, fromId: npc.id, fromName: npc.name, toId: bot.id, toIds: [bot.id], toName: bot.name,
     text: line, ...(hint ? { hint } : {}), map: npcPose(npc, world.time).map,
   });
-  if (world.recentDialogues.length > 30) world.recentDialogues.shift();
   world.log("talk", line, npc.name);
 }
 
-export function finishNpcExchange(world: GameWorld, bot: Bot, exchange: Extract<TownInteraction, { kind: "npc-exchange" }>): void {
+type Exchange = Extract<TownInteraction, { kind: "npc-exchange" }>;
+// Only the spoken request survives save/load. A late response cannot change a completed action.
+const casualLines = new WeakMap<Exchange,string>();
+export function prepareSmallTalk(exchange:Exchange, response:Promise<string>) {
+  void response.then(line=>{ if(line) casualLines.set(exchange,line); },()=>{});
+}
+
+export function finishNpcExchange(world: GameWorld, bot: Bot, exchange: Exchange): void {
   const npc = world.npcs.get(exchange.npcId);
   if (!npc) return;
+  if (exchange.casual && exchange.botText) {
+    if (npc.away) return;
+    const reply = talkToNpc(world,npc,bot,world.time,exchange.botText,undefined,casualLines.get(exchange));
+    if (reply instanceof Promise || reply.conversationClosed) return;
+    exchange.line = reply.line;
+    exchange.diary += (reply.line ? "，对方说：「"+reply.line+"」" : "") + (reply.delivery ? "；"+reply.delivery : "");
+  }
   if (exchange.botText) {
     world.recentDialogues.push({
       at: world.time,
@@ -424,9 +437,8 @@ export function finishNpcExchange(world: GameWorld, bot: Bot, exchange: Extract<
       toIds: [npc.id],
       toName: npc.name,
       text: exchange.botText,
-      map: bot.position.map,
+      map: npcPose(npc, world.time).map,
     });
-    if (world.recentDialogues.length > 30) world.recentDialogues.shift();
   }
   if (exchange.line) {
     say(world, npc, bot, exchange.line, exchange.hintText);
@@ -512,7 +524,7 @@ function stripInlineMarkdown(text: string): string {
 }
 
 export function talkToNpc(world: GameWorld, npc: NpcState, bot: Bot, at: number, text: string,
-  generate?: (turn: number, gift?: { name: string; select: () => void }) => Promise<string>): NpcTalkResult | Promise<NpcTalkResult> {
+  generate?: (turn: number, gift?: { name: string; select: () => void }) => Promise<string>, readyLine?:string): NpcTalkResult | Promise<NpcTalkResult> {
   const currentPoseMap = npcPose(npc, at).map;
   if (resolveNpcAppearance(world, npc, currentPoseMap).isFormB) {
     recordSeenNpcFormB(world, npc.id);
@@ -605,7 +617,7 @@ export function talkToNpc(world: GameWorld, npc: NpcState, bot: Bot, at: number,
       ...(heartEvent ? { 心事件: { 标题: heartEvent.title, 场景: heartEvent.location, 演出: heartEvent.beats } } : {}),
     };
   };
-  return generate && !aid ? generate(turnNumber,gift).then(finish) : finish();
+  return generate && !aid ? generate(turnNumber,gift).then(finish) : finish(readyLine);
 }
 
 function staticTalkLine(world: GameWorld, npc: NpcState, bot: Bot, notes: NpcMemory, lastMet: number | undefined,
@@ -731,19 +743,42 @@ export function checkAllVillagersMetReward(world: GameWorld, bot?: Bot): boolean
     const count = npcs.filter(n => (n.memoryCounters[target.id]?.visitCount ?? 0) > 0).length;
     if (count < 5) continue;
     const sent = target.neighborRewards ??= [];
-    const seedId = { spring: "parsnip", summer: "radish", autumn: "bok_choy", winter: "winter_turnip" }[world.season];
-    const seed = crops().find(c => c.id === seedId)!;
+    // Count earlier recipients independently at each milestone, even after mail cleanup.
+    const pick = (at: number, variants: [string,string,string]) =>
+      variants[[...world.bots.values()].filter(b => b.neighborRewards?.includes(at)).length % 3]!;
+    const greens = {
+      spring: "摘一把嫩豌豆苗，水开了再放进去。",
+      summer: "掐一把空心菜嫩尖，等水开了下锅。",
+      autumn: "把生菜撕小些，等蛋花浮起来再下。",
+      winter: "把冬萝卜切成细丝，先煮到透亮。",
+    }[world.season];
     const letters = [
-      { at: 5, fromId: "npc_02", subject: "围裙口袋里的种子",
-        body: "今天洗围裙，才发现口袋里还留着一小包" + seed.seedName + "。我家窗台已经摆满了花盆，你那儿还有空地吗？",
-        items: [{ id: seed.id, name: seed.seedName, kind: "seed" as const, count: 5 }] },
-      { at: 10, fromId: "npc_11", subject: "镇上的安家补贴",
-        body: "这几天总有人跟我提起你。上回在广场上，我还想替你们介绍，结果你们早就认识了。随信附上镇里的安家补贴，添几件趁手的东西吧。", gold: 300 },
+      { at: 5, fromId: "npc_02", subject: "趁菜还嫩",
+        body: pick(5, [
+          "我刚搬来时光顾着串门，回家一看，晚饭还没着落。教你一道快手汤吧。",
+          "昨天跟玛茜试了道汤。她打蛋我洗菜，面包还没烤好，汤就见底了。",
+          world.farm.plots.some(p => p.crop) ? "听说你们地里已经种上东西了？头一茬留点煮汤呀。" : "随信夹了一张我常用的汤谱，纸角沾了点面粉，别介意。",
+        ]) + greens + "鸡蛋打散了慢慢往锅里淋，最后撒一份盐。我那好姐妹玛茜的牧场有特价鸡蛋，去的时候替我问声好！随信捎了五份盐，拆信就添进你们共用的灶台调料槽了。动锅前记得瞧瞧还剩多少。",
+        recipeId: "egg_drop_soup", saltPortions: 5 },
+      { at: 10, fromId: "npc_11", subject: "添件趁手的家伙",
+        body: pick(10, [
+          "上回还想替你介绍几位邻居，结果你们早就认识了。",
+          "这几天在广场上，总有人跟我提起你。看来已经熟门熟路了。",
+          "本想给你画张认门的地图，问了一圈，倒有十户都认得你了。",
+        ]) + "镇里的安家补贴随信送到，怎么花由你。要是常去林子或矿洞，不妨到白石铁艺问问升级斧头和镐子的事。第一次下井带上镐和吃的，旧剑和矿灯到井口免费领。去海边也别忘了带锄头，湿沙底下能挖到蛤蜊。", gold: 300 },
       { at: 15, fromId: "npc_12", subject: "锅底的那一勺",
-        body: "这锅蘑菇汤我特意留了一份。喝之前搅一搅，蘑菇全沉在底下了。做法写在纸背，喜欢的话，下次就能自己煮了。",
+        body: pick(15, [
+          "这锅汤特意给你留了最后一勺。喝之前搅一搅，蘑菇全沉在底下了。",
+          "今天的汤煮得稠了些，拿面包蘸着吃正好。给你也盛了一碗。",
+          "盛汤时手一抖，最大的那朵蘑菇掉进了你的碗。就算你运气好吧！",
+        ]) + "那天去林子里找蘑菇，后来坐在树下听了半天风。哪天你也去坐坐？汤的做法写在纸背了。",
         items: [itemStack(catalogItem("mushroom_soup")!, 1)], recipeId: "mushroom_soup" },
       { at: 18, fromId: "npc_11", subject: ALL_VILLAGERS_MET_SUBJECT,
-        body: "还记得刚来时，路上遇见的全是陌生面孔吗？如今镇上十八位邻居你都认识了。随信是大家的安家贺礼。哪天经过广场，去看看公告栏上钟楼的整修计划吧。", gold: 800 },
+        body: pick(18, [
+          "大家本想在贺卡上签名，可有人把名字写得太大，第三个人就没地方落笔了。",
+          "今天清点贺礼时才发现，十八位邻居，已经不用我替你介绍哪一位了。",
+          "以后再有新人问路，我可要请你帮忙带路啦。你已经认得镇上所有人了。",
+        ]) + "这是大家凑的安家贺礼。哪天路过广场，看看公告栏上的镇务吧。往后这座镇子怎么变，也有你的一份主意。", gold: 800 },
     ];
     for (const { at, ...letter } of letters) {
       if (count < at || sent.includes(at)) continue;
@@ -823,7 +858,6 @@ export function publishGreeting(world: GameWorld, bot: Bot, greeting: NonNullabl
     at: world.time, fromId: npc.id, fromName: npc.name, toId: bot.id,
     toIds: [bot.id], toName: bot.name, text: greeting.line, map: greeting.map,
   });
-  if (world.recentDialogues.length > 30) world.recentDialogues.shift();
 }
 
 export const FRIENDSHIP_DISCOUNT_TIER1 = 40;

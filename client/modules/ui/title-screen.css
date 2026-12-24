@@ -296,6 +296,14 @@
 .lv-title-root .lv-wizard > h2[data-focus-heading]:focus { outline:none; }
 .lv-title-root .lv-wizard > h2 { margin-bottom:6px; }
 .lv-title-root .lv-wizard .lv-steps { margin:8px 0 14px; padding-bottom:10px; }
+@media (max-width: 480px), (max-height: 480px) {
+  .lv-title-root .lv-wizard .lv-steps { display:none; }
+  .lv-title-root .lv-wizard > h2 { padding-bottom:10px; border-bottom:1px solid var(--border-warm); }
+}
+@media (min-width: 660px) and (max-height: 480px) {
+  .lv-title-root .lv-workshop .lv-studio { grid-template-columns:220px minmax(0,1fr); gap:14px; }
+  .lv-title-root .lv-dressing .lv-preview-canvas { max-height:clamp(130px,42dvh,200px); }
+}
 .lv-title-root .lv-roster-bar { margin:0 0 12px; }
 .lv-title-root .lv-roster-bar .lv-actions { margin:0; }
 .lv-title-root .lv-register-head { padding:0 0 12px; margin:0; }

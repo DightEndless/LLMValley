@@ -38,7 +38,7 @@ export function residentPosition(world: GameWorld, bot: Bot, at = world.time): P
 export function residentSocialMode(world: GameWorld, bot: Bot): "chat_while_working" | "defer" | "sleep" {
   const action = residentAction(world, bot);
   if (action?.type === "sleep" || (!action && world.viewOrigin(bot).asleep)) return "sleep";
-  if (!action || ["go", "water", "idle", "shop", "talk", "eat"].includes(action.type) ||
+  if (!action || ["go", "water", "idle", "shop", "talk", "eat", "leisure"].includes(action.type) ||
     action.interaction?.kind === "tavern-gather") return "chat_while_working";
   return "defer";
 }

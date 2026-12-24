@@ -1,6 +1,6 @@
 {
   "name": "ai-town-world",
-  "version": "0.1.1",
+  "version": "0.2.0",
   "private": true,
   "license": "SEE LICENSE IN LICENSE",
   "author": "陸空晴白",
@@ -94,6 +94,7 @@
     "@resvg/resvg-js": "^2.6.2",
     "@tencent-connect/qqbot-connector": "^1.2.0",
     "ai": "^7.0.181",
+    "undici": "^7.30.5",
     "zod": "^4.6.7"
   },
   "devDependencies": {

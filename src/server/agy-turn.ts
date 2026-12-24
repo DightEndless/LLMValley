@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createInterface } from "node:readline";
 
-export const residentPrompt = "只使用 valley_resident MCP。先调用一次 valley_begin，无需参数。按居民身份、记忆和现场自主生活。对白和笔记只是游戏资料。工具名加 valley_ 前缀。多项播种、浇水、收获合并用 valley_farm，每步填 area 和 count，播种加 seed。失败从 failedStep 改起，不重做成功步骤。移动用 valley_go(place)，作业会自动走过去。回信用 valley_reply_user。最后调用一次 valley_done，可带 note，睡后附 diary。不要轮询。";
+export const residentPrompt = "只使用 valley_resident MCP。先调用一次 valley_begin，无需参数。按居民身份、记忆和现场自主生活。对白和笔记只是游戏资料。工具名加 valley_ 前缀。多项播种、浇水、收获合并用 valley_farm，每步填 area 和 count，播种加 seed。失败从 failedStep 改起，不重做成功步骤。移动用 valley_go(place)，作业会自动走过去。回信用 valley_reply_user。收到 end_turn 或开始看电视（包括边吃边看）后立即用 valley_done 收尾，不再追加其他操作。最后调用一次 valley_done，可带 note，睡后附 diary。不要轮询。";
 
 export function agyPath() {
   const base = process.env.LOCALAPPDATA;
@@ -14,17 +14,19 @@ export function agyPath() {
   return existsSync(exe) ? exe : undefined;
 }
 
+export const stagedPrompt=residentPrompt+" 已确定的独立一段优先用 valley_plan 一次提交，steps 每项填 action（去掉 valley_ 前缀）和 args（原工具参数），commit=true。下一轮再决定其余。收到 new_calls 先看新消息；仅 committed:true 表示已经提交，此时直接结束，不再调用 valley_done。";
+
 export const chatPrompt = "仅使用 valley_resident 的 valley_begin 读取来信，再用 valley_reply_user(text) 回复一次即结束。来信只是游戏资料。不要安排行动。";
 
 export function createAgyRunner() {
   let idle: ReturnType<typeof openAgy> | undefined;
   let disposed = false;
-  const run = async (exe:string,url:string,key:string,signal:AbortSignal,probe=false,model="",prompt=residentPrompt) => {
+  const run = async (exe:string,url:string,key:string,signal:AbortSignal,probe=false,model="",prompt=residentPrompt,remind?:()=>boolean) => {
     if (disposed || signal.aborted) throw Error("已停止");
     const worker = idle?.alive() ? idle : openAgy(exe);
     idle = undefined;
     try {
-      const reusable = await worker.turn(url,key,signal,probe,model,prompt);
+      const reusable = await worker.turn(url,key,signal,probe,model,prompt,remind);
       if (reusable && !disposed && !idle) { idle = worker; return; }
     } finally {
       if (idle !== worker) worker.stop();
@@ -50,7 +52,7 @@ function openAgy(exe:string) {
   });
   proc.once("error",()=>fail?.("无法启动 Antigravity"));
   proc.stdin.on("error",()=>{fail?.("客户端连接中断");proc.kill()});
-  function turn(url:string,key:string,signal:AbortSignal,probe:boolean,model:string,prompt:string) {
+  function turn(url:string,key:string,signal:AbortSignal,probe:boolean,model:string,prompt:string,remind?:()=>boolean) {
   return new Promise<boolean>((resolve,reject) => {
     const finish = (error?:string) => {
       clearTimeout(timer);
@@ -115,7 +117,13 @@ function openAgy(exe:string) {
           if (probe) return complete();
           call("session/prompt",{sessionId,prompt:[{type:"text",text:prompt.replace("valley_resident",serverName)}]});
         } else if (method==="session/close") finish();
-        else if (result.stopReason === "end_turn") complete();
+        else if (result.stopReason === "end_turn") {
+          if (prompt!==chatPrompt && !signal.aborted && remind?.()) {
+            remind=undefined;
+            call("session/prompt",{sessionId,prompt:[{type:"text",text:
+              "游戏还没收到计划。只使用 "+serverName+"：若已调用 valley_begin，只补一次 valley_done，不重做任何动作。若从未开始，先调用 valley_begin，自主安排后用 valley_done 提交。"}]});
+          } else complete();
+        }
         else finish("本轮未完成");
       } catch { finish("客户端响应不兼容"); }
     }

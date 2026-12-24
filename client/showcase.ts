@@ -419,9 +419,9 @@ const categories: ShowcaseCategory[] = [
       makeNorthAnnexShowcaseItem(9, "北方新田·北扩9期", "第7~9期向北动态延伸 + 北界农具棚/围栏自动推移"),
       makeWorldTreeShowcaseItem(0, "0阶·古林圣坛", "未播种前：古石环台座与微光古种槽"),
       makeWorldTreeShowcaseItem(1, "1阶·灵木幼树", "播种初期：粗壮灵木幼树与荧光嫩叶"),
-      makeWorldTreeShowcaseItem(2, "2阶·成型古木", "中空入塔拱门 + 琥珀树脂纹 + 双层华盖"),
+      makeWorldTreeShowcaseItem(2, "2阶·成型古木", "入梦拱门 + 琥珀树脂纹 + 双层华盖"),
       makeWorldTreeShowcaseItem(3, "3阶·参天世界树", "盘根错节 + 多层华盖 + 荧光垂藤 + 飘浮星粒"),
-      makeWorldTreeShowcaseItem(5, "5阶·无限拔高态", "随培育持续拔高的高阶世界树塔身"),
+      makeWorldTreeShowcaseItem(5, "5阶·高阶世界树", "随培育持续拔高的世界树主干"),
       makeForestCompareItem(null, "森林原貌(无树)", "开局默认森林地图，用于与世界树尺寸对比"),
       makeForestCompareItem(1, "森林+1阶幼树", "1阶世界树在森林中心的实际比例对比"),
       makeForestCompareItem(2, "森林+2阶古木", "2阶世界树在森林中心的实际比例对比"),
@@ -548,7 +548,7 @@ const categories: ShowcaseCategory[] = [
   },
   {
     id: "mine",
-    label: "⚔️ 矿洞与树塔播片",
+    label: "⚔️ 矿洞与年轮之梦播片",
     items: Object.values(DEMO_MINE_REPORTS).map((rep, idx) => ({
       id: `mine_${idx}`,
       name: `F${rep.floor} ${rep.floorName}`,

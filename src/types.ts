@@ -54,9 +54,11 @@ export type ActionType =
   | "shop"
   | "eat"
   | "sleep"
-  | "idle";
+  | "idle"
+  | "leisure";
 
 export interface Action {
+  completionAside?: string;
   afterSocial?: Record<string, unknown>[];
   greeting?: { npcId: string; line: string; map: MapId };
   type: ActionType;
@@ -209,6 +211,7 @@ export interface StovePantry {
 }
 
 export interface MineMonsterEncounter {
+  roundLog?: string[];
   id: string;
   name: string;
   isBoss: boolean;
@@ -237,6 +240,7 @@ export interface MinePlaybackStep {
 }
 
 export interface PartyExpeditionMemberReport {
+  weapon?: MineWeapon;
   botId: string;
   name: string;
   hpBefore: number;
@@ -250,11 +254,21 @@ export interface PartyExpeditionMemberReport {
   appearance?: Record<string, unknown>;
 }
 
+export type MineWeapon = "长剑"|"双刃"|"战锤"|"长枪";
 export interface MineCombatReport {
+  route?: {travel?:import("./core/expedition-map.ts").TravelRecord;gallery?:import("./core/copper-track.ts").GalleryRecord;time:number;day:number;site:string;name:string;action:string;detail:string;hp:number;remaining:number;capacity:number;zone?:'blue'|'vent';stage:0|1|2;enemy?:string;won:boolean;arrival:number;before:number}[];
+  hazard?:"surge"|"steam";
+  weapon?: MineWeapon;
   day: number;
   time: number;
   floor: number;
   floorName: string;
+  leviathan?: boolean;
+  thermal?: {site:"vent"|"tide"|"gold"|"steam"|"chimney"|"eel"|"bath"|"ridge"|"arch"|"shelf"|"reef"|"shrimp"|"snail"|"flute"|"drift"|"pearl";rush?:boolean;ore?:number;cleared?:boolean};
+  lake?: {site:"ice"|"geode"|"falls"|"crab"|"mirror"|"ledge"|"shoal"|"quay"|"silk"|"bell"|"moth"|"raft"|"reed"|"shell"; ore?:number; cleared?:boolean};
+  shallowScene?: {kind:"camp";stage:0|1|2} | {kind:"copper"|"west";remaining:number;capacity:number} | {kind:"nest";cleared:boolean};
+  passage?: {site:"station"|"fork"|"bend"|"pool"|"moss"|"wind"|"cart"|"post"|"blue"|"pump"|"wheel"; drained:boolean; lowered:boolean};
+  ford?: {stage:number; crossing?: "east"|"west"; chalk:string};
   zone: string;
   /** 结伴探险共享标识（单人探险省略） */
   expeditionId?: string;
@@ -272,7 +286,7 @@ export interface MineCombatReport {
   playback: MinePlaybackStep[];
 }
 
-export type ResearchDomain = "farming_ranch" | "fishing" | "mining" | "engineering";
+export type ResearchDomain = "nature" | "adventure" | "farming_ranch" | "fishing" | "mining" | "engineering";
 
 export type ResearchSpecId =
   | "crop_artisan"
@@ -280,12 +294,14 @@ export type ResearchSpecId =
   | "deep_angler"
   | "trap_master"
   | "ore_prospector"
-  | "delve_warden";
+  | "delve_warden" | "food_engineer" | "automation_engineer"
+  | "gatherer" | "observer" | "slayer" | "explorer";
 
 export interface ResearchProgress {
   xp: number;
-  level: 0 | 1 | 2 | 3;
+  level: 0 | 1 | 2 | 3 | 4 | 5;
   spec?: ResearchSpecId;
+  mastery?: string;
 }
 
 export type BotResearchState = Record<ResearchDomain, ResearchProgress>;
@@ -325,6 +341,8 @@ export interface RelationshipFact {
 }
 
 export interface Bot {
+  outings?: {day:number; counts:Record<string,number>; recent:string[]};
+  wildlife?:{day:number;at:number;kind:"dragon"|"orca"|"clawd"|"crab";x:number;y:number};
   tailoring?: import("./core/tailoring.ts").Order[];
   garments?: Record<string,import("../client/modules/character/pattern.ts").Garment>;
   id: string;
@@ -364,7 +382,10 @@ export interface Bot {
   learnedRecipes?: string[];
   /** 已解锁的衣柜服饰键列表（如 "top:plaid_shirt"）；初始穿搭自动解锁 */
   unlockedWardrobe?: string[];
+  /** 锄头开垦每日翻土副产触发计数（防重复开垦填平刷取） */
+  hoeByproductDaily?: { day: number; count: number };
   lastMineReport?: MineCombatReport;
+  dreamRoute?:MineCombatReport["route"];
   research?: BotResearchState;
   /** 已成功探索并通过的最高矿洞层数（0 表示尚未下井） */
   maxMineFloor?: number;
@@ -379,6 +400,7 @@ export interface Bot {
   bag: Item[];
   /** 背包容量上限（默认 12，购买扩容后为 24） */
   bagCapacity?: number;
+  materialPouch?: boolean;
 
   currentAction?: Action;
   currentPlan?: string;
@@ -516,6 +538,8 @@ export interface SharedActivity {
   endsAt: number;
   arrivedAt: Record<string, number>;
   gatherSince?: number;
+  leisureSpans?: Array<{botId:string; start:number; end:number; activity:string; position:Position;
+    walk?:{from:number; until:number; path:Position[]}}>;
   sharedMealAt?: number;
   fishingSpans?: { botId: string; start: number; end: number }[];
   chestBatches?: Array<{ key: string; fromId: string; toId: string; item: Item; remaining: number; takeObjectiveIndex?: number }>;
@@ -551,6 +575,7 @@ export interface ResidentGift {
 }
 
 export interface TownLife {
+  shallow?: import("./core/shallow.ts").Shallow;
   forecast?: {day:number; weather:Weather};
   threads: DialogueThread[];
   notices: TownNotice[];
@@ -580,6 +605,7 @@ export interface CompendiumState {
 
 export interface MailItem {
   recipeId?: string;
+  saltPortions?: number;
   recipient?: string;
   designId?: string;
   id: string;
@@ -633,8 +659,19 @@ export interface TownProjectProgress {
 }
 
 export interface WorldTreeState {
+  dream?: import("./core/tree-dream.ts").DreamDay;
+  dreamLogs?: Record<string, Array<{ day: number; text: string }>>;
+  dreamLetters?: Record<string,{day:number; delivered:boolean}>;
+  dreamJournals?: Record<string, Array<{ day: number; text: string; companions: string[]; position?:string; blessings?:string[]; relics?:string[]; drinks?:string[]; result?:string; bookmarked?:boolean }>>;
+  dreamFacts?: Record<string, string[]>;
+  dreamFauna?: import("./core/mine-fauna.ts").Journal;
+  dreamSeed?: number;
+  meteor?: {day:number;time:number};
+  canopyVictory?: { firstDay:number; lastDay:number; clears:number; souvenir?:"云海樱"|"浮空庭灯" };
   planted: boolean;
   stage: number;
+  /** 7 阶后由居民自选培育养分形成的折价抵扣余额 */
+  nutrientCredit?: number;
   plantedDay?: number;
   totalNurtures: number;
 }
@@ -648,6 +685,9 @@ export interface FarmGreenhouseState {
 }
 
 export interface TownProjectsState {
+  springDay?: number;
+  heritage?: Record<string,import("./core/heritage.ts").HeritageRecord>;
+  trapCarry?: {sea:number;lake:number};
   projects: Record<TownProjectId, TownProjectProgress>;
   discoveredProjects?: TownProjectId[];
   seaTrapLevel: number;
@@ -669,6 +709,7 @@ export interface TownProjectsState {
   lastCompletedProjectId?: TownProjectId;
   libraryAppraisals?: string[];
   finnAquaculture?: FinnAquacultureState;
+  strangeSeedIssued?: boolean;
   worldTree?: WorldTreeState;
   farmGreenhouse?: FarmGreenhouseState;
 }
@@ -723,13 +764,14 @@ export type TownInteraction =
   | { kind: "farm-treasury-donate"; id: string; amount: number; settled?: boolean }
   | { kind: "resident-seek"; residentId: string; activityId?: string; waiting?: boolean }
   | { kind: "talk"; threadId: string; recipients: string[]; text: string; tone: DialogueTurn["tone"]; replyAt?: number; commitment?: CommitmentDraft }
-  | { kind: "npc-exchange"; npcId: string; botText?: string; line?: string; hintText?: string; diary: string; commitment?: CommitmentDraft }
+  | { kind: "npc-exchange"; npcId: string; botText?: string; line?: string; hintText?: string; diary: string; commitment?: CommitmentDraft; casual?: boolean }
   | { kind: "reply-user"; text: string; completedId?: string }
   | { kind: "board-read" }
   | { kind: "board-post"; text: string; requirement?: TownNotice["requirement"] }
   | { kind: "board-join" | "board-complete"; noticeId: string }
   | { kind: "board-contribute"; noticeId: string; count: number; itemId?: string }
   | { kind: "town-project-contribute"; id: string; projectId: TownProjectId; payment?: "wallet" | "treasury"; itemId?: string; itemName?: string; count?: number; items?: Item[]; goldPaid?: number; settled?: boolean }
+  | import("./core/heritage.ts").HeritageOrder
   | { kind: "library-read"; bookId?: string }
   | { kind: "tavern-gather"; met?: string[] };
 
@@ -801,6 +843,7 @@ export type AnimalKind = "chicken" | "goose" | "sheep" | "cow";
 export type AnimalHousingKind = "coop" | "barn";
 
 export interface FarmAnimal {
+  growthCredit?: number;
   id: string;
   kind: AnimalKind;
   name: string;
@@ -844,6 +887,7 @@ export interface ProductionLine {
 }
 
 export interface FarmMachine {
+  timeCredit?: number;
   line?: ProductionLine;
   id: string;
   kind: MachineKind;
@@ -922,6 +966,7 @@ export interface PublicTreasuryEntry {
 }
 
 export interface Farm {
+  talentCarry?: Record<string,number>;
   plots: Plot[];
   buildings: Building[];
   storage: Item[]; // 出货箱
@@ -1180,6 +1225,7 @@ export interface TownProfile {
   npcPresetId?: string;
   vision?: boolean;
   remainingDays?: number;
+  autoPlanNextDay?: boolean;
   defaultSpeed: number;
 }
 
@@ -1213,6 +1259,8 @@ export interface World {
   marnieDailyStock?: { day: number; egg: number; milk: number; cloth?: number };
   /** 温蒂诊所每日代配药剂已委托份数 */
   wendyDailyOrders?: { day: number; count: number };
+  /** 各钓点当日全镇收竿次数（按存档人数分梯触发鱼群惊扰衰减，跨日懒重置） */
+  fishSpotCasts?: Record<string, { day: number; casts: number }>;
 
   queue: SimEvent[];
   events: GameEvent[];
@@ -1247,6 +1295,8 @@ export interface SaveFile {
   marnieDailyStock?: { day: number; egg: number; milk: number; cloth?: number };
   /** 温蒂诊所每日代配药剂已委托份数 */
   wendyDailyOrders?: { day: number; count: number };
+  /** 各钓点当日全镇收竿次数（按存档人数分梯触发鱼群惊扰衰减，跨日懒重置） */
+  fishSpotCasts?: Record<string, { day: number; casts: number }>;
   };
 }
 

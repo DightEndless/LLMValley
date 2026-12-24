@@ -37,7 +37,7 @@ test("海湾镇九栋建筑定名，旧面包房入口归麦金百货，18 位 N
   for (const [id, type, x, y, w, h, facing, roof] of [
     ["shop_general", "market", 6, 15, 8, 6, "south", "blue"],
     ["shop_flower", "greenhouse", 7, 40, 8, 6, "south", "green"],
-    ["shop_clinic", "clinic", 53, 16, 6, 6, "west", "blue"],
+    ["shop_clinic", "clinic", 53, 5, 6, 5, "south", "blue"],
   ] as const) {
     const b = bp.buildings.find((entry) => entry.id === id)!;
     assert.deepEqual([b.type, b.x, b.y, b.w, b.h, b.facing, b.roof], [type, x, y, w, h, facing, roof]);
@@ -136,7 +136,7 @@ test("白石铁艺按多级配方扣款和金属锭；水壶、锄头和镐在�
   const { bot } = ctx;
   bot.position = door("shop_blacksmith");
   const visit = (item?: string, action?: string) => executeTool(ctx, "visit", { place: "白石铁艺", action, item });
-  assert.match(JSON.stringify(visit().配方), /1000 G.*铜锭×3.*5000 G.*铁锭×5.*10000 G.*金锭×5/);
+  assert.match(JSON.stringify(visit().配方), /1000 G.*铜锭×3.*3000 G.*铁锭×5.*7000 G.*金锭×5/);
   const count = ctx.plan.actions.length;
   bot.wallet = 999;
   assert.match(String(visit("水壶", "upgrade").error), /钱不够/);
@@ -167,34 +167,33 @@ test("白石铁艺按多级配方扣款和金属锭；水壶、锄头和镐在�
   for (const plot of plots) { plot.tilled = true; plot.crop = plant(); }
   bot.hunger = 60;
   const farmCtx = ctxFor(world);
-  assert.equal(executeTool(farmCtx, "water", { area: "north_field", count: 15 }).ok, false);
   assert.ok(executeTool(farmCtx, "water", { area: "north_field" }).ok);
-  assert.equal(plots.filter((plot) => plot.wateredToday).length, 14);
-  assert.equal(farmCtx.plan.actions.at(-1)?.energyCost, 21);
+  assert.equal(plots.filter((plot) => plot.wateredToday).length, 18);
+  assert.equal(farmCtx.plan.actions.at(-1)?.energyCost, 33.3); // 18 × 1.85（铜水壶）
   assert.ok(executeTool(farmCtx, "till", { area: "north_field", count: 11 }).ok);
-  assert.equal(farmCtx.plan.actions.at(-1)?.energyCost, 17); // 11 × 1.5，按动作汇总后取整
-  assert.equal(executeTool(farmCtx, "till", { area: "north_field", count: 13 }).ok, false);
+  assert.equal(farmCtx.plan.actions.at(-1)?.energyCost, 15.4); // 11 × 1.40（铜锄头）
 
   bot.position = door("shop_blacksmith");
-  bot.wallet = 16000;
-  assert.ok(visit("wateringCan", "upgrade").ok); // 升 3 级：-5000 -> 11000
-  assert.equal(bot.wallet, 11000);
-  assert.ok(visit("wateringCan", "upgrade").ok); // 升 4 级：-10000 -> 1000
+  bot.wallet = 11000;
+  assert.ok(visit("wateringCan", "upgrade").ok); // 升 3 级：-3000 -> 8000
+  assert.equal(bot.wallet, 8000);
+  assert.ok(visit("wateringCan", "upgrade").ok); // 升 4 级：-7000 -> 1000
   assert.equal(bot.wallet, 1000);
-  assert.equal(bot.bag.length, 0);
+  assert.equal(bot.bag.some((item) => item.id === "iron_bar" || item.id === "gold_bar"), false);
+  bot.bag = [];
   assert.match(String(visit("水壶", "upgrade").error), /需要 20000 G/);
   bot.position = { map: "farm", x: 16, y: 11 };
   bot.energy = 100;
   for (const plot of plots) plot.wateredToday = false;
-  const ironCan = ctxFor(world);
-  assert.ok(executeTool(ironCan, "water", { area: "north_field", count: 18 }).ok);
-  assert.equal(ironCan.plan.actions.at(-1)?.energyCost, 18);
+  const goldCan = ctxFor(world);
+  assert.ok(executeTool(goldCan, "water", { area: "north_field", count: 18 }).ok);
+  assert.equal(goldCan.plan.actions.at(-1)?.energyCost, 21.6); // 18 × 1.20（金水壶）
 
   bot.position = gridPosition(copper);
   const mineCtx = ctxFor(world);
   assert.ok(executeTool(mineCtx, "mine", { node: copper.id }).ok);
   const mine = mineCtx.plan.actions.at(-1)!;
-  assert.equal(mine.energyCost, 6);
+  assert.equal(mine.energyCost, 5); // 铜镐露天矿 5 体力
   const plannedBag = structuredClone(bot.bag);
   assert.equal(plannedBag.find(item => item.id === copper.item.id)?.count, copper.item.count + 1);
   world.schedule({ at: mine.until, type: "action_done", bot: bot.id, action: mine });
@@ -206,7 +205,7 @@ test("白石铁艺按多级配方扣款和金属锭；水壶、锄头和镐在�
 
 test("钓竿等级加成在收竿时生效", async (t) => {
   const pier = FISHING_SPOTS.find((spot) => spot.id === "lake_pier")!;
-  for (const [level, biteRoll, landed] of [[1, 0.85, false], [2, 0.85, true], [2, 0.95, false], [3, 0.95, true]] as const) {
+  for (const [level, biteRoll, landed] of [[1, 0.85, false], [2, 0.85, true], [2, 0.89, false], [3, 0.89, true]] as const) {
     const world = fresh();
     const ctx = ctxFor(world);
     ctx.bot.position = gridPosition(pier);
@@ -262,7 +261,7 @@ test("木匠按空位分配小屋，项目费用、次日恢复、蓄水池和�
   world.farm.plots = [{ id: "nf_0", area: "north_field", x: 20, y: 12, tilled: true, wateredToday: false, crop: plant() }];
   bot.position = { map: "farm", x: world.farm.plots[0]!.x, y: world.farm.plots[0]!.y };
   assert.ok(executeTool(ctxFor(world), "water", { area: "north_field" }).ok);
-  assert.equal(bot.energy, 99.1);
+  assert.equal(bot.energy, 98.42); // 1 × (2.0 - 0.25 蓄水池) × 0.9 饱腹 = 1.58
   bot.energy = 4;
   bot.hunger = 10;
   occupants[0]!.hunger = 30;
@@ -271,7 +270,7 @@ test("木匠按空位分配小屋，项目费用、次日恢复、蓄水池和�
   assert.equal(bot.hunger, 0);
   assert.equal(occupants[0]!.hunger, 0);
 
-  bot.tools = { wateringCan: 3, hoe: 2, pickaxe: 1, fishingRod: 2 };
+  bot.tools = { wateringCan: 3, hoe: 2, pickaxe: 1, fishingRod: 2, axe: 2 };
   const payload = JSON.parse(JSON.stringify(serializeWorld(world)));
   const restored = new GameWorld(deserializeWorld(payload), { agent: idle });
   assert.deepEqual(restored.bots.get(bot.id)!.tools, bot.tools);

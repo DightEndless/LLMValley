@@ -1,6 +1,6 @@
 import { interiorVisualBlockedCells } from "../../client/shared/interior-geometry.ts";
 import { FARM_BUILDINGS, FARM_EXITS, FARM_H, FARM_POND, FARM_W, TREES, isFarmPublicRoad } from "../data/farm-map.ts";
-import { INTERIORS, interiorGuest, interiorWalls } from "../data/interiors.ts";
+import { GREAT_HOUSE, INTERIORS, interiorGuest, interiorWalls } from "../data/interiors.ts";
 import { buildTownBlueprint, TOWN_ENTRANCE } from "../data/town.ts";
 import { BEACH, LAKE, WATERFRONTS } from "../data/waterfront.ts";
 import { FOREST, MOUNTAIN, UPLANDS } from "../data/uplands.ts";
@@ -112,6 +112,9 @@ const grids: Partial<Record<MapId, Grid>> = {
     ...town.props.filter((prop) => prop.type !== "arch_gate"),
   ], town.buildings, town.tiles.filter((tile) => ROAD_TILE_KINDS.has(tile.kind))),
 };
+const greatGrid=makeGrid(GREAT_HOUSE.width,GREAT_HOUSE.height,[],[
+  ...interiorVisualBlockedCells(GREAT_HOUSE),...interiorWalls(GREAT_HOUSE),...GREAT_HOUSE.furniture.filter(f=>f.blocking!==false)
+]);
 for (const interior of Object.values(INTERIORS)) {
   grids[interior.id] = makeGrid(interior.width, interior.height, [], [
     ...interiorVisualBlockedCells(interior), ...interiorWalls(interior), ...interior.furniture.filter((f) => f.blocking !== false),
@@ -167,15 +170,43 @@ export function gridPosition(p: Position): Position {
 }
 
 /** 未开放地图或图外坐标不属于可行走格（北方新田支持向北无限扩建，允许 y <= 25 的任意整数行）。 */
-export function isWalkableCell(p: Position): boolean {
+export function isWalkableCell(p: Position,opts?:RouteOptions): boolean {
   if (p.map === "north_annex") {
     return Number.isInteger(p.x) && Number.isInteger(p.y) && p.x >= 0 && p.x < 40 && p.y <= 25;
   }
-  const grid = grids[p.map];
+  const grid = gridFor(p.map,opts);
   return !!grid && inside(grid, p) && !grid.blocked.has(index(grid, p));
 }
 
-function localPath(a: Position, b: Position): Position[] | null {
+// Ground-level obstacles only; suspended spans leave the paths below open.
+const footprints: Partial<Record<MapId, [string, (x:number,y:number)=>boolean][]>> = {
+  town:[["hospital",(x,y)=>x>=51&&x<=60&&y<=4]],
+  mountain:[["academy",(x,y)=>Math.hypot(x+.5-8,y+.5-2)<6.7 || (x>=6&&x<=9&&y<=9)]],
+  lake:[["aqueduct",(x,y)=>x>=12&&x<=14&&y<=7]],
+  forest:[["skywalk",(x,y)=>x>=30&&x<=32&&y>=26&&y<=31]],
+  beach:[["museum",(x,y)=>x>=28&&x<=45&&y===0],
+    ["breakwater",(x,y)=>x>=55&&x<=68&&y>=16&&y<=28&&Math.abs(Math.hypot(x+.5-57.6,y+.5-17.5)-9)<2]]
+};
+const builtGrids = new Map<string,Grid>();
+function gridFor(map:MapId,opts?:RouteOptions){
+  if(map==="house"&&opts?.expandedHouse)return greatGrid;
+  const base=grids[map], projects=footprints[map];
+  if(!base||!projects||!opts?.heritage)return base;
+  const active=projects.filter(([id])=>opts.heritage?.[id]?.completedDay!==undefined);
+  if(!active.length)return base;
+  const key=active.map(([id])=>id).join(",");
+  let grid=builtGrids.get(key);
+  if(!grid){
+    grid={...base,blocked:new Set(base.blocked)};
+    for(let y=0;y<base.height;y++)for(let x=0;x<base.width;x++){
+      if(active.some(([,covers])=>covers(x,y)))grid.blocked.add(y*base.width+x);
+    }
+    builtGrids.set(key,grid);
+  }
+  return grid;
+}
+
+function localPath(a: Position, b: Position, opts?:RouteOptions): Position[] | null {
   if (a.map === "north_annex") {
     const start = gridPosition(a);
     const end = gridPosition(b);
@@ -193,7 +224,7 @@ function localPath(a: Position, b: Position): Position[] | null {
     }
     return path;
   }
-  const grid = grids[a.map];
+  const grid = gridFor(a.map,opts);
   if (!grid) return null;
   const cells = findPath(grid, gridPosition(a), gridPosition(b));
   return cells?.map(({ x, y }) => ({ map: a.map, x, y })) ?? null;
@@ -226,6 +257,8 @@ function getShortcutGatePaths(): Array<Array<Position[] | null>> {
 }
 
 export interface RouteOptions {
+  heritage?: Record<string,{completedDay?:number}>;
+  expandedHouse?: boolean;
   forestShortcut?: boolean;
 }
 
@@ -236,6 +269,9 @@ export function route(from: Position, to: Position, opts?: RouteOptions): Positi
   const activeGatePaths = opts?.forestShortcut ? getShortcutGatePaths() : gatePaths;
   const start = activeGates.length, end = start + 1;
   const nodes: Position[] = [...activeGates, gridPosition(from), gridPosition(to)];
+  if(opts?.expandedHouse) for(let i=0;i<start;i++){
+    if(nodes[i]!.map==="house") nodes[i]={map:"house",...GREAT_HOUSE.door};
+  }
   const cost = nodes.map(() => Infinity);
   const legs: Array<{ via: number; path: Position[] } | undefined> = [];
   const open = new Set(nodes.keys());
@@ -262,7 +298,7 @@ export function route(from: Position, to: Position, opts?: RouteOptions): Positi
       const b = nodes[i]!;
       const bothGates = at < start && i < start;
       const path = bothGates && (at ^ 1) === i ? [a, b] : a.map !== b.map ? null
-        : bothGates ? activeGatePaths[at]![i] : localPath(a, b);
+        : bothGates && gridFor(a.map,opts)===grids[a.map] ? activeGatePaths[at]![i] : localPath(a,b,opts);
       if (!path || cheapest + path.length - 1 >= cost[i]!) continue;
       cost[i] = cheapest + path.length - 1;
       legs[i] = { via: at, path };
@@ -277,8 +313,8 @@ export function routeMinutes(path: readonly Position[]): number {
 }
 
 /** NPC inter-map transit uses the public perimeter; local farm destinations retain normal access. */
-export function routeNpc(from: Position, to: Position): Position[] | null {
-  const path = route(from, to);
+export function routeNpc(from: Position, to: Position, opts?:RouteOptions): Position[] | null {
+  const path = route(from, to,opts);
   if (!path) return null;
   const result: Position[] = [];
   for (let i = 0; i < path.length;) {

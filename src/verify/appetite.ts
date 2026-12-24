@@ -24,10 +24,10 @@ test("饭前饭后体力预算，失败不扣，空腹仍可钓鱼",()=>{
   }
   bot.hunger=0;
   const plan=new ActionPlan(world.time,240);
-  bot.energy=7;
+  bot.energy=14.5;
   assert.equal(executeTool({world,bot,plan},"fish",{spot:"lake_pier"}).ok,false);
-  assert.equal(bot.energy,7);
-  bot.energy=7.5;
+  assert.equal(bot.energy,14.5);
+  bot.energy=15;
   const result=executeTool({world,bot,plan},"fish",{spot:"lake_pier"});
   assert.ok(result.ok,JSON.stringify(result));
   assert.equal(bot.energy,0);

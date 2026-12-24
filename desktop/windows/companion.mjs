@@ -23,7 +23,8 @@ function emit(file) {
 }
 emit(resolve("desktop/windows/companion.ts"));
 // WebView2 serves only web/, not the game server's asset directory.
-cpSync("assets/items",resolve(out,"web/assets/items"),{recursive:true});
+// Use the per-entry path instead of Node 24's native recursive copy on Windows.
+cpSync("assets/items",resolve(out,"web/assets/items"),{recursive:true,filter:()=>true});
 writeFileSync(resolve(out,"web/index.html"),`<meta charset=utf-8><script>onerror=m=>chrome.webview.postMessage(String(m))</script><script type=module src="/desktop/windows/companion.js"></script>`);
 if(process.argv[2]) process.exit(0);
 const refs=["Core","WinForms"].map(name=>"Microsoft.Web.WebView2."+name+".dll");

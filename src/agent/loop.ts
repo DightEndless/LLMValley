@@ -13,7 +13,7 @@ import { buildLiveContext, buildMemoryPrefix, buildSystemPrompt, memoryLine } fr
 import { consumeUnreadUserMessages, formatIncomingUserMessages, unreadUserMessages } from "../core/comm.ts";
 import { recordToday, trimMemory } from "../core/memory.ts";
 import { CHAT_ONLY_TOOL_SCHEMAS, TOOL_SCHEMAS } from "./tool-schemas.ts";
-import { executeTool, type ToolCtx } from "./tools.ts";
+import { currentCounterOffer, executeTool, type ToolCtx } from "./tools.ts";
 import { runResidentSocial } from "./resident-social.ts";
 import { residentRelationshipContext } from "../core/resident-relationships.ts";
 
@@ -52,6 +52,8 @@ export type AgentCaller = (request: Parameters<LLMCaller>[0],
   ctx: ToolCtx & Pick<AgentTurnContext, "interrupted" | "recovery" | "chatOnly" | "channel" | "socialMessages" | "socialActivities">) => ReturnType<LLMCaller>;
 
 export interface AgentOptions {
+  rehearsal?: (call:ToolCall,following?:ToolCall[])=>void;
+  afterRehearsal?: (result:ToolResult)=>void;
   llm: AgentCaller;
   visionEnabled?: () => boolean;
   proactiveChat?: () => boolean;
@@ -226,13 +228,20 @@ export function makeAgentRunner(opts: AgentOptions): AgentRunner {
 
       let turns = 0;
       let consecutiveFailedTurns = 0;
+      let queuedContactRetries = 0;
+      let emptyLooks = 0;
       let nudged = false;
       let nudgePending = false;
       let repliedUser = false;
       let hadUserChat = hasIncoming;
       let recovery = ctx.recovery;
       const toolCtx: ToolCtx = { world, bot, plan, chatOnly, incoming: unrepliedIncoming, confirmSleepAtHome: !chatOnly };
+      if(opts.rehearsal&&opts.afterRehearsal)toolCtx.farmPreview={
+        before:(name,args)=>opts.rehearsal!({id:"farm-step",name,arguments:args}),
+        after:opts.afterRehearsal,
+      };
       const dialogueCaller = opts.npcDialogueLlm;
+      if (!chatOnly && !opts.rehearsal) toolCtx.casualCaller = dialogueCaller;
       const npcLlm: LLMCaller | undefined = dialogueCaller && (async (request) => {
         world.thinkingBots.add(bot.id);
         try {
@@ -256,7 +265,9 @@ export function makeAgentRunner(opts: AgentOptions): AgentRunner {
 
         let response;
         try {
-          if (turns === 1 && prepared?.messages.every((message, i) => message.content === messages[i]?.content)) {
+          const matches=turns===1 && prepared && prepared.messages.length===messages.length && prepared.messages.every((message,i)=>message.content===messages[i]?.content);
+          if(turns===1 && prepared)ctx.onPrepared?.(!!matches && prepared.ok);
+          if (matches && prepared) {
             if (!prepared.ok) throw prepared.error;
             response = prepared.response;
           } else {
@@ -380,6 +391,7 @@ export function makeAgentRunner(opts: AgentOptions): AgentRunner {
           }
 
           emitTrace("tool_call", `调用 ${call.name}`, plan.cursor, JSON.stringify(call.arguments));
+          opts.rehearsal?.(call,response.toolCalls.slice(i+1));
           const beforeGold = bot.wallet, beforeFood = bot.hunger;
           const attachSceneImage = (call.name === "see" || call.name === "wardrobe") && opts.visionEnabled?.()
             ? (png: Buffer, caption?: string) => sceneImages.push({
@@ -400,6 +412,7 @@ export function makeAgentRunner(opts: AgentOptions): AgentRunner {
                 }
               : await executeTool(toolCtx, call.name, call.arguments, attachSceneImage, npcLlm);
           results.push({ name: call.name, result });
+          opts.afterRehearsal?.(result);
           if (response.recordOutcome) {
             const gold = bot.wallet - beforeGold;
             const food = Math.round((bot.hunger - beforeFood)*10)/10;
@@ -423,7 +436,14 @@ export function makeAgentRunner(opts: AgentOptions): AgentRunner {
             content: JSON.stringify(call.name === "look" && projectLook ? projectLook(result) : result),
             toolCallId: call.id,
           });
-          if (!chatOnly && result.ok && (call.name==="watch_tv" || call.name==="eat") && result.scheduled) {
+          if (!chatOnly && !result.ok && ["farm","till","plant","water","harvest","go"].includes(call.name)) {
+            for (const skipped of response.toolCalls.slice(i+1)) {
+              messages.push({role:"tool",toolCallId:skipped.id,content:JSON.stringify({ok:false,error:"前一步失败，本步未执行，请按实际状态调整"})});
+            }
+            break;
+          }
+          if (!chatOnly && result.ok && (call.name==="watch_tv" || call.name==="eat" ||
+              plan.actions.at(-1)?.args?.action==="dream" || plan.actions.at(-1)?.target==="shallow_trip") && result.scheduled) {
             restoreUnrepliedIncoming();
             return {nextWakeIn:1};
           }
@@ -457,6 +477,29 @@ export function makeAgentRunner(opts: AgentOptions): AgentRunner {
           return { nextWakeIn: DEFAULT_WAKE_MINUTES, aside: bedtimeAside, ...(bedtimeNote !== undefined ? { pocketNote: bedtimeNote } : {}) };
         }
 
+        // A look between attempts doesn't make an already queued message deliver sooner.
+        if (!chatOnly && !unrepliedIncoming.length && allFailedThisTurn &&
+            results.every(r => r.result.queuedContact === true) && ++queuedContactRetries >= 2) {
+          emitTrace("summary", "传话已排队", plan.cursor, "先执行已排好的动作，下一轮再联系", true, summaryUsage());
+          return { nextWakeIn: DEFAULT_WAKE_MINUTES };
+        }
+
+        // 空计划反复查看同一时刻不会等到新结果。保留带参数的查询和用户对话。
+        emptyLooks = plan.elapsed === 0 && results.length > 0 &&
+          response.toolCalls.every(c => c.name === "look" && Object.keys(c.arguments ?? {}).length === 0)
+          ? emptyLooks + 1 : 0;
+        // 多人共用时钟。整批工具执行完再让出这一轮，不截断用户回复或店铺报价。
+        if (world.bots.size > 1 && !chatOnly && !hadUserChat && !unrepliedIncoming.length &&
+            !recovery && !currentCounterOffer(plan) && !results.some(r => r.result.待确认入睡) &&
+            (emptyLooks >= 3 || (turns >= 8 && plan.elapsed >= 90) || (turns >= 12 && plan.elapsed >= 30))) {
+          if (emptyLooks >= 3) {
+            emitTrace("summary", "重复查看收尾", plan.cursor, "时间尚未推进，稍后再看", true, summaryUsage());
+            return { nextWakeIn: DEFAULT_WAKE_MINUTES };
+          }
+          emitTrace("summary", "分段安排", plan.cursor, "先执行已排好的动作，再继续规划", true, summaryUsage());
+          return { nextWakeIn: 1 };
+        }
+
         // 连续多轮工具调用全部失败时提前收尾，避免死循环。
         if (consecutiveFailedTurns >= 3) {
           restoreUnrepliedIncoming();
@@ -482,6 +525,101 @@ export function makeAgentRunner(opts: AgentOptions): AgentRunner {
     } catch (error) {
       return { messages, ok: false, error };
     }
+  };
+  runAgent.draft=async(bot,snapshot,plan,ctx,cancelled)=>{
+    const day=snapshot.day, at=plan.cursor, id=bot.id;
+    const steps:{name:string;args:Record<string,unknown>;plots:Map<string,string>;cost:number;created?:string}[]=[];
+    const boundary=new Error("正式唤醒后继续");
+    let pending:ToolCall|undefined;
+    let deferred:ToolCall[]|undefined;
+    let before=bot.wallet;
+    let crops=new Map<string,string>();
+    const runner=makeAgentRunner({...opts,onTrace:undefined,onTurn:undefined,npcDialogueLlm:undefined,
+      llm:async(req,meta)=>{
+        if(cancelled())throw boundary;
+        const response=await opts.llm(req,meta);
+        return {...response,recordOutcome:undefined};
+      },
+      rehearsal(call,following=[]){
+        if(cancelled())throw boundary;
+        if(["look","search_memory","read_note"].includes(call.name))return;
+        if(call.name==="farm"&&Array.isArray(call.arguments.steps)&&
+            call.arguments.steps.every(step=>step?.action!=="till"))return;
+        if(!["go","water","plant","harvest","store","craft","visit","shop"].includes(call.name)||
+            (call.name==="shop" && call.arguments.action!=="buy")||
+            (call.name==="visit" && call.arguments.action!=="buy")){
+          deferred=structuredClone([call,...following]);
+          throw boundary;
+        }
+        pending=structuredClone(call);
+        before=bot.wallet;
+        crops=new Map(snapshot.farm.plots.map(p=>[p.id,p.crop?.id??""]));
+      },
+      afterRehearsal(outcome){
+        if(!outcome.ok)throw boundary;
+        if(!pending)return;
+        const {name,arguments:args}=pending;
+        pending=undefined;
+        const last=plan.actions.at(-1);
+        const tiles=last?.args?.workTiles;
+        const plots=new Map<string,string>();
+        if(["water","plant","harvest"].includes(name)){
+          if(!Array.isArray(tiles)||last?.type!==name)throw boundary;
+          for(const tile of tiles){
+            if(!tile.id)throw boundary;
+            plots.set(tile.id,crops.get(tile.id)??"");
+          }
+        }
+        const machine=name==="craft"&&last?.type==="craft"?last.target:undefined;
+        if(machine&&args.action==="load")args.target=machine;
+        steps.push({name,args,plots,cost:Math.max(0,before-bot.wallet),created:args.action==="make"?machine:undefined});
+      }
+    });
+    let result:AgentResult|undefined;
+    try{result=await runner(bot,snapshot,plan,ctx);}
+    catch(err){if(err!==boundary)throw err;}
+    if(cancelled()||(!result&&!steps.length&&!deferred))return;
+    let used=false;
+    return async(world,resident,live)=>{
+      const retry={nextWakeIn:1,recovery:true};
+      if(used||cancelled()||world.day!==day||live.cursor!==at||resident.id!==id||world.bots.get(id)!==resident)return retry;
+      used=true;
+      let changed=false;
+      const machines=new Map<string,string>();
+      for(const {name,args,plots,cost,created} of steps){
+        if(cancelled()||unreadUserMessages(world,id).length)return retry;
+        const replayPlots=new Set<string>();
+        for(const [key,crop] of plots){
+          const p=world.farm.plots.find(p=>p.id===key);
+          if(!p||(p.crop?.id??"")!==crop||(name==="water"&&p.wateredToday)||(name==="harvest"&&(!p.crop||p.crop.stage<4))){
+            changed=true;
+            continue;
+          }
+          replayPlots.add(key);
+        }
+        if(plots.size&&!replayPlots.size)continue;
+        if(resident.wallet<cost){changed=true;recordToday(resident,live.cursor,"余额不足，需重排 "+name);continue;}
+        const mapped=name==="craft"&&typeof args.target==="string"&&machines.get(args.target);
+        const input=plots.size?{...args,count:replayPlots.size}:mapped?{...args,target:mapped}:args;
+        const target={world,bot:resident,plan:live,replayPlots:plots.size?replayPlots:undefined};
+        const outcome=await executeTool(target,name,input);
+        const placed=live.actions.at(-1)?.target;
+        if(created&&outcome.ok&&placed)machines.set(created,placed);
+        recordToolOutcome(target,name,input,outcome);
+        if(!outcome.ok)changed=true;
+      }
+      if(!changed&&deferred&&!cancelled()&&!unreadUserMessages(world,id).length){
+        const first=deferred;
+        let consumed=false;
+        const resume=makeAgentRunner({...opts,llm:async(req,meta)=>{
+          if(consumed)return opts.llm(req,meta);
+          consumed=true;
+          return {content:null,toolCalls:first};
+        }});
+        return resume(resident,world,live,ctx);
+      }
+      return changed||!result?retry:result;
+    };
   };
   return runAgent;
 }

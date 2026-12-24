@@ -16,6 +16,50 @@ import { cropById } from "../data/game-data.ts";
 import { catalogItem, itemStack } from "../data/items.ts";
 import type { MachineKind, Item, FarmMachine } from "../types.ts";
 
+import { processBatch } from "../core/talent-effects.ts";
+import { tickLivestockAtDawn } from "../core/livestock.ts";
+test("短单即时入仓只消耗一批",()=>{
+ const w=fresh("mayo_maker");
+ ensureBotResearch(w.bots.get("bot_1")!).engineering={level:5,xp:2000,spec:"automation_engineer",mastery:"speed"};
+ w.farm.machines![0]!.timeCredit=100;
+ w.automation.inputBin=[stock("egg",2)];
+ runAutomationAtDawn(w);
+ assert.equal(w.automation.inputBin[0]?.count,1);
+ assert.equal(w.automation.outputBin[0]?.count,1);
+ assert.equal(w.farm.machines![0]!.job,undefined);
+});
+test("四季牧歌按鹅蛋和鹅绒分别累计",()=>{
+ const w=fresh();
+ ensureBotResearch(w.bots.get("bot_1")!).farming_ranch={level:5,xp:2000,spec:"ranch_artisan",mastery:"pasture"};
+ w.farm.animals=[{id:"g",name:"鹅",kind:"goose",housing:"coop",ageDays:5,fedToday:true,pettedToday:false}];
+ w.farmUpgrades.push("coop");
+ const g=w.farm.animals[0]!;
+ for(let i=0;i<8;i++){
+   g.fedToday=true;
+   tickLivestockAtDawn(w);
+   assert.equal(g.readyProduce?.id,i%2?"goose_egg":"goose_down");
+   assert.equal(g.readyProduce?.count,i>=6?2:1);
+   delete g.readyProduce;
+ }
+});
+import { ensureBotResearch } from "../core/research.ts";
+test("单日工期折扣跨读档抵长单，重复高速不叠加",()=>{
+  let w=fresh("cheese_press");
+  const a=w.bots.get("bot_1")!;
+  ensureBotResearch(a).engineering={xp:2000,level:5,spec:"automation_engineer",mastery:"speed"};
+  w.bots.set("peer",{...a,id:"peer"});
+  function run(days:number){
+    const job={readyDay:w.day+days,output:stock("artisan_cheese")};
+    processBatch(w,w.farm.machines![0]!,job,true,true);
+    return job.readyDay-w.day;
+  }
+  for(let i=0;i<4;i++)assert.equal(run(1),1);
+  assert.equal(w.farm.machines![0]!.timeCredit,100);
+  w=new GameWorld(deserializeWorld(structuredClone(serializeWorld(w))),options);
+  assert.equal(run(1),0);
+  assert.equal(run(1),1);
+  assert.equal(w.farm.machines![0]!.timeCredit,50);
+});
 const options = { agent: async () => ({ nextWakeIn: 120 }) };
 function fresh(...kinds: MachineKind[]) {
   const world = new GameWorld(makeWorld({ botPersona: {

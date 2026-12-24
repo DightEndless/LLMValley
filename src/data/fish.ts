@@ -1,6 +1,7 @@
 import { MINUTES_PER_DAY, type Item, type Season, type WeatherType } from "../types.ts";
 import { BAIT_BITE_BONUS, type FishingBait } from "./items.ts";
 import type { WaterfrontId } from "./waterfront.ts";
+import { fishingRodSpec } from "../core/tool-levels.ts";
 
 export type FishingDepth = "shallow" | "deep";
 export type FishingTechnique = "steady" | "quick";
@@ -11,6 +12,27 @@ export interface FishingSetup {
   bait?: FishingBait;
   fishingBiteBonus?: number;
   rareFishBonus?: number;
+  spotPenalty?: number;
+}
+
+export const FISH_SPOT_DECAY_TIERS = [0, 0.24, 0.48] as const;
+export const FISH_BITE_CHANCE_FLOOR = 0.12;
+
+/**
+ * 按存档人数 x 计算某钓点下一竿（第 priorCasts + 1 竿）的鱼群活跃度衰减：
+ * - 第 1..x 竿（0 梯）：0%（正常）
+ * - 第 x+1..2x 竿（1 梯）：-24%
+ * - 第 2x+1 竿起（2 梯）：-48% 封顶
+ */
+export function fishingSpotDecay(priorCasts: number, residentCount: number): {
+  tier: 0 | 1 | 2;
+  penalty: number;
+  freeCasts: number;
+} {
+  const x = Math.max(1, Math.floor(residentCount));
+  const prior = Math.max(0, Math.floor(priorCasts));
+  const tier = (prior < x ? 0 : prior < 2 * x ? 1 : 2) as 0 | 1 | 2;
+  return { tier, penalty: FISH_SPOT_DECAY_TIERS[tier], freeCasts: x };
 }
 
 interface Fish {
@@ -85,23 +107,32 @@ export const techniqueName = (technique: FishingTechnique) => technique === "ste
 export function landingChance(fish: Fish, setup: FishingSetup): number {
   const wrongDeepBait = fish.depth === "deep" && fish.preferredBait && setup.bait !== fish.preferredBait;
   const modifier = setup.technique === fish.preferredTechnique ? 0.22 : -0.28;
-  return Math.min(1, 0.72 + modifier - (wrongDeepBait ? 0.14 : 0));
+  const rodLanding = fishingRodSpec(setup.rodLevel).landingBonus;
+  return Math.min(1, 0.72 + modifier + rodLanding - (wrongDeepBait ? 0.14 : 0));
 }
 
 export function rollCatch(pool: readonly Fish[], weather: WeatherType, setup = DEFAULT_FISHING, legacyRodBonus?: number) {
   if (pool.length === 0) return { kind: "no_bite" } as const;
+  const rodSpec = fishingRodSpec(setup.rodLevel);
   // Only reroute to rare fish already eligible for this season, bait and rod.
-  const rarePool = setup.rareFishBonus ? pool.filter(f => f.tier === "rare" && setup.rodLevel >= f.minRodLevel) : [];
-  const candidates = rarePool.length && Math.random() < setup.rareFishBonus! ? rarePool : pool;
+  const rareChance = Math.min(0.85, (setup.rareFishBonus ?? 0) + rodSpec.rareWeightBonus);
+  const rarePool = rareChance > 0 ? pool.filter(f => f.tier === "rare" && setup.rodLevel >= f.minRodLevel) : [];
+  const candidates = rarePool.length && Math.random() < rareChance ? rarePool : pool;
   const fish = candidates[Math.floor(Math.random() * candidates.length)]!;
   const weatherBonus = weather === "rain" || weather === "storm" ? 0.1 : 0;
-  const rodBonus = legacyRodBonus ?? (setup.rodLevel - 1) * 0.1;
+  const rodBonus = legacyRodBonus ?? rodSpec.biteBonus;
   const baitBonus = setup.bait ? BAIT_BITE_BONUS[setup.bait] : 0;
-  if (Math.random() >= fish.chance + weatherBonus + rodBonus + baitBonus + (setup.fishingBiteBonus ?? 0)) return { kind: "no_bite" } as const;
+  const penalty = Math.max(0, setup.spotPenalty ?? 0);
+  const rawBite = fish.chance + weatherBonus + rodBonus + baitBonus + (setup.fishingBiteBonus ?? 0) - penalty;
+  const biteChance = penalty > 0 ? Math.max(FISH_BITE_CHANCE_FLOOR, rawBite) : rawBite;
+  if (Math.random() >= biteChance) return { kind: "no_bite" } as const;
   if (setup.rodLevel < fish.minRodLevel) return { kind: "escaped", fish, lowRod: true } as const;
   if (Math.random() >= landingChance(fish, setup)) return { kind: "escaped", fish, lowRod: false } as const;
   const [lo, hi] = fish.size;
-  return { kind: "caught", item: fishItem(fish), sizeCm: lo + Math.floor(Math.random() * (hi - lo + 1)) } as const;
+  const liftedLo = Math.min(hi, Math.round(lo + (hi - lo) * rodSpec.sizeFloorLift));
+  const sizeCm = liftedLo + Math.floor(Math.random() * (hi - liftedLo + 1));
+  const extraStar = rodSpec.extraStarChance > 0 && Math.random() < rodSpec.extraStarChance ? 1 : 0;
+  return { kind: "caught", item: fishItem(fish), sizeCm, ...(extraStar ? { extraStar } : {}) } as const;
 }
 
 export function rollFishing(water: WaterfrontId, season: Season, weather: WeatherType, time: number,

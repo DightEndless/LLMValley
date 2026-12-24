@@ -13,6 +13,7 @@ import {
 } from "../config.ts";
 
 export type RuntimeLLMConfig = AppConfig["llm"];
+import {parseNetwork} from "../model-network.ts";
 export type LLMProtocol = RuntimeLLMConfig["protocol"];
 export type ProbeTarget = "main" | "npc";
 
@@ -82,6 +83,9 @@ export function parseLLMConfig(
     target = body.target;
   }
   const patch: Partial<RuntimeLLMConfig> = {};
+  if(body.network!==undefined){
+    try{patch.network=parseNetwork(body.network);}catch(e){return {error:String(e)};}
+  }
   if (body.vision !== undefined) {
     if (typeof body.vision !== "boolean") return { error: "vision 必须是布尔值" };
     patch.vision = body.vision;
@@ -223,7 +227,10 @@ export function parseLLMConfig(
         }
         maxTokens = maxTokensRaw;
       }
-      nextPresets.push({ id, name, protocol, baseURL: parsedUrl.baseURL, apiKey, model, reasoningEffort, ...(maxTokens ? { maxTokens } : {}) });
+      let network;
+      try{network=parseNetwork(item.network===undefined?existingById.get(id)?.network:item.network);}
+      catch(e){return {error:String(e)};}
+      nextPresets.push({ id, name, protocol, baseURL: parsedUrl.baseURL, apiKey, model, reasoningEffort, ...(network?{network}:{}), ...(maxTokens ? { maxTokens } : {}) });
     }
     patch.presets = nextPresets;
   }
@@ -280,6 +287,11 @@ export function parseLLMConfig(
   } else if (config.mode !== "fake" && config.protocol === "openai-compatible" && !config.baseURL) {
     return { error: "openai-compatible 需要 baseURL" };
   }
+  if(options.probe&&body.probePreset&&!patch.apiKey){
+    const p=current.presets?.find(p=>p.id===body.probePreset);
+    if(!p||p.baseURL!==config.baseURL||p.protocol!==config.protocol)return {error:"变更服务地址或协议后，请重新填写密钥再测试"};
+    config.apiKey=p.apiKey||current.apiKey;
+  }
   return { config, patch, persist: body.persist !== false, target };
 }
 
@@ -309,7 +321,9 @@ function extractModelIds(data: unknown): string[] {
   return [...found].sort((a, b) => a.localeCompare(b));
 }
 
+import {modelRoute} from "../ai/llm.ts";
 export async function fetchProviderModels(opts: {
+  network?:RuntimeLLMConfig["network"];
   protocol: LLMProtocol;
   baseURL: string;
   apiKey: string;
@@ -367,6 +381,7 @@ export async function fetchProviderModels(opts: {
   for (const attempt of attempts) {
     try {
       const res = await fetch(attempt.endpoint, {
+        ...modelRoute(opts.network),
         method: "GET",
         headers: attempt.headers,
         signal: AbortSignal.timeout(12_000),

@@ -1,3 +1,4 @@
+import { cropExtra, trained, processBatch } from "./talent-effects.ts";
 import { dispatchLines, terminal } from "./production-line.ts";
 import { cropById } from "../data/game-data.ts";
 import { catalogItem } from "../data/items.ts";
@@ -7,7 +8,7 @@ import { machineSlotCost, millInput, resolveMachineJob } from "./crafting.ts";
 import { computeFarmPatches } from "./farm-patches.ts";
 import { FODDER_GRASS_DEF, plotQualityBonus } from "./fertilizer.ts";
 import { addItemStack } from "./inventory.ts";
-import { artisanStarBonus, farmProduceStarBonus, isArtisanOutputId } from "./research.ts";
+import { grantResearchXp, artisanStarBonus, farmProduceStarBonus, isArtisanOutputId } from "./research.ts";
 import { ensureAquaculture } from "./aquaculture.ts";
 import { ensureTownProjects } from "./town-projects.ts";
 import {
@@ -94,17 +95,24 @@ export function ensureAutomation(world: { automation?: AutomationState }): Autom
   return (world.automation ??= defaultAutomationState());
 }
 
-export function siloCapacity(state: Pick<AutomationState, "siloBuilt" | "siloTier">): number {
+export function siloCapacity(state: Pick<AutomationState, "siloBuilt" | "siloTier">, team:AutomationTeam={}): number {
   if (!state.siloBuilt || state.siloTier <= 0) return 0;
-  return SILO_BASE_CAP + (state.siloTier - 1) * SILO_STEP_CAP;
+  return Math.floor((SILO_BASE_CAP + (state.siloTier - 1) * SILO_STEP_CAP)*(trained(team,"engineering","automation_engineer",4)?1.25:1));
 }
 
-export function hubManagedSlotCap(level: number): number {
-  return level <= 0 ? 0 : HUB_BASE_SLOTS + (level - 1) * HUB_STEP_SLOTS;
+type AutomationTeam = Partial<Pick<GameWorld,"bots">>;
+function hasHubExpert(world?: AutomationTeam) {
+  return !!world?.bots && [...world.bots.values()].some(b => b.research?.engineering.mastery === "hub_expert");
 }
 
-export function computeAutomationUpkeep(state: Pick<AutomationState, "collectors" | "hubLevel">): number {
-  return state.collectors.length * UPKEEP_PER_COLLECTOR + state.hubLevel * UPKEEP_PER_HUB_LEVEL;
+export function hubManagedSlotCap(level: number, world?: AutomationTeam): number {
+  const slots = level <= 0 ? 0 : HUB_BASE_SLOTS + (level - 1) * HUB_STEP_SLOTS;
+  return hasHubExpert(world) ? Math.round(slots * 1.3) : slots;
+}
+
+export function computeAutomationUpkeep(state: Pick<AutomationState, "collectors" | "hubLevel">, world?: AutomationTeam): number {
+  const fee = state.collectors.length * UPKEEP_PER_COLLECTOR + state.hubLevel * UPKEEP_PER_HUB_LEVEL;
+  return hasHubExpert(world) ? Math.round(fee * 0.75) : fee;
 }
 
 export function maxEngineeringLevel(world: GameWorld): number {
@@ -143,7 +151,7 @@ export function collectorInstallCost(installedCount: number): {
   };
 }
 
-export function hubUpgradeCost(currentLevel: number): {
+export function hubUpgradeCost(currentLevel: number, world?: AutomationTeam): {
   nextLevel: number;
   nextSlots: number;
   gold: number;
@@ -151,7 +159,7 @@ export function hubUpgradeCost(currentLevel: number): {
 } {
   return {
     nextLevel: currentLevel + 1,
-    nextSlots: hubManagedSlotCap(currentLevel + 1),
+    nextSlots: hubManagedSlotCap(currentLevel + 1, world),
     gold: 1200 + currentLevel * 800,
     materials: {
       gear_assembly: 2 + currentLevel,
@@ -208,7 +216,7 @@ function collectPlotFieldAtDawn(
     }
     const crop = cropById(p.crop.id);
     if (!crop) continue;
-    const n = crop.harvestQuantity.min;
+    const n = crop.harvestQuantity.min + cropExtra(world);
     const finalStar = Math.min(5, cropQuality + fertStar + ghStar);
     const item: Item = {
       id: crop.id,
@@ -243,8 +251,8 @@ export function runAutomationAtDawn(world: GameWorld): AutomationDailyReport | u
   const primaryBot = [...world.bots.values()][0];
   const discoveryBot = multiResident ? undefined : primaryBot;
   const autoShipOwnerId = multiResident ? PUBLIC_TREASURY_OWNER : primaryBot?.id;
-  const managedSlotsMax = hubManagedSlotCap(state.hubLevel);
-  const upkeep = computeAutomationUpkeep(state);
+  const managedSlotsMax = hubManagedSlotCap(state.hubLevel, world);
+  const upkeep = computeAutomationUpkeep(state, world);
 
   const upkeepOk = multiResident
     ? debitPublicTreasury(world, upkeep, "自动化产线每日维护费")
@@ -272,7 +280,7 @@ export function runAutomationAtDawn(world: GameWorld): AutomationDailyReport | u
     return report;
   }
 
-  const cap = siloCapacity(state);
+  const cap = siloCapacity(state,world);
   const collectedCounts = new Map<string, number>();
   const processedCounts = new Map<string, number>();
   const shippedCounts = new Map<string, number>();
@@ -376,6 +384,7 @@ export function runAutomationAtDawn(world: GameWorld): AutomationDailyReport | u
     const machines = world.farm.machines ?? [];
 
     // 2a. 收取已成熟机器成品 → 成品仓或出货箱
+    const collectReady = () => {
     for (const m of machines) {
       if (!m.job || m.job.readyDay > world.day) continue;
       if (m.line && !terminal(m.line.to)) {
@@ -400,6 +409,8 @@ export function runAutomationAtDawn(world: GameWorld): AutomationDailyReport | u
         }
       }
     }
+    };
+    collectReady();
 
     // 2b. 星级直出货分流（工程 3 阶配置 minQualityForDirectShip）
     if (state.minQualityForDirectShip !== undefined) {
@@ -428,7 +439,10 @@ export function runAutomationAtDawn(world: GameWorld): AutomationDailyReport | u
       const cost = machineSlotCost(m.kind, m.location);
       managedSlotsUsed = Math.min(managedSlotsMax, managedSlotsUsed + cost);
     }
-    managedSlotsUsed = dispatchLines(world, state, managedSlotsUsed, managedSlotsMax, bottlenecks);
+    managedSlotsUsed = dispatchLines(world, state, managedSlotsUsed, managedSlotsMax, bottlenecks, id => {
+      const owner = world.bots.get(id);
+      if (owner) grantResearchXp(world, owner, "engineering", 2);
+    });
     let blockedByHubCap = false;
     for (const m of machines) {
       if (m.job || m.line || m.kind === "auto_cooker") continue;
@@ -474,11 +488,13 @@ export function runAutomationAtDawn(world: GameWorld): AutomationDailyReport | u
           const star = Math.min(5, (stack.quality ?? 0) + artisanStarBonus(world, outId));
           if (star > 0) res.job.output = { ...res.job.output, quality: star };
         }
+        processBatch(world,m,res.job,isArtisanOutputId(outId),true);
         m.job = res.job;
         managedSlotsUsed += slotCost;
         break;
       }
     }
+    if (machines.some(m=>m.job?.readyDay===world.day)) collectReady();
     if (blockedByHubCap && state.inputBin.length > 0) {
       bottlenecks.push(`调度中枢槽位已满（${managedSlotsUsed}/${managedSlotsMax}）`);
     }
@@ -513,9 +529,9 @@ export function automationSummary(
   world: Pick<GameWorld, "automation"> & Partial<Pick<GameWorld, "farm" | "bots">>,
 ) {
   const state = ensureAutomation(world);
-  const cap = siloCapacity(state);
-  const maxSlots = hubManagedSlotCap(state.hubLevel);
-  const dailyUpkeep = computeAutomationUpkeep(state);
+  const cap = siloCapacity(state,world);
+  const maxSlots = hubManagedSlotCap(state.hubLevel, world);
+  const dailyUpkeep = computeAutomationUpkeep(state, world);
   const multiResident = world.bots ? isMultiResidentWorld(world as Pick<GameWorld, "bots">) : false;
   const publicTreasury = world.farm ? publicTreasuryBalance(world as Pick<GameWorld, "farm">) : undefined;
   const upkeepShortfall =

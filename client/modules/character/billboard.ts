@@ -64,6 +64,7 @@ export interface RenderActionStep {
 }
 
 export interface BotRenderState {
+  wildlife?:{day:number;at:number;kind:"dragon"|"orca"|"clawd"|"crab";x:number;y:number};
   id: string;
   name: string;
   x: number;

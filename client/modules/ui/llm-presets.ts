@@ -9,6 +9,7 @@ export interface PublicLlmPreset {
   baseURL: string;
   model: string;
   reasoningEffort?: "low" | "medium" | "high" | "auto";
+  network?:import("../../../src/model-network.ts").ModelNetwork;
   maxTokens?: number;
   hasApiKey: boolean;
   apiKeyMasked: string;
@@ -40,6 +41,7 @@ export interface MainFormValues {
   apiKey: string;
   model: string;
   reasoningEffort: "low" | "medium" | "high" | "auto";
+  network?:PublicLlmPreset["network"];
   maxTokens?: number;
 }
 
@@ -107,6 +109,7 @@ function serializeExistingPreset(x: PublicLlmPreset): Record<string, unknown> {
     baseURL: x.baseURL,
     model: x.model,
     reasoningEffort: x.reasoningEffort ?? "low",
+    network:x.network,
     ...(x.maxTokens ? { maxTokens: x.maxTokens } : {}),
   };
 }
@@ -195,6 +198,7 @@ export function createLlmPresetBar(options: LlmPresetBarOptions): LlmPresetBarHa
           baseURL: f.baseURL.trim(),
           model: f.model.trim(),
           reasoningEffort: f.reasoningEffort,
+          network:f.network,
           ...(f.maxTokens ? { maxTokens: f.maxTokens } : {}),
           ...(f.apiKey.trim() ? { apiKey: f.apiKey.trim() } : {}),
         };
@@ -254,6 +258,7 @@ export function createLlmPresetBar(options: LlmPresetBarOptions): LlmPresetBarHa
         baseURL: f.baseURL.trim(),
         model: f.model.trim(),
         reasoningEffort: f.reasoningEffort,
+        network:f.network,
         ...(f.maxTokens ? { maxTokens: f.maxTokens } : {}),
         ...(f.apiKey.trim() ? { apiKey: f.apiKey.trim() } : {}),
       };

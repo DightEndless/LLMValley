@@ -7,6 +7,7 @@ export const fieldPlants: Record<string, [Habit, number]> = {
   parsnip: ["root", 0xffedbb], carrot: ["root", 0xff8028], garlic: ["root", 0xf5e2ed],
   potato: ["root", 0xe3b272], green_bean: ["vine", 0xb6e851], cauliflower: ["head", 0xfff1c7],
   strawberry: ["berry", 0xf53246], tulip: ["flower", 0xff527b], hyacinth: ["flower", 0x9863ec],
+  pea_shoot: ["herb", 0xb9ed61], water_spinach: ["herb", 0x47ac53], lettuce: ["head", 0xc4ed68],
   rice: ["grain", 0xf3d37b], kale: ["herb", 0x427b55], coffee_bean: ["berry", 0xc93e34],
   tomato: ["berry", 0xf14526], blueberry: ["berry", 0x5169cf], hot_pepper: ["berry", 0xf43823],
   melon: ["gourd", 0xbadb73], corn: ["ear", 0xffda42], wheat: ["grain", 0xffbd39],
@@ -39,6 +40,24 @@ export function plant(vb: VoxelBuilder, id: string, x: number, z: number, stage:
   }
   const scale = [0, 0, .54, .79, 1][stage]!;
   const fruit = mature ? color : 0xa7cf59;
+  if (key === "pea_shoot" || key === "water_spinach") {
+    const tall = key === "water_spinach";
+    for (let i=-2;i<=2;i++) {
+      const u = i*.106, v = i%2*.13, h = scale*((tall?.65:.42)-Math.abs(i)*.065+sway);
+      box(u,h/2,v,.048,h,.048,tall?0x86c66a:0xaad65a);
+      for (const side of [-1,1]) {
+        const y = h-(side+1)*.046;
+        box(u+side*.074,y,v,.155,.069,tall?.22:.115,side===1?color:leaf);
+        if(tall) box(u+side*.122,y-.043,v+.12,.085,.066,.135,dark);
+      }
+      if (!tall && mature && i===0) {
+        box(u,h+.07,v,.03,.14,.03,sun);
+        box(u+.04,h+.13,v,.1,.03,.03,color);
+        box(u+.08,h+.105,v,.03,.05,.03,color);
+      }
+    }
+    return mature ? (tall ? 1.08 : .96) + sway : 0;
+  }
   if (habit === "grain") {
     for (let i = -1; i <= 1; i++)for (const s of [-1, 1]) {
       const h = (.74 + .11 * Math.cos(5 * i + s + x) + sway) * scale;

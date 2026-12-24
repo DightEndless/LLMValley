@@ -297,20 +297,22 @@ export function consolidateNightlyNotes(world: GameWorld, bot: Bot): void {
   }
 
   const maxFloor = bot.maxMineFloor ?? 0;
-  const maxTreeFloor = bot.maxTreeFloor ?? 0;
-  if (maxFloor > 0 || maxTreeFloor > 0) {
+  const tree = world.townProjects?.worldTree;
+  const miner=world.townLife.shallow?.miners[bot.id];
+  if (miner?.kit || maxFloor > 0 || tree?.planted) {
     const gear = botGear(bot);
     const mineNext = Math.min(MINE_FLOORS.length, maxFloor + 1);
     const parts: string[] = [];
-    if (maxFloor > 0) {
+    if (miner?.kit) {
+      parts.push(miner.ventCleared?"三区守卫均已战胜":miner.blueCleared?"已胜深渊晶蟹，三级镐可换乘热泉":miner.cleared?"已胜晶簇魔像，三级镐可换乘幽蓝":"从浅岩岔口找铜，三级镐和本人战胜魔像后可换乘幽蓝");
+      parts.push("各区五天改道，击败守卫后该区次晨改道；出发前查看值班牌");
+    } else if (maxFloor > 0) {
       parts.push(`矿洞已通关 ${maxFloor}/${MINE_FLOORS.length} 层${maxFloor < MINE_FLOORS.length ? `（下次可下第 ${mineNext} 层）` : "（已全通）"}`);
     }
-    if (maxTreeFloor > 0) {
-      parts.push(`世界树中空塔已通关至第 ${maxTreeFloor} 层`);
-    }
+    if (tree?.planted) parts.push(`世界树已培育至 ${tree.stage} 阶${tree.stage >= 4 ? "（树内与云冠已开放）" : tree.stage >= 2 ? "（年轮之梦已开放）" : ""}`);
     upsertNote(bot, world.day, {
-      title: "矿洞记录",
-      keywords: ["矿洞", "挖矿", "护戒", "武器", "矿镐", "下井", "世界树", "树塔"],
+      title: tree?.planted && !miner?.kit && maxFloor === 0 ? "世界树记录" : "矿洞与世界树记录",
+      keywords: ["矿洞", "挖矿", "护戒", "武器", "矿镐", "下井", "世界树", "年轮之梦", "云冠", "树塔"],
       summary: `${parts.join("；")}；${WEAPON_TIERS[gear.weaponLevel]} / ${ARMOR_TIERS[gear.armorLevel]}`,
       content: `截至第 ${world.day} 天：${parts.join("；")}；当前武器 ${WEAPON_TIERS[gear.weaponLevel]}（${gear.weaponLevel}级），护戒 ${ARMOR_TIERS[gear.armorLevel]}（${gear.armorLevel}级）。详见 [[书摘与诀窍]]。`,
     });

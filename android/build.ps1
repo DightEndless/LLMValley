@@ -25,10 +25,16 @@ if($Preview){
 }
 New-Item -ItemType Directory -Force "$t/$target-classes" | Out-Null
 $sources=@("$src/Main.java")
-if($Preview){$sources+=@("$src/Life.java","$src/Documents.java")}
-& "$j/javac.exe" -encoding UTF-8 -source 8 -target 8 -classpath "$a;$t/classes.jar" -d "$t/$target-classes" @sources
+$libs=@("$t/classes.jar")
+if($Preview){
+  $sources+=@("$src/Life.java","$src/Documents.java","$src/Companion.java")
+  $qr="$t/zxing-3.5.3.jar"
+  if(!(Test-Path $qr)){Invoke-WebRequest https://repo.maven.apache.org/maven2/com/google/zxing/core/3.5.3/core-3.5.3.jar -OutFile $qr}
+  $libs+=$qr
+}
+& "$j/javac.exe" -encoding UTF-8 -source 8 -target 8 -classpath "$a;$($libs -join ';')" -d "$t/$target-classes" @sources
 & "$j/jar.exe" cf "$t/main.jar" -C "$t/$target-classes" .
-& "$b/d8.bat" --min-api 28 --lib "$a" --output "$t" "$t/main.jar" "$t/classes.jar"
+& "$b/d8.bat" --min-api 28 --lib "$a" --output "$t" "$t/main.jar" @libs
 $manifest="$src/AndroidManifest.xml"
 if($Release){
   $version=(Get-Content package.json -Raw | ConvertFrom-Json).version

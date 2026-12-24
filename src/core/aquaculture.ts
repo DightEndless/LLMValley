@@ -331,8 +331,8 @@ export function tickAquacultureAtDawn(world: GameWorld): {
   // 3. 每日清晨推进所有已投放网箱并把成熟渔获存入现场 36 格大板条箱
   const produced: string[] = [];
   const bots = [...world.bots.values()];
-  const hasFishSpeedBonus = bots.some((b) => (b.research?.fishing.level ?? 0) >= 3);
-  const anglerBonus = bots.filter((b) => b.research?.fishing.spec === "deep_angler").length;
+  const expert = bots.some(b=>b.research?.fishing.mastery==="aqua");
+  const acceleration = expert ? 0.5 : bots.some(b=>b.research?.fishing.spec==="trap_master" && b.research.fishing.level>=4)?0.25:0;
   const threshold = state.tier === 1 ? 2 : 1;
   const baseQty = state.tier === 1 ? 3 : state.tier === 2 ? 3 : 5;
 
@@ -342,14 +342,14 @@ export function tickAquacultureAtDawn(world: GameWorld): {
         delete pen.fedToday;
         continue;
       }
-      const step = 1 + (pen.fedToday ? 1 : 0) + (hasFishSpeedBonus ? 0.25 : 0);
+      const step = 1 + (pen.fedToday ? 1 : 0) + acceleration;
       pen.progress += step;
       if (pen.progress >= threshold) {
         pen.progress -= threshold;
         const fishDef = FISH.find((f) => f.id === pen.lockedFishId);
         if (fishDef) {
           const qty = Math.max(1, Math.round(baseQty * (1 + (pen.fedYieldBonus ?? 0))));
-          const star = Math.min(5, Math.max(pen.baseStar, pen.fedStarFloor ?? 0) + (anglerBonus > 0 ? 1 : 0));
+          const star = Math.min(5, Math.max(pen.baseStar, pen.fedStarFloor ?? 0) + (expert ? 1 : 0));
           const fishOut: Item = { ...fishItem(fishDef), count: qty, ...(star > 0 ? { quality: star } : {}) };
           if (addItemStack(crate, fishOut, AQUACULTURE_CRATE_CAP)) {
             produced.push(`${crateLabel}：${fishOut.name}×${qty}`);

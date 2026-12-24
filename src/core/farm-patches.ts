@@ -307,7 +307,7 @@ export function computeFarmPatches(world: World): FarmPatch[] {
       }
     }
 
-    const displayName = customName ? `${idLabel}「${customName}」` : idLabel;
+    const displayName = customName && !/^\d+号田$/u.test(customName) ? `${idLabel}「${customName}」` : idLabel;
     return {
       index,
       idLabel,

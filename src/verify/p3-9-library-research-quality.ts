@@ -1,3 +1,4 @@
+import {automationSummary, ensureAutomation, runAutomationAtDawn} from "../core/automation.ts";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { buildContext } from "../agent/context.ts";
@@ -6,6 +7,8 @@ import { addToBag, baseItemSellPrice, itemSellPrice } from "../core/inventory.ts
 import { botCombatStats } from "../core/mine.ts";
 import {
   LEVEL_THRESHOLDS,
+  MASTERIES,
+  RESEARCH_SPECS,
   RESPEC_COST,
   artisanStarBonus,
   farmProduceStarBonus,
@@ -75,10 +78,10 @@ test("图书馆翻新工程前置：翻新前工程科隐藏、不可结题与�
   const bot = world.bots.get("bot_1")!;
   bot.bag.push(itemStack(catalogItem("strange_seed")!, 1));
 
-  // 翻新前：研究概览仅 3 科（无工程科），工程科 XP 不涨，无法鉴定奇异种子与结题
+  // 翻新前工程科隐藏
   const beforeSummary = researchSummary(world, bot);
   assert.equal(beforeSummary.libraryRenovated, false);
-  assert.deepEqual(beforeSummary.domains.map((d) => d.id), ["farming_ranch", "fishing", "mining"]);
+  assert.deepEqual(beforeSummary.domains.map((d) => d.id), ["farming_ranch", "fishing", "mining", "nature", "adventure"]);
   assert.equal(grantResearchXp(world, bot, "engineering", 20).gained, 0);
   assert.equal(executeTool(ctxOf(world), "visit", { place: "图书馆", action: "appraise", item: "奇异种子" }).ok, false);
 
@@ -105,7 +108,7 @@ test("图书馆翻新工程前置：翻新前工程科隐藏、不可结题与�
   // 翻新后：工程科显现、心得获得量 *1.25、奇异种子可鉴定且保留在包内
   const afterSummary = researchSummary(world, bot);
   assert.equal(afterSummary.libraryRenovated, true);
-  assert.deepEqual(afterSummary.domains.map((d) => d.id), ["farming_ranch", "fishing", "mining", "engineering"]);
+  assert.deepEqual(afterSummary.domains.map((d) => d.id), ["farming_ranch", "fishing", "mining", "nature", "adventure", "engineering"]);
   assert.equal(grantResearchXp(world, bot, "engineering", 20).gained, 25);
 
   const appraiseRes = executeTool(ctxOf(world), "visit", { place: "图书馆", action: "appraise", item: "奇异种子" });
@@ -115,7 +118,56 @@ test("图书馆翻新工程前置：翻新前工程科隐藏、不可结题与�
   assert.match(String(appraiseRes.鉴定结论), /叶琳/);
 });
 
-test("多居民独立研究、花钱重选流派与四科星级/效率/鱼笼/战斗/工程配方验证", async () => {
+test("六科十二专精：所有大师均能选择、保存、付费改选且不串科",()=>{
+  assert.equal(RESEARCH_SPECS.length,12);
+  assert.equal(new Set(MASTERIES.map(m=>m.id)).size,24);
+  for(const spec of RESEARCH_SPECS){
+    const world=freshWorld();
+    ensureTownProjects(world).projects.rebuild_library.completedDay=1;
+    const bot=world.bots.get("bot_1")!;
+    grantResearchXp(world,bot,spec.domain,1600);
+    const choose=(item:string)=>executeTool(ctxOf(world),"visit",{place:"图书馆",action:"choose",item}).ok;
+    bot.wallet=4000;
+    const options=MASTERIES.filter(m=>m.spec===spec.id);
+    assert.equal(options.length,2);
+    assert.ok(choose(spec.name),spec.name);
+    for(const opt of options){
+      assert.ok(choose(opt.name),opt.name);
+      assert.equal(deserializeWorld(serializeWorld(world)).bots.get(bot.id)?.research?.[spec.domain].mastery,opt.id);
+    }
+    assert.equal(bot.wallet,3000);
+    assert.ok(choose(RESEARCH_SPECS.find(s=>s.domain===spec.domain&&s!==spec)!.name));
+    assert.equal(bot.wallet,0);
+    assert.equal(bot.research?.[spec.domain].mastery,undefined);
+    assert.equal(bot.research?.[spec.domain].level,5);
+  }
+});
+
+test("五阶中枢专家：跨级、先修、读档和清晨结算",()=>{
+  const world=freshWorld();
+  ensureTownProjects(world).projects.rebuild_library.completedDay=1;
+  const b=world.bots.get("bot_1")!;
+  b.wallet=5000;
+  const choose=(item:string)=>executeTool(ctxOf(world),"visit",{place:"图书馆",action:"choose",item}).ok;
+  assert.equal(grantResearchXp(world,b,"engineering",960).newLevel,4);
+  assert.equal(choose("中枢专家"),false);
+  assert.ok(choose("自动化工程师"));
+  assert.equal(choose("中枢专家"),false);
+  assert.equal(grantResearchXp(world,b,"engineering",640).newLevel,5);
+  ensureAutomation(world).hubLevel=1;
+  const fee=automationSummary(world).dailyUpkeep;
+  assert.ok(choose("中枢专家"));
+  assert.equal(choose("中枢专家"),false);
+  assert.equal(b.wallet,5000);
+  const saved=new GameWorld(deserializeWorld(serializeWorld(world)),options);
+  assert.equal(automationSummary(saved).maxSlots,21);
+  const report=runAutomationAtDawn(saved)!;
+  assert.equal(report.managedSlotsMax,21);
+  assert.equal(report.upkeepPaid,Math.round(fee*0.75));
+  assert.equal(saved.bots.get(b.id)!.wallet,5000-report.upkeepPaid);
+});
+
+test("多居民独立研究、花钱重选流派与六科星级/效率/鱼笼/战斗/工程配方验证", async () => {
   const world = freshWorld();
   const bot1 = world.bots.get("bot_1")!;
   const bot2 = makeBot({ id: "bot_2", persona: { ...persona, name: "搭档" } });
@@ -129,23 +181,28 @@ test("多居民独立研究、花钱重选流派与四科星级/效率/鱼笼/�
   // 1. 农牧科：1/2 阶多人不叠加（+1/+2 星），3 阶「种植精酿」多人可叠加（+1 收获/+2 加工）
   grantResearchXp(world, bot1, "farming_ranch", LEVEL_THRESHOLDS[1]);
   grantResearchXp(world, bot2, "farming_ranch", LEVEL_THRESHOLDS[1]);
-  assert.equal(farmProduceStarBonus(world, "crop"), 1); // 两人同为 1 阶不叠加
+  assert.equal(farmProduceStarBonus(world, "crop"), 0);
 
   grantResearchXp(world, bot1, "farming_ranch", LEVEL_THRESHOLDS[3]);
   grantResearchXp(world, bot2, "farming_ranch", LEVEL_THRESHOLDS[3]);
-  assert.equal(farmProduceStarBonus(world, "crop"), 2); // 两人达 2+ 阶封顶 +2
+  assert.equal(farmProduceStarBonus(world, "crop"), 1);
 
   assert.ok(executeTool(ctxOf(world, "bot_1"), "visit", { place: "图书馆", action: "choose", item: "种植精酿" }).ok);
   assert.ok(executeTool(ctxOf(world, "bot_2"), "visit", { place: "图书馆", action: "choose", item: "种植精酿" }).ok);
-  assert.equal(farmProduceStarBonus(world, "crop"), 4); // +2 基础 +1*2 叠加 = 4 星
-  assert.equal(artisanStarBonus(world, "fruit_jam"), 4); // +2*2 叠加 = 4 星
+  assert.equal(farmProduceStarBonus(world, "crop"), 1);
+  assert.equal(artisanStarBonus(world, "fruit_jam"), 0);
+  for(const b of [bot1,bot2])grantResearchXp(world,b,"farming_ranch",400);
+  assert.equal(farmProduceStarBonus(world,"crop"),2);
+  grantResearchXp(world,bot1,"engineering",1600);
+  for(const item of ["食品工艺师","精品工艺"])assert.ok(executeTool(ctxOf(world),"visit",{place:"图书馆",action:"choose",item}).ok);
+  assert.equal(artisanStarBonus(world,"fruit_jam"),2);
 
   // 实际收获作物与投料果酱桶验证星级继承与叠加（上限 5 星）
   const p = { id: "nf_0", area: "north_field" as const, x: 20, y: 12, tilled: true, wateredToday: false, crop: { id: "parsnip", plantedAt: 0, stage: 4, daysWatered: 4 } };
   world.farm.plots = [p];
   assert.ok(executeTool(ctxOf(world, "bot_1"), "harvest", { area: "north_field" }).ok);
   const harvestedParsnip = bot1.bag.find((i) => i.id === "parsnip")!;
-  assert.equal(harvestedParsnip.quality, 4);
+  assert.equal(harvestedParsnip.quality, 2);
 
   world.farmUpgrades.push("workshop");
   world.farm.machines = [{ id: "m_jam", kind: "preserves_jar", location: "workshop" }];
@@ -153,12 +210,12 @@ test("多居民独立研究、花钱重选流派与四科星级/效率/鱼笼/�
   await advanceDay(world);
   await advanceDay(world);
   assert.ok(executeTool(ctxOf(world, "bot_1"), "craft", { action: "collect" }).ok);
-  assert.equal(bot1.bag.find((i) => i.id === "veggie_juice")?.quality, 5); // 4 + 4 封顶 5 星
+  assert.equal(bot1.bag.find((i) => i.id === "veggie_juice")?.quality, 4);
 
-  // 花 5000 G 洗点重选农牧流派为「牧场精酿」
+  // 改选保留等级
   bot1.wallet = Math.max(bot1.wallet, RESPEC_COST + 1000);
   const walletBeforeRespec = bot1.wallet;
-  assert.equal(RESPEC_COST, 5000);
+  assert.equal(RESPEC_COST, 3000);
   assert.ok(executeTool(ctxOf(world, "bot_1"), "visit", { place: "图书馆", action: "choose", item: "牧场精酿" }).ok);
   assert.equal(bot1.wallet, walletBeforeRespec - RESPEC_COST);
   assert.equal(bot1.research?.farming_ranch.spec, "ranch_artisan");
@@ -166,9 +223,9 @@ test("多居民独立研究、花钱重选流派与四科星级/效率/鱼笼/�
 
   // 2. 渔业科：1/2 阶 + 拟饵 + 深海钓手（省体+加星） vs 渔场管事（每 2 级多捕 1 条）
   grantResearchXp(world, bot1, "fishing", LEVEL_THRESHOLDS[3]);
-  assert.equal(fishingStarBonus(bot1, "bait_sea_lure"), 3); // 2 阶 + 拟饵 1 星
+  assert.equal(fishingStarBonus(bot1, "bait_sea_lure"), 2);
   assert.ok(executeTool(ctxOf(world, "bot_1"), "visit", { place: "图书馆", action: "choose", item: "深海钓手" }).ok);
-  assert.equal(fishingStarBonus(bot1, "bait_sea_lure"), 4);
+  assert.equal(fishingStarBonus(bot1, "bait_sea_lure"), 2);
 
   grantResearchXp(world, bot2, "fishing", LEVEL_THRESHOLDS[3]);
   assert.ok(executeTool(ctxOf(world, "bot_2"), "visit", { place: "图书馆", action: "choose", item: "渔场管事" }).ok);
@@ -179,12 +236,12 @@ test("多居民独立研究、花钱重选流派与四科星级/效率/鱼笼/�
 
   // 3. 矿脉科 & 工程科（无分支，按阶解锁配方）
   grantResearchXp(world, bot1, "mining", LEVEL_THRESHOLDS[2]);
-  assert.equal(miningYieldMultiplier(bot1), 1.5);
+  assert.equal(miningYieldMultiplier(bot1), 1.2);
   const statsL2 = botCombatStats(bot1, world.day);
   grantResearchXp(world, bot1, "mining", LEVEL_THRESHOLDS[3]);
   assert.ok(executeTool(ctxOf(world, "bot_1"), "visit", { place: "图书馆", action: "choose", item: "矿脉勘探" }).ok);
-  assert.equal(miningYieldMultiplier(bot1), 2.0);
-  assert.ok(statsL2.atk > botCombatStats({ gear: bot1.gear, maxMineFloor: bot1.maxMineFloor }, world.day).atk);
+  assert.equal(miningYieldMultiplier(bot1), 1.2);
+  assert.equal(statsL2.atk, botCombatStats({ gear: bot1.gear, maxMineFloor: bot1.maxMineFloor }, world.day).atk);
 
   grantResearchXp(world, bot1, "engineering", LEVEL_THRESHOLDS[3]);
   assert.equal(researchSummary(world, bot1).domains.find((d) => d.id === "engineering")?.unlockedTechs?.length, 3);
@@ -196,6 +253,6 @@ test("多居民独立研究、花钱重选流派与四科星级/效率/鱼笼/�
   assert.equal(isProjectCompleted(restored, "rebuild_library"), true);
   assert.equal(restored.bots.get("bot_1")?.research?.farming_ranch.spec, "ranch_artisan");
   assert.equal(restored.bots.get("bot_2")?.research?.fishing.spec, "trap_master");
-  assert.equal(restored.bots.get("bot_1")?.bag.find((i) => i.id === "veggie_juice")?.quality, 5);
+  assert.equal(restored.bots.get("bot_1")?.bag.find((i) => i.id === "veggie_juice")?.quality, 4);
   assert.ok(fishItem(FISH[0]!).name.length > 0);
 });

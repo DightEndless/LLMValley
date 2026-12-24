@@ -1,3 +1,4 @@
+import { trained } from "./talent-effects.ts";
 import { digest, morningEnergy } from "./appetite.ts";
 import { arriveAtTailor, permissions } from "./tailoring.ts";
 // ============================================================
@@ -49,13 +50,20 @@ import { PUBLIC_TREASURY_OWNER, creditPublicTreasury } from "./public-treasury.t
 import { FODDER_GRASS_DEF, effectiveGrowDays } from "./fertilizer.ts";
 import { cropById, itemDisplayName } from "../data/game-data.ts";
 import { FISHING_SPOTS } from "../data/waterfront.ts";
-import { rollFishing, techniqueName, type FishingSetup } from "../data/fish.ts";
+import { fishingSpotDecay, rollFishing, techniqueName, type FishingSetup } from "../data/fish.ts";
+import { fishingRodSpec } from "./tool-levels.ts";
 import { catalogItem, fishingBait } from "../data/items.ts";
 import { FARM_HOUSE_DOOR } from "../data/farm-map.ts";
 import { RESOURCE_NODES } from "../data/uplands.ts";
 import { addItemsToBag, addToBag, itemSellPrice } from "./inventory.ts";
 import { gatheringItems } from "./gathering.ts";
+import {routes,type Area} from "./outings.ts";
+import {advanceShallow,settle,retreat,survey,type Intent} from "./shallow.ts";
+import {divideOre,resolveGuard,MineTurns,type OpenMineSession} from "./shallow-turn.ts";
+import {sighting} from "../data/sightings.ts";
+import {notice} from "./valley-notes.ts";
 import { captureImmediateResources, commitResourcePlan, pruneResourceTimeline, resourceItemKey } from "./resource-timeline.ts";
+import {seedIssued} from "./mine-seed.ts";
 import { deliverLoot } from "./loot-delivery.ts";
 import { applySprinklersAtDawn } from "./crafting.ts";
 import { recordCompendiumDiscovery } from "./compendium.ts";
@@ -76,7 +84,7 @@ import {
   WEEKEND_MARKET_DAWN_NOTICE,
 } from "../data/atmosphere-copy.ts";
 import { botGear, computeMineHpLoss, mineFloorDef, resolveMineDelve, type MineDelveResolution } from "./mine.ts";
-import { ensureWorldTree, resolveWorldTreeClimb, worldTreeFloorDef } from "./world-tree.ts";
+import { closeDream, chooseDream, dreamOptions, writeDreamJournal } from "./tree-dream.ts";
 import { fishingStarBonus, grantResearchXp } from "./research.ts";
 import { finishInteraction, recordTeammateBroadcast } from "./town-life.ts";
 import { homePosition } from "../data/town-life.ts";
@@ -134,10 +142,13 @@ export type AgentRunner = ((
   ctx: AgentTurnContext,
 ) => Promise<AgentResult>) & {
   /** 只准备首个模型回复，不能执行工具。返回的令牌只交给同一 Agent。 */
+  draft?: (bot:Bot,snapshot:GameWorld,plan:ActionPlan,ctx:AgentTurnContext,cancelled:()=>boolean)=>Promise<ResidentIntent|undefined>;
   prepare?: (bot: Bot, snapshot: GameWorld, plan: ActionPlan, ctx: AgentTurnContext) => Promise<unknown>;
 };
 
 export interface AgentTurnContext {
+  watchMessages?: () => () => boolean;
+  onPrepared?: (used:boolean)=>void;
   interrupted?: string;
   recovery?: boolean;
   prepared?: unknown;
@@ -159,6 +170,8 @@ export interface AgentResult {
 }
 
 export interface WorldOptions {
+  openMineSession?:OpenMineSession;
+  mineSpeed?:()=>number;
   onMorning?: (world: GameWorld) => void;
   agent: AgentRunner;
   weatherRoller?: (season: Season, day: number) => Weather;
@@ -173,6 +186,8 @@ export interface WorldOptions {
   /** 世界重要事件落盘后回调 */
   onGameEvent?: (event: GameEvent) => void;
   lookaheadMinutes?: number;
+  clockSpeed?: number;
+  onDecision?: (event:Record<string,unknown>)=>void;
   diaryWriter?: DiaryWriter;
   weeklyWriter?: WeeklyWriter;
   monthlyWriter?: MonthlyWriter;
@@ -180,13 +195,22 @@ export interface WorldOptions {
 
 type Wakeup = Extract<SimEvent, { type: "wakeup" }>;
 interface SpeculativeOutcome {
-  snapshot: GameWorld;
-  plan: ActionPlan;
-  origin: Position;
-  result: AgentResult;
-  baseChatCount: number;
+  apply: ResidentIntent;
+  day: number;
+  inbox: string;
 }
+// An external driver reads pending calls in its own turn. Old calls may
+// remain pending for days; only a change since preparation invalidates it.
+function driverInbox(world: GameWorld, id: string) {
+  return JSON.stringify((world.townLife.socialInbox ?? []).filter(m => m.botId === id));
+}
+
 interface Prefetch {
+  watching?: boolean;
+  retryAt?: number;
+  retried?: boolean;
+  isolated?:boolean;
+  driverInbox?: string;
   wake: Wakeup;
   actions: Action[];
   response: Promise<void>;
@@ -323,11 +347,13 @@ export class GameWorld implements World {
   seenNpcForms: string[];
   marnieDailyStock?: World["marnieDailyStock"];
   wendyDailyOrders?: World["wendyDailyOrders"];
+  fishSpotCasts: Record<string, { day: number; casts: number }>;
 
   queue: SimEvent[] = [];
   events: GameEvent[] = [];
   logs: World["logs"] = [];
   readonly thinkingBots = new Set<string>();
+  readonly expeditionViews=new Map<string,{started:number;lines:string[];summary?:string;phase?:string}>();
   // 仅驻留当前世界。连接标识由服务端分配，不接受客户端指定。
   private seats = new Map<string, {
     connection: symbol;
@@ -336,6 +362,13 @@ export class GameWorld implements World {
     turn?: (bot: Bot, plan: ActionPlan) => AgentResult | Promise<AgentResult>;
   }>();
   private retired = false;
+  private mineTurns=new MineTurns();
+  private mineDrivers=new Map<string,OpenMineSession>();
+  setMineDriver(id:string,open?:OpenMineSession){
+    this.mineTurns.close(id);
+    if(open)this.mineDrivers.set(id,open);
+    else this.mineDrivers.delete(id);
+  }
   private drivers = new Map<string, ResidentDriver>();
   private activeDrivers = new Map<string, AbortController>();
 
@@ -345,7 +378,7 @@ export class GameWorld implements World {
     this.activeChatDrivers.get(id)?.abort();
     if(driver && chat) this.chatDrivers.set(id,chat);
     else this.chatDrivers.delete(id);
-    this.discardPrefetch(id);
+    this.discardPrefetch(id,"driver-changed");
     this.activeDrivers.get(id)?.abort();
     if (driver) {
       this.setAssistantWaiting(id, true, true);
@@ -372,7 +405,7 @@ export class GameWorld implements World {
     if (current && current.connection !== connection) return;
     if (!current && (this.activePlans.has(id) || this.pendingChats.has(id) ||
       this.activeAgentBots.has(id) || this.residentSocial.wait(id))) return;
-    this.discardPrefetch(id);
+    this.discardPrefetch(id,"seat-claimed");
     this.prefetches.delete(id);
     const lease = current?.lease ?? Symbol();
     this.seats.set(id, { ...current, connection, lease, expires: performance.now() + 90_000 });
@@ -393,7 +426,7 @@ export class GameWorld implements World {
     if (!bot || !!bot.waitForAssistant === wait) return;
     this.assistantWakes.delete(id);
     bot.waitForAssistant = wait;
-    this.discardPrefetch(id);
+    this.discardPrefetch(id,"assistant-changed");
   }
 
   takeAssistantWake(id: string) {
@@ -420,6 +453,7 @@ export class GameWorld implements World {
 
   retireControls() {
     this.retired = true;
+    this.mineTurns.clear();
     for (const id of this.drivers.keys()) this.setResidentDriver(id);
     this.seats.clear();
     this.discardAllPrefetches();
@@ -446,6 +480,11 @@ export class GameWorld implements World {
   private eventSeq = 0;
   private opts: WorldOptions & { maxDay: number; lookaheadMinutes: number };
   private prefetches = new Map<string, Prefetch>();
+  private candidateState = new WeakMap<Wakeup,string>();
+  private decision(wake:Wakeup, phase:string, reason?:string, ms?:number) {
+    this.opts.onDecision?.({type:"decision",botId:wake.bot,wake:wake.at,phase,reason,ms,
+      driver:this.drivers.has(wake.bot)?"external":this.externallyDriven(wake.bot)?"seat":"api"});
+  }
   private pendingChats = new Map<string, Promise<void>>();
   private diaryPending = false;
   /** 当前正在推进的计划（用于工具取用） */
@@ -491,6 +530,7 @@ export class GameWorld implements World {
     this.seenNpcForms = [...(world.seenNpcForms ?? [])];
     this.marnieDailyStock = world.marnieDailyStock ? { ...world.marnieDailyStock } : undefined;
     this.wendyDailyOrders = world.wendyDailyOrders ? { ...world.wendyDailyOrders } : undefined;
+    this.fishSpotCasts = structuredClone(world.fishSpotCasts ?? {});
 
     // ★ 必须接住 world 里已有的队列（开局唤醒事件放在那儿），
     //   否则新世界一启动就是死的。
@@ -536,22 +576,34 @@ export class GameWorld implements World {
   /** 移除某个 bot 的待处理唤醒，避免同一 bot 堆叠多个唤醒 */
   cancelWakeups(botId: string): void {
     this.queue = this.queue.filter((ev) => !(ev.type === "wakeup" && ev.bot === botId));
-    this.discardPrefetch(botId);
+    this.discardPrefetch(botId,"wake-replaced");
   }
 
-  discardPrefetch(botId: string): void {
+  socialUpdate(botId:string): void {
+    const job=this.prefetches.get(botId);
+    if (!job || job.isolated || (job.watching && !job.finished && !job.discarded)) return;
+    // Coalesce a burst of calls without postponing the actual wake.
+    if (!job.retried && (!job.discarded || job.retryAt!==undefined))
+      job.retryAt=Math.min(this.time+3,job.wake.at-10);
+    this.discardPrefetch(botId,"resident-message");
+  }
+
+  discardPrefetch(botId: string, reason="state-changed"): void {
     const job = this.prefetches.get(botId);
     if (job) {
+      if(!job.discarded)this.decision(job.wake,"discard",reason);
       job.discarded = true;
       job.cancel?.abort();
+      if(!job.driver)this.thinkingBots.delete(botId);
     }
   }
 
   discardAllPrefetches(): void {
-    for (const id of this.prefetches.keys()) this.discardPrefetch(id);
+    for (const id of this.prefetches.keys()) this.discardPrefetch(id,"session-reset");
   }
 
-  setLookaheadMinutes(minutes: number, opts?: { keepPrefetches?: boolean }): void {
+  setLookaheadMinutes(minutes: number, opts?: { keepPrefetches?: boolean; speed?:number }): void {
+    if(opts?.speed)this.opts.clockSpeed=opts.speed;
     if (this.opts.lookaheadMinutes === minutes) return;
     this.opts.lookaheadMinutes = minutes;
     // 切换模型时必须作废旧预想；仅随倍速微调预热窗口时保留正在进行的合法预想。
@@ -573,30 +625,52 @@ export class GameWorld implements World {
     return this.bots.size > 1 && this.farm.plots.some(p => p.crop && !p.wateredToday);
   }
 
+  private roundSeconds=new Map<string,number>();
+  private measuredWake=new WeakSet<Wakeup>();
+  private recordRound(id:string,ms:number){
+    const sample=Math.min(100,ms/1000);
+    const old=this.roundSeconds.get(id)??sample;
+    this.roundSeconds.set(id,Math.max(sample,old*.7+sample*.3));
+  }
   private *lookaheadCandidates() {
     const internal = this.opts.lookaheadMinutes > 0 && this.opts.agent.prepare;
     const dayEnd = this.dayStartAbs() + DAY_END;
     for (const wake of this.queue) {
       if (wake.at >= dayEnd) break;
       if (wake.type !== "wakeup") continue;
+      const mark=(reason:string)=>{
+        if(!this.opts.onDecision||this.candidateState.get(wake)===reason)return;
+        this.candidateState.set(wake,reason);
+        this.decision(wake,reason==="eligible"?"candidate":"skip",reason);
+      };
+      if((this.opts.openMineSession||this.mineDrivers.has(wake.bot))&&this.townLife.shallow?.miners[wake.bot]?.at){mark("mine-session");continue;}
       if (this.needsFarmTurn(wake.bot) && this.sharedFarmWork() &&
-          this.queue.some(e => e.type === "wakeup" && e.at === wake.at && e.bot !== wake.bot && this.needsFarmTurn(e.bot))) continue;
+          this.queue.some(e => e.type === "wakeup" && e.at === wake.at && e.bot !== wake.bot && this.needsFarmTurn(e.bot))) {mark("farm-priority");continue;}
       const native = this.drivers.has(wake.bot);
-      if (!native && (!internal || this.externallyDriven(wake.bot))) continue;
-      if (native && unreadUserMessages(this, wake.bot).length) continue;
+      if (!native && (!internal || this.externallyDriven(wake.bot))) {mark("disabled-or-seat");continue;}
+      if (unreadUserMessages(this, wake.bot).length) {mark("user");continue;}
       const bot = this.bots.get(wake.bot);
+      // 矿区路线在动作完成时才推进；提前询问会拿到上一站的 revision。
+      if (this.queue.some(e => e.type === "action_done" && e.bot === wake.bot &&
+        e.at <= wake.at && (e.action.target === "shallow_trip" || e.action.args?.action === "dream"))) {mark("adventure");continue;}
       const job = this.prefetches.get(wake.bot);
-      if (!bot || bot.asleep || bot.inConversation || wake.at <= this.time || this.residentSocial.wait(bot.id) ||
-        this.townLife.socialInbox?.some((message) => message.botId === bot.id) ||
-        this.townLife.activityInbox?.some((notice) => notice.botId === bot.id) ||
-        (job && (job.wake === wake || !job.finished))) continue;
+      const retry=job?.wake===wake && job.discarded && job.finished && job.retryAt!==undefined;
+      if(job && !retry && (job.wake===wake || !job.finished)){if(job.wake!==wake)mark("busy");continue;}
+      if (!bot || bot.asleep || bot.inConversation || wake.at <= this.time) {mark(!bot?"missing":bot.asleep?"asleep":bot.inConversation?"conversation":"due");continue;}
+      if(this.residentSocial.wait(bot.id)||(!native && this.townLife.socialInbox?.some(m=>m.botId===bot.id))){mark("social");continue;}
+      if(this.townLife.activityInbox?.some(m=>m.botId===bot.id)){mark("invitation");continue;}
 
-      const at = Math.max(this.time, wake.at - (native ? Math.max(60, this.opts.lookaheadMinutes) : this.opts.lookaheadMinutes));
-      if (bot.currentAction) {
-        if (bot.currentAction.interrupted || bot.currentAction.until <= this.time) continue;
-        if (at < bot.currentAction.until) yield { at, bot, wake };
-      } else if (this.bots.size === 1 && at < wake.at) {
-        // 单居民在播完动作到下次唤醒的空闲窗口内同样可以后台预规划。
+      const seconds=this.roundSeconds.get(bot.id);
+      const lead=this.opts.clockSpeed
+        ? Math.min(120,Math.max(10,Math.ceil((seconds ?? (native ? 60 : 30))*1.2*this.opts.clockSpeed)))
+        : this.opts.lookaheadMinutes;
+      const window = native ? Math.max(this.opts.clockSpeed && seconds!==undefined ? 15 : 60,lead) : lead;
+      const at = Math.max(this.time, retry ? job.retryAt! : 0, wake.at - window);
+      if(retry && wake.at-at<10){mark("retry-too-late");continue;}
+      if (bot.currentAction?.interrupted || this.queue.some(e=>e.type==="action_done" &&
+          e.bot===bot.id && e.at<=wake.at && e.action.interrupted)) {mark("interrupted");continue;}
+      if (at < wake.at) {
+        mark("eligible");
         yield { at, bot, wake };
       }
     }
@@ -611,7 +685,7 @@ export class GameWorld implements World {
   }
 
   private canSpeculateFullPlan(bot: Bot, wake: Wakeup, actions: Action[]): boolean {
-    if (permissions.get(this)?.size || bot.tailoring?.length || this.bots.size !== 1) return false;
+    if (!this.opts.agent.draft || permissions.get(this)?.size || bot.tailoring?.length) return false;
     if (unreadUserMessages(this, bot.id).length > 0) return false;
     for (const action of actions) {
       if (action.until > this.time && action.until <= wake.at) {
@@ -639,7 +713,7 @@ export class GameWorld implements World {
       time: at, day: this.day, season: this.season, weather: this.weather,
       townProfile: this.townProfile,
       bots: this.bots, npcs: this.npcs, farm: this.farm, farmUpgrades: this.farmUpgrades, town: this.town, river: this.river,
-      usedResourceNodes: this.usedResourceNodes, townLife: this.townLife,
+      usedResourceNodes: this.usedResourceNodes, fishSpotCasts: this.fishSpotCasts, townLife: this.townLife,
       festivalParticipation: this.festivalParticipation, compendium: this.compendium,
       mailbox: this.mailbox, dailyCommissions: this.dailyCommissions, townProjects: this.townProjects,
       automation: this.automation,
@@ -654,6 +728,14 @@ export class GameWorld implements World {
   }
 
   private startPrefetch(bot: Bot, wake: Wakeup): void {
+    const started=performance.now();
+    const track=(job:Prefetch,kind:string)=>{
+      this.prefetches.set(bot.id,job);
+      this.decision(wake,"start",kind);
+      const finish=()=>this.decision(wake,"finish",job.discarded?"cancelled":
+        job.intent||job.speculative||job.prepared!==undefined?kind:"empty",performance.now()-started);
+      void job.response.then(finish,finish);
+    };
     const actions = this.queue.flatMap((ev) => ev.type === "action_done" && ev.bot === bot.id ? [ev.action] : []);
     const snapshot = this.decisionView(wake.at);
     // 已排期的普通动作结果是确定的；先补进预想日志，结算后仍须逐字核对真实提示词。
@@ -670,43 +752,62 @@ export class GameWorld implements World {
       projected.currentAction = undefined;
       const cancel = new AbortController();
       this.thinkingBots.add(bot.id);
+      const previous=this.prefetches.get(bot.id);
       const job: Prefetch = {
-        wake, actions, driver, cancel, finished:false, discarded:false,
-        response: driver(snapshot, cancel.signal, true, { interrupted: wake.interrupted, recovery: wake.recovery }).then(intent => { job.intent = intent; })
-          .finally(() => { job.finished = true; this.thinkingBots.delete(bot.id); }),
+        retried:previous?.wake===wake,
+        wake, actions, driver, driverInbox: driverInbox(snapshot, bot.id), cancel, finished:false, discarded:false,
+        response: Promise.resolve(),
       };
-      this.prefetches.set(bot.id, job);
+      const watchMessages=()=>{
+        job.watching=true;
+        return ()=>{
+          const next=driverInbox(this,bot.id);
+          if(job.discarded || next===job.driverInbox)return false;
+          snapshot.townLife.socialInbox=structuredClone(this.townLife.socialInbox);
+          snapshot.townLife.threads=structuredClone(this.townLife.threads);
+          job.driverInbox=next;
+          return true;
+        };
+      };
+      job.response=driver(snapshot,cancel.signal,true,{interrupted:wake.interrupted,recovery:wake.recovery,watchMessages})
+        .then(intent=>{
+          job.intent=intent;
+          if(intent && !job.discarded && this.opts.clockSpeed){
+            this.measuredWake.add(wake);
+            this.recordRound(bot.id,performance.now()-started);
+          }
+        })
+        .finally(()=>{
+          job.finished=true;
+          if(this.prefetches.get(bot.id)===job && !this.activeDrivers.has(bot.id))this.thinkingBots.delete(bot.id);
+          if(!job.discarded && job.driverInbox!==driverInbox(this,bot.id))this.socialUpdate(bot.id);
+        });
+      track(job,"external");
       return;
     }
     const fullSpeculative = this.canSpeculateFullPlan(bot, wake, actions);
+    const cancel=new AbortController();
     this.thinkingBots.add(bot.id);
     const job: Prefetch = {
-      wake, actions, discarded: false, finished: false,
+      wake, actions, cancel, isolated:fullSpeculative, discarded: false, finished: false,
+      retried:this.prefetches.get(bot.id)?.wake===wake,
       response: fullSpeculative
         ? Promise.resolve().then(async () => {
-            const origin = { ...projected.position };
-            const baseChatCount = snapshot.userChats.length;
-            snapshot.activePlans.set(bot.id, plan);
-            snapshot.thinkingOrigins.set(bot.id, { position: origin, asleep: projected.asleep });
-            try {
-              const result = await this.opts.agent(projected, snapshot, plan, { recovery: wake.recovery });
-              job.speculative = { snapshot, plan, origin, result, baseChatCount };
-            } finally {
-              snapshot.activePlans.delete(bot.id);
-              snapshot.thinkingOrigins.delete(bot.id);
-            }
+            const inbox=driverInbox(snapshot,bot.id);
+            const apply=await this.opts.agent.draft!(projected,snapshot,plan,{recovery:wake.recovery},()=>job.discarded || this.retired);
+            if(apply)job.speculative={apply,day:snapshot.day,inbox};
           }).then(() => undefined, () => undefined).finally(() => {
             job.finished = true;
-            this.thinkingBots.delete(bot.id);
+            if(!job.discarded)this.thinkingBots.delete(bot.id);
           })
         : Promise.resolve().then(() => this.opts.agent.prepare!(
             projected, snapshot, plan, { recovery: wake.recovery },
           )).then((prepared) => { job.prepared = prepared; }, () => undefined).finally(() => {
             job.finished = true;
-            this.thinkingBots.delete(bot.id);
+            if(!job.discarded)this.thinkingBots.delete(bot.id);
           }),
     };
-    this.prefetches.set(bot.id, job);
+    track(job,fullSpeculative?"draft":"first");
   }
 
   private turnBudget(at: number): number {
@@ -751,6 +852,13 @@ export class GameWorld implements World {
     if (ev.type === "wakeup") {
       // 同刻的农务先后排期，游戏时钟不动，实际行动仍然并行。
       const batch: Wakeup[] = [ev];
+      const stopStart=performance.now();
+      const spans:{id:string;start:number;end:number}[]=[];
+      const handleWake=async(w:Wakeup)=>{
+        const span={id:w.bot,start:performance.now()-stopStart,end:0};
+        spans.push(span);
+        try{await this.handle(w);}finally{span.end=performance.now()-stopStart;}
+      };
       const seenBots = new Set<string>([ev.bot]);
       while (
         this.queue[0] &&
@@ -765,33 +873,39 @@ export class GameWorld implements World {
       if (batch.length > 1) {
         const farm = this.sharedFarmWork() ? batch.filter(w => this.needsFarmTurn(w.bot)) : [];
         if (farm.length < 2) {
-          await Promise.all(batch.map(w => this.handle(w)));
+          await Promise.all(batch.map(handleWake));
         } else {
           farm.sort((a,b) => a.bot.localeCompare(b.bot));
           farm.push(...farm.splice(0, (this.day-1) % farm.length));
+          // 同一批只给一次短暂的浇水优先窗口，不把模型延迟逐人累加。
+          const priorityUntil = performance.now() + 200;
           const planFarm = async (index = 0): Promise<void> => {
             if (this.retired || index >= farm.length) return;
-            if (!this.sharedFarmWork()) {
-              await Promise.all(farm.slice(index).map(w => this.handle(w)));
+            const remaining = priorityUntil - performance.now();
+            if (remaining <= 0 || !this.sharedFarmWork()) {
+              await Promise.all(farm.slice(index).map(handleWake));
               return;
             }
             const wake = farm[index]!;
             let release!: () => void;
             const ready = new Promise<void>(resolve => { release = resolve; });
             this.farmGate = { bot: wake.bot, release };
-            const planning = this.handle(wake);
+            const timer = setTimeout(release, Math.ceil(remaining));
+            const planning = handleWake(wake);
             try {
               await Promise.race([planning, ready]);
             } finally {
+              clearTimeout(timer);
               this.farmGate = undefined;
             }
             await Promise.all([planning, planFarm(index + 1)]);
           };
-          await Promise.all([planFarm(), ...batch.filter(w => !farm.includes(w)).map(w => this.handle(w))]);
+          await Promise.all([planFarm(), ...batch.filter(w => !farm.includes(w)).map(handleWake)]);
         }
       } else {
-        await this.handle(ev);
+        await handleWake(ev);
       }
+      this.opts.onDecision?.({type:"stop",ids:batch.map(w=>w.bot),spans,ms:performance.now()-stopStart});
     } else {
       await this.handle(ev);
     }
@@ -822,6 +936,21 @@ export class GameWorld implements World {
     if (ev.type === "action_done" && (ev.action.type === "forage" || ev.action.type === "mine")) {
       this.finishGathering(ev.bot, ev.action);
     }
+    if (ev.type === "action_done" && completingBot && !ev.action.interrupted &&
+        ev.action.target === "world_tree" && ev.action.args?.action === "dream") {
+      const { key, cost, memo } = ev.action.args;
+      if (typeof key === "string" && typeof cost === "number") {
+        const result = completingBot.energy >= cost ? chooseDream(this, completingBot, key,ev.action.startedAt) : undefined;
+        if (result !== undefined) {
+          if (!key.includes(":event:")) completingBot.energy -= cost;
+          if (!/:(leave|retreat|enter)$/.test(key) && !key.includes(":event:shop:") && !key.includes(":event:aside:"))
+            grantResearchXp(this,completingBot,"adventure",key.includes(":event:")?8:5);
+          if (typeof memo === "string") writeDreamJournal(this, completingBot, memo);
+        }
+        ev.action.desc = result ?? "梦境选项已变化或体力不足，重新查看当前选择。";
+        remember(completingBot, this.time, ev.action.desc, 5);
+      }
+    }
     recordCompletion?.();
     if (ev.type === "action_done" && completingBot) {
       if (this.bots.size > 1 && ev.action.type === "craft" && !ev.action.interrupted &&
@@ -846,12 +975,22 @@ export class GameWorld implements World {
       }
     }
     pruneResourceTimeline(this);
-    if (ev.type === "action_done") this.recordDayAction(ev.bot, ev.action);
+    if (ev.type === "action_done") {
+      this.recordDayAction(ev.bot, ev.action);
+      if (completingBot && !ev.action.interrupted && ev.action.completionAside) {
+        const aside = appendAside(this, completingBot, ev.action.completionAside);
+        if (aside) this.emitUserChat(aside);
+      }
+    }
     if (completingBot) this.beginExchange(completingBot);
     this.opts.onEvent?.(ev, this);
 
     switch (ev.type) {
       case "wakeup":
+        if((this.opts.openMineSession||this.mineDrivers.has(ev.bot))&&this.townLife.shallow?.miners[ev.bot]?.at){
+          await this.mineTurns.tick(this,this.bots.get(ev.bot)!,this.townLife.shallow,this.mineDrivers.get(ev.bot)??this.opts.openMineSession!,this.opts.mineSpeed?.());
+          break;
+        }
         await this.thinkFor(ev.bot, { recovery: ev.recovery, interrupted: ev.interrupted }, ev);
         break;
 
@@ -933,6 +1072,17 @@ export class GameWorld implements World {
       case "weather_change":
         this.discardAllPrefetches();
         this.weather = ev.weather;
+        for(const pending of this.queue){
+          if(pending.type!=="action_done" || pending.action.type!=="leisure" || pending.at<=this.time)continue;
+          const a=pending.action;
+          const rain=a.target==="听雨" && !["rain","storm"].includes(ev.weather.type);
+          const cloud=(a.target==="晒太阳" || a.target==="看星星") && ev.weather.type!=="sunny";
+          if(!rain && !cloud)continue;
+          const next=rain?"窗边小坐":"发呆";
+          if(a.args?.gatheringId) a.args.changedAt=this.time;
+          a.desc=(a.startedAt<this.time?a.target+"片刻，"+(rain?"雨停后":"天色变了，"):"")+next;
+          a.target=next;
+        }
         this.waterRainFields();
         this.pushEvent({
           type: "weather_change",
@@ -943,13 +1093,13 @@ export class GameWorld implements World {
         break;
 
       case "encounter":
-        this.discardPrefetch(ev.a);
-        this.discardPrefetch(ev.b);
+        this.discardPrefetch(ev.a,"encounter");
+        this.discardPrefetch(ev.b,"encounter");
         this.log("narration", `${ev.a} 遇见了 ${ev.b}`);
         break;
 
       case "crisis":
-        this.discardPrefetch(ev.bot);
+        this.discardPrefetch(ev.bot,"crisis");
         this.log("narration", `${ev.bot} 出状况：${ev.reason}`);
         break;
 
@@ -992,34 +1142,62 @@ export class GameWorld implements World {
     }
   }
 
+  /** 当日某钓点全镇已完成收竿次数（跨日懒重置） */
+  fishingSpotCastCount(spotId: string): number {
+    const entry = this.fishSpotCasts[spotId];
+    return entry && entry.day === this.day ? entry.casts : 0;
+  }
+
+  private recordFishingSpotCast(spotId: string): number {
+    const next = this.fishingSpotCastCount(spotId) + 1;
+    this.fishSpotCasts[spotId] = { day: this.day, casts: next };
+    return next;
+  }
+
   private finishFishing(botId: string, action: Action): void {
     const bot = this.bots.get(botId);
     const spot = FISHING_SPOTS.find((point) => point.id === action.target);
     // 旧存档的占位动作没有有效钓点。
     if (!bot || !spot || action.interrupted) return;
     const args = action.args;
+    const priorCasts = this.fishingSpotCastCount(spot.id);
+    const decay = fishingSpotDecay(priorCasts, this.bots.size);
     const setup: FishingSetup = {
       depth: args?.depth === "deep" ? "deep" : "shallow",
       technique: args?.technique === "quick" ? "quick" : "steady",
       rodLevel: Number(args?.rodLevel ?? 1),
       fishingBiteBonus: Number(args?.fishingBiteBonus ?? 0),
-      rareFishBonus: Number(args?.rareFishBonus ?? 0),
+      rareFishBonus: Number(args?.rareFishBonus ?? 0)+(bot.research?.fishing.mastery==="wave"?0.2:0),
       bait: typeof args?.bait === "string" ? fishingBait(args.bait) : undefined,
+      ...(decay.penalty > 0 ? { spotPenalty: decay.penalty } : {}),
     };
     const deepAnglerBonus = bot.research?.fishing.spec === "deep_angler"
-      ? (setup.rodLevel - 1) * 0.1 + 0.15
+      ? fishingRodSpec(setup.rodLevel).biteBonus + 0.15
       : undefined;
     const biteBonus = typeof args?.biteBonus === "number" ? args.biteBonus : deepAnglerBonus;
     const result = rollFishing(spot.map, this.season, this.weather.type, action.until, setup, biteBonus);
+    const castsAfter = this.recordFishingSpotCast(spot.id);
+    const nextDecay = fishingSpotDecay(castsAfter, this.bots.size);
+    const decayPct = Math.round(decay.penalty * 100);
+    const nextDecayPct = Math.round(nextDecay.penalty * 100);
     let landed = false;
-    let text = `在${spot.name}空手收竿`;
+    let text = decay.penalty > 0
+      ? `在${spot.name}空手收竿（今日此点已收竿 ${castsAfter} 次，鱼群受惊变稀 −${decayPct}%，换个钓点或明日再来会好些）`
+      : nextDecay.penalty > 0
+        ? `在${spot.name}空手收竿（今日此点已收竿 ${castsAfter} 次，再钓鱼口会变稀 −${nextDecayPct}%）`
+        : `在${spot.name}空手收竿`;
     if (result.kind === "caught") {
-      const star = fishingStarBonus(bot, setup.bait);
+      const star = Math.min(5, fishingStarBonus(bot, setup.bait) + (result.extraStar ?? 0));
       const caughtItem = star > 0 ? { ...result.item, quality: star } : result.item;
       landed = addToBag(bot, caughtItem);
       if (landed) recordCompendiumDiscovery(this, bot, result.item.id);
+      const crowdNote = decay.penalty > 0
+        ? `（此点今日已收竿 ${castsAfter} 次，鱼口偏稀 −${decayPct}%）`
+        : nextDecay.penalty > 0
+          ? `（此点今日已收竿 ${castsAfter} 次，再钓鱼口会变稀 −${nextDecayPct}%）`
+          : "";
       text = landed
-        ? `在${spot.name}钓到 ${result.item.name}${star > 0 ? `（${star}星）` : ""}（${result.sizeCm} 厘米）`
+        ? `在${spot.name}钓到 ${result.item.name}${star > 0 ? `（${star}星）` : ""}（${result.sizeCm} 厘米）${crowdNote}`
         : `在${spot.name}钓到 ${result.item.name}，背包满了，放回水里`;
     } else if (result.kind === "escaped") {
       const { fish, lowRod } = result;
@@ -1035,6 +1213,8 @@ export class GameWorld implements World {
       spotName: spot.name,
       fishingOutcome: result.kind,
       landed,
+      spotCastsAfter: castsAfter,
+      ...(decay.penalty > 0 ? { spotPenalty: decay.penalty } : {}),
       ...(result.kind === "caught"
         ? { caughtItemId: result.item.id, caughtItemName: result.item.name, sizeCm: result.sizeCm }
         : {}),
@@ -1068,12 +1248,68 @@ export class GameWorld implements World {
   }
 
   private finishGathering(botId: string, action: Action): void {
+    if(action.target==="shallow_trip"){
+      const z=this.townLife.shallow,b=this.bots.get(botId);
+      if(!z||!b||action.interrupted)return;
+      const intent=action.args!.intent as Intent;
+      divideOre(this,b,intent);
+      intent.startedAt=action.startedAt;
+      const result=intent.choice==="joint_guard"?resolveGuard(this,b,intent):settle(z,b,intent,this.time,this.bots,this);
+      if(!z.miners[botId]?.at)this.mineTurns.close(botId);
+      if(result.error!==undefined){action.desc=result.error;this.log("action",result.error,b.name);return}
+      action.desc=result.summary;
+      const miner=z.miners[botId]!;
+      if(miner.at||intent.choice==="exit"||intent.choice==="ev:escape"||b.lastMineReport?.summary===result.summary){
+        const log=miner.log??=[];
+        const rounds=miner.guardLog?.summary===result.summary?miner.guardLog.rounds:undefined;
+        log.push({day:this.day,time:this.time,summary:result.summary,note:result.note,rounds});
+        if(log.length>60)log.shift();
+      }
+      if(!z.miners[botId]?.at&&intent.choice!=="exit"&&!(b.lastMineReport?.victory===false&&b.lastMineReport.summary===result.summary))return;
+      if(result.note)remember(b,this.time,"【见闻】第"+this.day+"天·"+b.lastMineReport!.zone+"·"+b.lastMineReport!.floorName+"："+result.note,6);
+      if(intent.choice==="dig"&&b.lastMineReport!.gained.length){
+        const at=z.miners[b.id]?.at;
+        recordCompendiumDiscovery(this,b,at==="ice"?"iron_ore":at==="gold"?"gold_ore":"copper_ore");
+      }
+      remember(b,this.time,result.summary,5);
+      this.pushEvent({type:"mine_result",category:"daily",baseScore:15,text:result.summary,bot:b.name,botId});
+      return;
+    }
     if (action.type === "mine" && typeof action.args?.floor === "number") {
       if (action.args.tower === "world_tree") {
-        this.finishWorldTreeClimb(botId, action, action.args.floor);
+        const bot = this.bots.get(botId);
+        if (bot) remember(bot, this.time, "世界树已改为每日共享的年轮之梦；旧式逐层动作已取消，请从树下重新入梦。", 6);
       } else {
         this.finishMineDelve(botId, action, action.args.floor);
       }
+      return;
+    }
+    const area=action.args?.area as Area|undefined;
+    if(area && Object.hasOwn(routes,area) && action.target==="outing_"+area){
+      const resident=this.bots.get(botId);
+      if(!resident)return;
+      const loot=action.args!.gatheredItems as Item[];
+      const record=resident.outings;
+      if(action.interrupted){
+        this.rollbackPreSettledGather(resident,action,loot);
+        if(record?.day===this.day)record.counts[area]=Math.max(0,(record.counts[area]??1)-1);
+        return;
+      }
+      for(const item of loot)recordCompendiumDiscovery(this,resident,item.id);
+      grantResearchXp(this,resident,"nature",12);
+      const nature=resident.research?.nature;
+      const recent=record?.recent??[];
+      const note=sighting(area,loot,recent,this.season,this.weather.type==="rain",this.time,Math.random,
+        nature?.mastery==="surprise"?0.25:nature?.spec==="observer"?(nature.level>=4?0.15:0.1):0);
+      if(record&&note)record.recent=[...record.recent.slice(-11),note];
+      const kind=note.includes("小白龙")?"dragon":note.includes("小虎鲸")?"orca":note.includes("眼熟")?"clawd":
+        loot.some(i=>i.id==="sea_crab")?"crab":undefined;
+      if(kind)resident.wildlife={day:this.day,at:this.time,kind,x:Number(action.args!.spotX),y:Number(action.args!.spotY)};
+      const text="第"+this.day+"天·"+({beach:"海滩",forest:"森林",mountain:"山区"})[area]+"·"+routes[area].name+"带回"+loot.map(i=>i.name+"×"+i.count).join("、")+(note?"。"+note:"");
+      action.desc=text;
+      this.log("action",text,resident.name);
+      this.pushEvent({type:action.type==="mine"?"mine_result":"forage_result",category:"daily",baseScore:15,text,bot:resident.name,botId});
+      remember(resident,this.time,text,note?7:5);
       return;
     }
     const node = RESOURCE_NODES.find((point) => point.id === action.target && point.action === action.type);
@@ -1133,18 +1369,11 @@ export class GameWorld implements World {
       .filter((b): b is Bot => Boolean(b));
     if (members.length === 0) return;
 
-    const def = run.site === "mine" ? mineFloorDef(run.floor) : worldTreeFloorDef(run.floor);
+    if (run.site !== "mine") return;
+    const def = mineFloorDef(run.floor);
     if (!def) return;
 
-    const hasStrangeSeed =
-      [...this.bots.values()].some((b) => b.bag.some((i) => i.id === "strange_seed")) ||
-      (this.farm.chest ?? []).some((i) => i.id === "strange_seed") ||
-      this.mailbox.some((mail) => !mail.claimed && mail.items?.some((i) => i.id === "strange_seed")) ||
-      Boolean(this.townProjects?.worldTree?.planted) ||
-      Boolean(this.townProjects?.libraryAppraisals?.includes("strange_seed"));
-    const worldTreeStage = run.site === "world_tree"
-      ? ensureWorldTree(this).stage
-      : (this.townProjects?.worldTree?.planted ? this.townProjects.worldTree.stage : 0);
+    const hasStrangeSeed = seedIssued(this);
 
     const resolved = resolvePartyExpedition({
       site: run.site,
@@ -1154,13 +1383,12 @@ export class GameWorld implements World {
       runId,
       members,
       alreadyHasStrangeSeed: hasStrangeSeed,
-      worldTreeStage,
+      worldTreeStage: 0,
     });
 
-    const sourceLabel = run.site === "mine"
-      ? `结伴矿洞第 ${run.floor} 层战利品`
-      : `结伴世界树第 ${run.floor} 层战利品`;
+    const sourceLabel = `结伴矿洞第 ${run.floor} 层战利品`;
 
+    if(resolved.droppedStrangeSeed)this.townProjects.strangeSeedIssued=true;
     const deliveredNotes: string[] = [];
     for (const member of members) {
       const outcome = resolved.memberOutcomes.get(member.id);
@@ -1168,13 +1396,8 @@ export class GameWorld implements World {
 
       if (outcome.victory) {
         member.hp = outcome.hpAfter;
-        if (run.site === "mine") {
-          member.maxMineFloor = Math.max(member.maxMineFloor ?? 0, run.floor);
-          grantResearchXp(this, member, "mining", 15 + run.floor * 2);
-        } else {
-          member.maxTreeFloor = Math.max(member.maxTreeFloor ?? 0, run.floor);
-          grantResearchXp(this, member, "mining", 22 + run.floor * 3);
-        }
+        member.maxMineFloor = Math.max(member.maxMineFloor ?? 0, run.floor);
+        grantResearchXp(this, member, "mining", 15 + run.floor * 2);
         const delivery = deliverLoot(this, member, outcome.lootItems, sourceLabel);
         if (run.site==="mine") observeJointWork(this,member,action,delivery.bagged);
         outcome.report.gained = delivery.gained;
@@ -1210,27 +1433,15 @@ export class GameWorld implements World {
         outcome.report.summary = text;
         member.lastMineReport = outcome.report;
         this.log("narration", text, member.name);
-        if (run.site === "mine") {
-          this.log("narration", FAINT_MINE_NOTE, "温蒂");
-          enqueueMail(this, {
-            day: this.day,
-            recipient: member.id,
-            fromId: "npc_18",
-            fromName: "温蒂",
-            subject: "诊所急救便条",
-            body: FAINT_MINE_NOTE,
-          });
-        } else {
-          this.log("narration", FAINT_WORLD_TREE_NOTE, "叶琳");
-          enqueueMail(this, {
-            day: this.day,
-            recipient: member.id,
-            fromId: "npc_16",
-            fromName: "叶琳",
-            subject: "林间木屋便条",
-            body: FAINT_WORLD_TREE_NOTE,
-          });
-        }
+        this.log("narration", FAINT_MINE_NOTE, "温蒂");
+        enqueueMail(this, {
+          day: this.day,
+          recipient: member.id,
+          fromId: "npc_18",
+          fromName: "温蒂",
+          subject: "诊所急救便条",
+          body: FAINT_MINE_NOTE,
+        });
         this.pushEvent({ type: "mine_faint", category: "crisis", baseScore: 30, text, bot: member.name });
         remember(member, this.time, text, 8);
       }
@@ -1248,10 +1459,10 @@ export class GameWorld implements World {
     }
 
     const rosterNames = members.map((m) => m.name).join("、");
-    const sharedText = `${rosterNames}结伴探险${run.site === "mine" ? `矿洞第 ${run.floor} 层` : `世界树第 ${run.floor} 层`}（${def.name}）：共同遭遇 ${resolved.encounters.map((e) => e.name).join("、")}，${resolved.partyVictory ? "小队通关" : "探险受挫"}`;
+    const sharedText = `${rosterNames}结伴探险矿洞第 ${run.floor} 层（${def.name}）：共同遭遇 ${resolved.encounters.map((e) => e.name).join("、")}，${resolved.partyVictory ? "小队通关" : "探险受挫"}`;
     action.desc = sharedText;
     this.pushEvent({
-      type: run.site === "mine" ? "mine_delve" : "world_tree_climb",
+      type: "mine_delve",
       category: resolved.droppedStrangeSeed || run.floor % 4 === 0 ? "milestone" : "daily",
       baseScore: resolved.droppedStrangeSeed ? 36 : 24,
       text: sharedText,
@@ -1265,16 +1476,11 @@ export class GameWorld implements World {
     if (!args || action.type !== "mine" || typeof floor !== "number" || typeof args.partyRunId === "string" || args._preResolved) return;
     const snapBot = { ...bot, bag: bot.bag.map((item) => ({ ...item })) };
     if (args.tower === "world_tree") {
-      if (!worldTreeFloorDef(floor)) return;
-      const worldTreeStage = ensureWorldTree(this).stage;
-      args._preResolved = resolveWorldTreeClimb(snapBot, floor, this.day, action.until, worldTreeStage);
+      return;
     } else {
       if (!mineFloorDef(floor)) return;
-      const hasStrangeSeed = [...this.bots.values()].some((b) => b.bag.some((i) => i.id === "strange_seed")) ||
-        (this.farm.chest ?? []).some((i) => i.id === "strange_seed") ||
-        this.mailbox.some((mail) => !mail.claimed && mail.items?.some((i) => i.id === "strange_seed"));
-      const worldTreeStage = this.townProjects?.worldTree?.planted ? this.townProjects.worldTree.stage : 0;
-      args._preResolved = resolveMineDelve(snapBot, floor, this.day, action.until, hasStrangeSeed, worldTreeStage);
+      const hasStrangeSeed = seedIssued(this);
+      args._preResolved = resolveMineDelve(snapBot, floor, this.day, action.until, hasStrangeSeed, 0);
     }
   }
 
@@ -1299,11 +1505,18 @@ export class GameWorld implements World {
         }
       }
     } else {
-      const hasStrangeSeed = [...this.bots.values()].some((b) => b.bag.some((i) => i.id === "strange_seed")) ||
-        (this.farm.chest ?? []).some((i) => i.id === "strange_seed") ||
-        this.mailbox.some((mail) => !mail.claimed && mail.items?.some((i) => i.id === "strange_seed"));
-      const worldTreeStage = this.townProjects?.worldTree?.planted ? this.townProjects.worldTree.stage : 0;
-      resolved = resolveMineDelve(bot, floor, this.day, this.time, hasStrangeSeed, worldTreeStage);
+      const hasStrangeSeed = seedIssued(this);
+      resolved = resolveMineDelve(bot, floor, this.day, this.time, hasStrangeSeed, 0);
+    }
+    // Concurrent solo previews may both have seen the unclaimed seed.
+    if(resolved.droppedStrangeSeed){
+      if(seedIssued(this)){
+        resolved.droppedStrangeSeed=false;
+        resolved.lootItems=resolved.lootItems.filter(x=>x.id!=="strange_seed");
+        const detail=resolved.lootItems.map(x=>x.name+"×"+x.count).join("、");
+        for(const step of resolved.report.playback)if(step.kind==="loot")step.detail=detail;
+        resolved.report.summary=resolved.report.summary.replace(/带回 .*$/,"带回 "+detail);
+      }else this.townProjects.strangeSeedIssued=true;
     }
     bot.lastMineReport = resolved.report;
 
@@ -1358,83 +1571,6 @@ export class GameWorld implements World {
     remember(bot, this.time, text, resolved.droppedStrangeSeed ? 8 : 6);
   }
 
-  private finishWorldTreeClimb(botId: string, action: Action, floor: number): void {
-    if (typeof action.args?.partyRunId === "string") {
-      this.finishPartyExpedition(action.args.partyRunId, action);
-      return;
-    }
-    const bot = this.bots.get(botId);
-    const def = worldTreeFloorDef(floor);
-    if (!bot || !def || action.interrupted) return;
-    const pre = action.args?._preResolved as ReturnType<typeof resolveWorldTreeClimb> | undefined;
-    if (action.args) delete action.args._preResolved;
-    let resolved: ReturnType<typeof resolveWorldTreeClimb>;
-    // 老版本会误把同层矿洞战报缓存到攀塔动作中。
-    if (pre?.report.zone === def.zone && pre.report.floor === floor) {
-      resolved = pre;
-      if (resolved.revivedByElixir) {
-        const idx = bot.bag.findIndex((i) => i.id === "root_regen_elixir" && i.count > 0);
-        if (idx >= 0) {
-          bot.bag[idx]!.count -= 1;
-          if (bot.bag[idx]!.count <= 0) bot.bag.splice(idx, 1);
-        }
-      }
-    } else {
-      const worldTreeStage = ensureWorldTree(this).stage;
-      resolved = resolveWorldTreeClimb(bot, floor, this.day, this.time, worldTreeStage);
-    }
-    bot.lastMineReport = resolved.report;
-
-    if (!resolved.report.victory) {
-      if (resolved.revivedByElixir) {
-        bot.hp = resolved.report.hpAfter;
-        const deliveryText = this.deliverExplorationLoot(bot, resolved, `${def.name}战利品`);
-        const text = `${REVIVE_POTION_LOG} ${resolved.report.summary}${deliveryText}`;
-        resolved.report.summary = text;
-        action.desc = text;
-        this.log("action", text, bot.name);
-        this.pushEvent({ type: "mine_delve", category: "daily", baseScore: 22, text, bot: bot.name });
-        remember(bot, this.time, text, 7);
-        return;
-      }
-      bot.hp = 15;
-      const fee = Math.min(bot.wallet, 50);
-      bot.wallet -= fee;
-      bot.position = { map: "farm", ...FARM_HOUSE_DOOR };
-      const text = `${resolved.report.summary}，被送回农舍门口并花去 ${fee} G 救治`;
-      action.desc = text;
-      this.log("narration", text, bot.name);
-      this.log("narration", FAINT_WORLD_TREE_NOTE, "叶琳");
-      enqueueMail(this, {
-        day: this.day,
-        recipient: bot.id,
-        fromId: "npc_16",
-        fromName: "叶琳",
-        subject: "林间木屋便条",
-        body: FAINT_WORLD_TREE_NOTE,
-      });
-      this.pushEvent({ type: "mine_faint", category: "crisis", baseScore: 30, text, bot: bot.name });
-      remember(bot, this.time, text, 8);
-      return;
-    }
-
-    bot.hp = resolved.report.hpAfter;
-    bot.maxTreeFloor = Math.max(bot.maxTreeFloor ?? 0, floor);
-    grantResearchXp(this, bot, "mining", 22 + floor * 3);
-    const deliveryText = this.deliverExplorationLoot(bot, resolved, `世界树第 ${floor} 层战利品`);
-    const text = `攀登世界树中空塔第 ${floor} 层（${def.name}·${def.zone}）：遭遇 ${resolved.report.encounters.map((e) => e.name).join("、")}，损血 ${resolved.report.totalHpLost}（剩余 ${bot.hp} HP）${deliveryText}`;
-    resolved.report.summary = text;
-    action.desc = text;
-    this.log("action", text, bot.name);
-    this.pushEvent({
-      type: "world_tree_climb",
-      category: floor % 4 === 0 || floor > 12 ? "milestone" : "daily",
-      baseScore: 24,
-      text,
-      bot: bot.name,
-    });
-    remember(bot, this.time, text, 7);
-  }
 
   emitUserChat(msg: UserChatMessage): void {
     this.opts.onUserChat?.(msg);
@@ -1460,7 +1596,7 @@ export class GameWorld implements World {
     const msg = appendUserChat(this, botId, opts);
     this.emitUserChat(msg);
     // 玩家在播片期间来信会改变上下文，立刻作废未应用的后台预规划与尚未到点的未来汇报消息。
-    this.discardPrefetch(botId);
+    this.discardPrefetch(botId,"user-message");
     this.queue = this.queue.filter(
       (ev) => !(ev.type === "action_done" && ev.bot === botId && ev.action.interaction?.kind === "reply-user"),
     );
@@ -1495,7 +1631,7 @@ export class GameWorld implements World {
     const bot = this.bots.get(botId);
     if (!bot || bot.inConversation || this.activeAgentBots.has(botId)) return false;
     if (unreadUserMessages(this, botId).length === 0) return false;
-    this.discardPrefetch(botId);
+    this.discardPrefetch(botId,"user-chat");
 
     captureDayPrefix(bot, this);
     const chatPlan = new ActionPlan(this.time, 0, this.time);
@@ -1569,6 +1705,7 @@ export class GameWorld implements World {
   // ---------- thinkFor：唯一暂停游戏时间的地方 ----------
 
   async thinkFor(botId: string, ctx: AgentTurnContext = {}, wake?: Wakeup): Promise<void> {
+    const turnStart=performance.now();
     while (this.pendingChats.has(botId)) await this.pendingChats.get(botId);
     if (!this.hasPendingActions(botId)) this.residentSocial.start(botId);
     const socialWait = this.residentSocial.wait(botId);
@@ -1576,7 +1713,7 @@ export class GameWorld implements World {
     const bot = this.bots.get(botId);
     if (!bot) return;
     if (bot.inConversation || bot.asleep) {
-      this.discardPrefetch(botId);
+      this.discardPrefetch(botId,bot.asleep?"asleep":"conversation");
       if (unreadUserMessages(this, botId).length > 0) this.scheduleChatWake(botId);
       return;
     }
@@ -1606,6 +1743,21 @@ export class GameWorld implements World {
     // ★★ 这里 await 的是模型思考：若后台方案 A 预规划已完成且未失效，则直接提交，不再冻结时钟。
     this.activePlans.set(botId, plan);
     this.thinkingOrigins.set(botId, { position: origin, asleep: bot.asleep });
+    const zone=this.townLife.shallow;
+    const traveller=this.townProjects?.worldTree?.dream?.run?.players[botId];
+    if(zone?.miners[botId]?.at){
+      const v=survey(zone,bot,this.time);
+      this.expeditionViews.set(botId,{started:Date.now(),lines:[
+        v.地点+" · 体力 "+bot.energy+" · 健康 "+bot.hp,
+        ...[v.险情,v.生物,v.奇遇,v.提示].filter(Boolean).map(String),
+        ...v.choices.map(c=>c.label+" · "+c.minutes+" 分钟")
+      ]});
+    }else if(traveller){
+      this.expeditionViews.set(botId,{started:Date.now(),lines:[
+        (traveller.waiting??traveller.position??"树洞入口")+" · 梦露 "+traveller.dew+" · 护盾 "+traveller.shield,
+        ...dreamOptions(this,bot).map(c=>c.label)
+      ]});
+    }
     // 多人模式下顺手预热极近窗口（20 游戏分钟内）将要唤醒的队友，减少下午错峰连续停表
     if (this.bots.size > 1 && this.opts.lookaheadMinutes > 0 && this.opts.agent.prepare) {
       const nearLimit = this.time + 20;
@@ -1621,21 +1773,28 @@ export class GameWorld implements World {
       if (driver) {
         const cancel = new AbortController();
         this.activeDrivers.set(botId, cancel);
+        this.thinkingBots.add(botId);
         try {
-          if (job && (job.driver !== driver || wake !== job.wake || ctx.interrupted)) this.discardPrefetch(botId);
+          if (job?.watching && !job.finished && !job.discarded && job.driver===driver && job.wake===wake && !ctx.interrupted)
+            await job.response;
+          if (job && (job.driver !== driver || wake !== job.wake || ctx.interrupted ||
+            job.driverInbox !== driverInbox(this, botId) || unreadUserMessages(this, botId).length ||
+            this.townLife.activityInbox?.some(m => m.botId === botId))) this.discardPrefetch(botId,"external-state");
           if (job?.driver === driver && wake === job.wake && !ctx.interrupted && !job.discarded)
             await job.response;
           const usable = job?.driver === driver && wake === job.wake && !ctx.interrupted &&
             !job.discarded && !job.actions.some(a => a.interrupted) &&
-            !unreadUserMessages(this, botId).length && !this.townLife.socialInbox?.some(m => m.botId === botId) && !this.townLife.activityInbox?.some(m => m.botId === botId);
+            !unreadUserMessages(this, botId).length && job.driverInbox === driverInbox(this, botId) && !this.townLife.activityInbox?.some(m => m.botId === botId);
           const intent = usable && job.intent ? job.intent : !cancel.signal.aborted && !this.retired
             ? await driver(this, cancel.signal, false, ctx) : undefined;
           if (this.retired) return;
+          if(job && !job.discarded)this.decision(job.wake,usable&&job.intent?"use":"discard",usable?"external":"external-state");
           result = intent && !cancel.signal.aborted && this.drivers.get(botId) === driver
             ? await intent(this, bot, plan) : { nextWakeIn: 10 };
         } finally {
           this.activeDrivers.delete(botId);
-          this.discardPrefetch(botId);
+          this.thinkingBots.delete(botId);
+          if(!job?.finished)this.discardPrefetch(botId);
           this.prefetches.delete(botId);
         }
       } else if (external) {
@@ -1649,66 +1808,35 @@ export class GameWorld implements World {
         }
         result = turn ? await turn(bot, plan) : { nextWakeIn: 10 };
       } else if (job) {
-        if (!job.finished) await job.response;
+        if(!job.finished&&!job.isolated)await job.response;
+        else if (!job.finished&&!job.discarded) {
+          const signal=job.cancel!.signal;
+          await Promise.race([job.response,new Promise<void>(resolve=>signal.addEventListener("abort",()=>resolve(),{once:true}))]);
+        }
         if (this.retired) return;
         this.prefetches.delete(botId);
         const jobValid = wake === job.wake && !ctx.interrupted && !job.discarded && !job.actions.some((a) => a.interrupted);
-        if (jobValid && job.speculative && unreadUserMessages(this, botId).length === 0) {
-          const spec = job.speculative;
-          const projected = spec.snapshot.bots.get(botId)!;
-          // 保留原 bot 引用与前端可能已修改的外观，避免外部持有引用失步。
-          const liveAppearance = bot.appearance;
-          const liveGender = bot.persona.gender;
-          Object.assign(bot, projected);
-          bot.appearance = liveAppearance;
-          bot.persona.gender = liveGender;
-          this.farm = spec.snapshot.farm;
-          this.farmUpgrades = spec.snapshot.farmUpgrades;
-          this.usedResourceNodes = spec.snapshot.usedResourceNodes;
-          this.townLife = spec.snapshot.townLife;
-          this.festivalParticipation = spec.snapshot.festivalParticipation;
-          this.compendium = spec.snapshot.compendium;
-          this.mailbox = spec.snapshot.mailbox;
-          this.dailyCommissions = spec.snapshot.dailyCommissions;
-          this.townProjects = spec.snapshot.townProjects;
-          this.automation = spec.snapshot.automation;
-          this.seenNpcForms = [...new Set([...this.seenNpcForms, ...spec.snapshot.seenNpcForms])];
-          this.marnieDailyStock = spec.snapshot.marnieDailyStock;
-          this.wendyDailyOrders = spec.snapshot.wendyDailyOrders;
-          this.resourceTimeline = spec.snapshot.resourceTimeline;
-          this.recentDialogues = spec.snapshot.recentDialogues;
-          for (const [npcId, snapNpc] of spec.snapshot.npcs) {
-            const liveNpc = this.npcs.get(npcId);
-            if (liveNpc) {
-              liveNpc.friendship = snapNpc.friendship;
-              liveNpc.memoryCounters = snapNpc.memoryCounters;
-              liveNpc.recentLines = snapNpc.recentLines;
-            }
-          }
-          this.logs.push(...spec.snapshot.logs);
-          for (const ev of spec.snapshot.events) {
-            this.pushEvent({ type: ev.type, category: ev.category, baseScore: ev.baseScore, text: ev.text, ...(ev.bot ? { bot: ev.bot } : {}) });
-          }
-          if (spec.snapshot.userChats.length > spec.baseChatCount) {
-            for (const msg of spec.snapshot.userChats.slice(spec.baseChatCount)) {
-              this.userChats.push(msg);
-              this.emitUserChat(msg);
-            }
-          }
-          plan = spec.plan;
-          origin = spec.origin;
-          result = spec.result;
+        if (jobValid && job.speculative && job.speculative.day===this.day && this.time===job.wake.at &&
+            !unreadUserMessages(this,botId).length && job.speculative.inbox===driverInbox(this,botId) &&
+            !this.townLife.activityInbox?.some(m=>m.botId===botId)) {
+          this.decision(job.wake,"use","draft");
+          result=await job.speculative.apply(this,bot,plan);
         } else if (jobValid && job.prepared !== undefined) {
-          ctx = { ...ctx, prepared: job.prepared };
-        }
+          ctx = { ...ctx, prepared: job.prepared,onPrepared:used=>this.decision(job.wake,used?"use":"discard",used?"first":"prompt-changed") };
+        } else if(!job.discarded)this.decision(job.wake,"discard",wake!==job.wake?"wake-changed":!jobValid?"interrupted":job.speculative?"user":"empty");
       }
 
       if (result === undefined) {
         result = await this.opts.agent(bot, this, plan, ctx);
       }
     } finally {
+      const elapsed=performance.now()-turnStart;
+      if(wake)this.decision(wake,"turn-end",undefined,elapsed);
+      if(result && !ctx.interrupted && !ctx.prepared && elapsed>100 && this.opts.clockSpeed &&
+          !(this.drivers.has(botId) && wake && this.measuredWake.has(wake)))this.recordRound(botId,elapsed);
       this.activePlans.delete(botId);
       this.thinkingOrigins.delete(botId);
+      this.expeditionViews.delete(botId);
     }
 
     commitResourcePlan(plan);
@@ -1731,7 +1859,8 @@ export class GameWorld implements World {
       this.cancelWakeups(botId);
     } else {
       const base = plan.elapsed > 0 ? plan.end : this.time;
-      const interval = result.nextWakeIn;
+      const lastAction = plan.actions.at(-1);
+      const interval = lastAction?.target==="shallow_trip" || lastAction?.args?.action==="dream" ? 1 : result.nextWakeIn;
       const desired = base + clamp(interval !== undefined && Number.isFinite(interval) ? interval : DEFAULT_WAKE_MINUTES, 1, 720);
       const leave = meetingDeparture(this, bot, this.time);
       const nextAbs = Math.min(desired, dayEndAbs, leave > this.time ? Math.max(base, leave) : Infinity);
@@ -1741,7 +1870,10 @@ export class GameWorld implements World {
       this.schedule({ at: nextAbs, type: "wakeup", bot: botId, ...(result.recovery ? { recovery: true } : {}) });
     }
 
-    if (result.aside) {
+    const finalAction = plan.actions.at(-1);
+    if (result.aside && finalAction) {
+      finalAction.completionAside = result.aside;
+    } else if (result.aside) {
       const aside = appendAside(this, bot, result.aside);
       if (aside) this.emitUserChat(aside);
     }
@@ -1775,7 +1907,7 @@ export class GameWorld implements World {
 
   /** 让 bot 睡下，明天 06:00 自动醒 */
   private sendToSleep(bot: Bot): void {
-    const home = homePosition(bot);
+    const home = homePosition(bot,this.farmUpgrades.includes("house_upgrade"));
     const returnedHome = bot.position.map !== home.map;
     bot.position = { ...home };
     bot.asleep = true;
@@ -1789,8 +1921,14 @@ export class GameWorld implements World {
   // ---------- 每日结算 ----------
 
   private runDailyTick(newDay: number): void {
+    if (newDay > this.day) closeDream(this);
     const prevSeason = this.season;
     this.day = newDay;
+    this.mineTurns.clear();
+    if(this.townLife.shallow){
+      for(const bot of this.bots.values())retreat(this.townLife.shallow,bot);
+      advanceShallow(this.townLife.shallow,newDay,this.bots.size);
+    }
     this.usedResourceNodes.clear();
     this.season = seasonForDay(newDay, this.townProfile?.initialSeason);
     this.time = (newDay - 1) * MINUTES_PER_DAY + DAY_START;
@@ -1850,7 +1988,7 @@ export class GameWorld implements World {
           plot.crop = undefined;
           withered++;
         } else if (plot.wateredToday && crop.stage < 4) {
-          crop.daysWatered += 1;
+          crop.daysWatered += trained(this,"farming_ranch","sprout")?1.25:1;
           if (def) {
             // 再生中的作物已经长成，不退回幼苗阶段；支持随时施催熟肥缩短生长天数；3 阶温室额外提速 25%。
             const baseEff = effectiveGrowDays(def.growDays, plot, newDay);
@@ -2083,6 +2221,9 @@ export class GameWorld implements World {
     const bot = this.bots.get(botId);
     if (!bot) return;
     const text = dayActionText(action);
+    notice(bot,action,this.day,this.time,this.weather.type==="rain");
+    // finishTV 已记录节目正文；进食与中断仍各自记账。
+    if (action.type === "idle" && playing(action) && action.args?.tvUntil === this.time) return;
     if (action.interrupted || (!action.interaction && !["fish", "forage", "mine"].includes(action.type))) {
       recordToday(bot, this.time, text);
     }
@@ -2110,7 +2251,10 @@ export class GameWorld implements World {
     const month = periodForDay(this.day, DAYS_PER_SEASON);
     await Promise.all([...this.bots.values()].map(async (bot) => {
       consolidateNightlyNotes(this, bot);
-      const resident = { id: bot.id, name: bot.name, feelings: bot.growth?.filter(m=>m.day===this.day && m.source!=="建档").slice(-3).map(m=>m.text) };
+      const feelings = bot.growth?.filter(m=>m.day===this.day && m.source!=="建档").slice(-3).map(m=>m.text) ?? [];
+      const note = this.townProjects?.worldTree?.dreamJournals?.[bot.id]?.at(-1);
+      if (note?.day === this.day && note.text) feelings.push("我的探索手记："+note.text);
+      const resident = { id: bot.id, name: bot.name, feelings };
       if (bot.diary.at(-1)?.day !== this.day) {
         const draft = draftDiary(this, bot);
         let reflection: Record<string,unknown> | undefined;
@@ -2270,6 +2414,7 @@ export class GameWorld implements World {
 }
 
 function dayActionText(action: Action): string {
+  if(action.interrupted && action.type==="leisure") return (action.desc?.split(" · ")[0] ?? action.target ?? "休闲")+"（中断）";
   const desc = action.desc ?? action.type;
   if (action.interrupted) return `${desc}（中断）`;
   const gained = action.type === "harvest" && action.args?.gained;

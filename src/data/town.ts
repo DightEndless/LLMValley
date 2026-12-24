@@ -132,14 +132,14 @@ const BUILDINGS: readonly TownBuildingSpec[] = [
   { id: "house_west_2", type: "town_house", variant: "cottage", x: 22, y: 39, w: 6, h: 5, roof: "red", facing: "south" },
 
   // ④ 河畔诊所、水车磨坊与东岸工匠区
-  { id: "shop_clinic", type: "clinic", x: 53, y: 16, w: 6, h: 6, roof: "blue", facing: "west" },
+  { id: "shop_clinic", type: "clinic", x: 53, y: 5, w: 6, h: 5, roof: "blue", facing: "south" },
   // 水车在模型东侧，磨坊贴西岸内弯，水车轮直接探入河水
   { id: "watermill", type: "mill_forge", x: 38, y: 34, w: 7, h: 6, roof: "slate", facing: "south" },
   { id: "shop_blacksmith", type: "mill_forge", x: 54, y: 40, w: 7, h: 6, roof: "slate", accent: "slate", facing: "south" },
   { id: "shop_carpenter", type: "mill_forge", variant: "timber", x: 63, y: 29, w: 6, h: 6, roof: "ochre", accent: "red", facing: "west" },
 
   // ⑤ 东北坡静谧民居区
-  { id: "house_east_1", type: "town_house", variant: "balcony", x: 53, y: 5, w: 6, h: 5, roof: "blue", facing: "south" },
+  { id: "house_east_1", type: "town_house", variant: "balcony", x: 53, y: 16, w: 6, h: 6, roof: "blue", facing: "west" },
   { id: "house_east_2", type: "town_house", variant: "cottage", x: 63, y: 11, w: 6, h: 5, roof: "red", facing: "west" },
 ];
 

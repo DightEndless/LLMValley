@@ -404,11 +404,81 @@ test("主档损坏或遗失：只读历史恢复到新档，原件不变", async
   });
 });
 
+test("双端同时请求次日规划，每人只决策一次", async ()=>{
+  const calls:string[]=[];
+  await withServer(async(api,state)=>{
+    const slot=nextSlot();
+    assert.equal((await api("new",{slot,residents:residents(),driverMode:"fake"})).status,200);
+    state.started=true;
+    const world=state.world;
+    for(let i=0;i<2000&&world.day===1;i++)await world.step();
+    assert.equal(world.day,2);
+    state.daySettlement={settledDay:1,settledSeason:"spring",nextDay:2,nextSeason:"spring",
+      nextWeather:{type:"sunny",temp:20},diaries:[],shippingLines:[],highlights:[],morningNotes:[],
+      residents:[],publicTreasury:0,planningState:"idle",nextDayThinkingReady:false};
+    const plan=()=>api("/api/day-settlement/plan",{});
+    await Promise.all([plan(),plan()]);
+    for(let i=0;i<100&&state.daySettlement?.planningState!=="ready";i++)
+      await new Promise(r=>setTimeout(r,20));
+    assert.equal(state.daySettlement?.planningState,"ready");
+    await plan();
+    assert.deepEqual(calls.sort(),["bot_1","bot_2"]);
+    assert.equal((await api("return-title",{slot})).status,200);
+    assert.equal((await api("delete",{slot})).status,200);
+  },async(bot,world)=>{
+    if(world.day===2){
+      calls.push(bot.id);
+      await new Promise(r=>setTimeout(r,70));
+    }
+    return {nextWakeIn:120};
+  });
+});
+
+test("最后一个自动日停在结算页，不预支次日调用，读档后不续跑",async()=>{
+  let extra=0;
+  await withServer(async(api,state)=>{
+    const slot=nextSlot();
+    assert.equal((await api("new",{slot,residents:residents(),driverMode:"fake"})).status,200);
+    const settings=await api("/api/day-settlement/settings",{autoContinueDay:true,remainingDays:1});
+    assert.equal(settings.data.autoPlanNextDay,true);
+    for(let i=0;i<2000&&state.world.time<22*60;i++)await state.world.step();
+    assert.equal(state.world.day,1);
+    state.speed=10000;
+    assert.equal((await api("/api/start",{})).status,200);
+    for(let i=0;i<250&&!state.daySettlement;i++)await new Promise(r=>setTimeout(r,20));
+    assert.equal(state.world.day,2);
+    assert.equal(state.daySettlement?.planningState,"idle");
+    assert.equal(state.autoContinueDay,false);
+    assert.equal(state.remainingDays,undefined);
+    assert.equal(extra,0);
+    assert.equal((await api("return-title",{slot})).status,200);
+    assert.equal((await api("load",{slot})).status,200);
+    assert.equal(state.autoContinueDay,false);
+    assert.equal(state.remainingDays,undefined);
+    assert.equal(extra,0);
+    assert.equal((await api("return-title",{slot})).status,200);
+    assert.equal((await api("delete",{slot})).status,200);
+  },async(_bot,world)=>{
+    if(world.day>1)extra++;
+    return {nextWakeIn:120};
+  });
+});
+
 test("有限自动天数在清晨先扣减再存档，视觉设置随档恢复", async () => {
   await withServer(async (api,state)=>{
     const slot=nextSlot();
     assert.equal((await api("new",{slot,residents:residents(),driverMode:"fake",vision:true})).status,200);
-    assert.equal((await api("/api/day-settlement/settings",{autoContinueDay:true,remainingDays:10})).status,200);
+    const settings = (body:unknown)=>api("/api/day-settlement/settings",body);
+    assert.equal((await settings({autoContinueDay:true,remainingDays:0,autoPlanNextDay:true})).status,400);
+    assert.equal(state.autoPlanNextDay,false);
+    assert.equal((await settings({autoContinueDay:true})).data.autoPlanNextDay,true);
+    assert.equal((await settings({autoPlanNextDay:false})).data.autoPlanNextDay,false);
+    assert.equal((await settings({autoContinueDay:true,remainingDays:4})).data.autoPlanNextDay,false);
+    await settings({autoContinueDay:false});
+    assert.equal((await settings({autoContinueDay:true})).data.autoPlanNextDay,true);
+    assert.equal((await settings({autoContinueDay:false})).data.autoPlanNextDay,true);
+    await settings({autoContinueDay:true,remainingDays:10});
+    await settings({autoPlanNextDay:false});
     state.started=true;
     for(let i=0;i<2000 && state.world.day===1;i++) await state.world.step();
     const saved=(await api("export",{slot})).data.payload.world.townProfile;
@@ -417,6 +487,7 @@ test("有限自动天数在清晨先扣减再存档，视觉设置随档恢复",
     await api("return-title",{slot});
     assert.equal((await api("load",{slot})).status,200);
     assert.equal(state.remainingDays,9);
+    assert.equal(state.autoPlanNextDay,false);
     assert.equal(state.autoContinueDay,true);
     assert.equal(state.llmConfig.vision,true);
     await api("return-title",{slot});

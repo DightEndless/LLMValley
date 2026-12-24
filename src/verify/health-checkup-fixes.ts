@@ -199,6 +199,21 @@ test("金斯利只在农场断种时补种，背包满不占冷却", async () =>
   assert.equal(kindness(w,n,b),undefined);
 });
 
+test("nap refuses a shop and routes to a town bench before resting", () => {
+  const world = makeTestWorld();
+  const bot = world.bots.get("bot_1")!;
+  const plan = new ActionPlan(world.time);
+  const ctx = { world, bot, plan };
+  bot.energy = 70;
+  bot.position = {map:"in_shop_general", x:3, y:4};
+  assert.equal(executeTool(ctx,"nap",{}).ok,false);
+  assert.equal(plan.actions.length,0);
+  bot.position = {map:"town", x:28, y:22};
+  assert.ok(executeTool(ctx,"nap",{}).ok);
+  assert.deepEqual(plan.actions.map(a=>a.target),["bench","nap"]);
+  assert.equal(bot.energy,85);
+});
+
 test("daytime nap advances the plan without retiring or moving the world clock", () => {
   const world = makeTestWorld();
   const bot = world.bots.get("bot_1")!;
@@ -214,8 +229,9 @@ test("daytime nap advances the plan without retiring or moving the world clock",
   assert.equal(toolLook(ctx).now.time, start + 45);
   assert.equal(executeTool(ctx, "nap", {}).ok, false);
   assert.equal(plan.actions.length, 1);
-  const invalid = executeTool(ctx, "till", { area: "new", count: 9 });
-  assert.match(String(invalid.error), /1–8 格/);
+  const till = executeTool(ctx, "till", { area: "new", count: 9 });
+  assert.ok(till.ok,JSON.stringify(till));
+  assert.ok(plan.actions.length>1);
 });
 
 test("projected look sees the shopkeeper arrive before the actual clock advances", () => {
@@ -249,7 +265,7 @@ test("diary input keeps field names and real setbacks, not invalid arguments", a
   assert.doesNotMatch(facts, /count|till|4号田|eat/);
 });
 
-test("tool schemas cover 12 mine floors, 7-tier till/water, and full visit actions/params", () => {
+test("tool schemas cover mine routes, field limits and dream journals", () => {
   const byName = new Map(
     TOOL_SCHEMAS.map((s) => [
       s.function.name,
@@ -257,16 +273,20 @@ test("tool schemas cover 12 mine floors, 7-tier till/water, and full visit actio
     ]),
   );
 
-  assert.equal(byName.get("mine")?.properties.floor?.maximum, 12);
-  assert.equal(byName.get("till")?.properties.count?.maximum, 32);
-  assert.equal(byName.get("water")?.properties.count?.maximum, 34);
+  assert.deepEqual(byName.get("mine")?.properties.zone?.enum,["shallow"]);
+  assert.equal(byName.get("mine")?.properties.floor,undefined);
+  assert.equal(byName.get("till")?.properties.count?.maximum, 200);
+  assert.equal(byName.get("water")?.properties.count?.maximum, 200);
 
   const visitProps = byName.get("visit")?.properties;
   const actions = (visitProps?.action?.enum ?? []) as string[];
   for (const required of ["slaughter", "stock", "feed", "clean", "start", "plant", "fertilize", "appraise", "choose"]) {
     assert.ok(actions.includes(required), `visit.action missing ${required}`);
   }
-  assert.ok(visitProps?.floor, "visit missing floor property");
+  assert.equal(visitProps?.floor,undefined);
+  assert.equal(visitProps?.solo_ok,undefined);
+  assert.equal(visitProps?.memo?.maxLength,200);
+  assert.match(String(visitProps?.text?.description),/journal/);
   assert.ok(visitProps?.x && visitProps?.y, "visit missing x/y properties");
 });
 

@@ -147,6 +147,15 @@ test("WP05 居民支持跨图远程投递，canHear 仍准确区分同场听觉�
   b.position = { map: "house", x: 10, y: 8 };
   assert.equal(canHear(world, a.position, b, world.time), true);
   a.position = { map: "farm", x: 20, y: 12 };
+  b.position = {map:"farm", x:28, y:12};
+  assert.equal(canHear(world,a.position,b,world.time),true);
+  say(world,a,[b],"隔田喊话","eight");
+  assert.equal(world.townLife.threads.at(-1)?.id,"eight");
+  assert.ok(!world.townLife.threads.at(-1)?.turns.at(-1)?.remote);
+  b.position.x = 29;
+  assert.equal(canHear(world,a.position,b,world.time),false);
+  say(world,a,[b],"远一点","nine");
+  assert.equal(world.townLife.threads.at(-1)?.turns.at(-1)?.remote,true);
   b.position = { map: "town", x: 25, y: 12 };
   const walk: Action = { type: "go", startedAt: 360, until: 370, energyCost: 1,
     position: { ...a.position }, path: [{ ...a.position }, { map: "farm", x: 30, y: 12 }] };
@@ -176,6 +185,68 @@ test("WP05 浇水期间后台接话，行动队列、资源、生活唤醒原样
   assert.deepEqual([b.wallet, b.energy, b.hunger, b.hp, b.bag], resources);
   assert.equal(b.currentAction, water);
   assert.deepEqual(world.userChats, []);
+});
+
+test("散步途中只因来信接话，回复后沿原路继续", async () => {
+  let calls=0;
+  const world=fresh(async(bot,w,plan,ctx)=>{
+    calls++;
+    assert.equal(ctx.channel,"resident_social");
+    assert.ok(reply(bot,w,ctx).ok);
+    assert.deepEqual(plan.actions,[]);
+    return {};
+  });
+  const [a,b]=pair(world);
+  const walk=action(world,b,"leisure",60);
+  walk.target="散步";
+  const origin={...b.position};
+  walk.path=[origin,{...origin,x:origin.x+3},origin];
+  const before=structuredClone(walk);
+  say(world,a,[b]);
+  await through(world,361);
+  assert.equal(calls,1);
+  assert.deepEqual(b.currentAction,before);
+  assert.deepEqual(residentPosition(world,b,390),walk.path[1]);
+  assert.ok(!world.queue.some(e=>e.type==="resident_social"&&e.bot===b.id));
+});
+
+test("上一段活动收到的消息不打断新休闲",()=>{
+  const w=fresh(idle),[a,b]=pair(w);
+  say(w,a,[b]);
+  const messages=structuredClone(residentInbox(w,b.id));
+  w.time++;
+  const rest=action(w,b,"leisure",30);
+  rest.target="翻书";
+  const end=rest.until;
+  assert.ok(executeResidentSocialTool(w,b,messages,"queue_intent",
+    {thread_id:"thread_1",text:"去酒馆",leave_leisure:true}).ok);
+  assert.equal(rest.until,end);
+  assert.equal(w.townLife.socialIntents?.length,1);
+});
+
+for(const busy of [false,true]) test("散步改道读档，后续已有安排="+busy,async()=>{
+  const w=fresh(idle),[a,b]=pair(w);
+  const walk=action(w,b,"leisure",60);
+  walk.target="散步";
+  walk.path=[0,1,2,1,0].map(dx=>({...b.position,x:b.position.x+dx}));
+  const dest=walk.path[2]!;
+  if(busy){
+    const later=new ActionPlan(walk.until).push({type:"idle",minutes:15});
+    w.schedule({type:"action_done",bot:b.id,at:later.until,action:later});
+  }
+  w.schedule({type:"wakeup",bot:b.id,at:450});
+  w.time=380;
+  say(w,a,[b]);
+  const messages=residentInbox(w,b.id);
+  for(let i=0;i<2;i++)assert.ok(executeResidentSocialTool(w,b,messages,"queue_intent",
+    {thread_id:"thread_1",text:"去酒馆",leave_leisure:true}).ok);
+  const copy=new GameWorld(deserializeWorld(JSON.parse(JSON.stringify(serializeWorld(w)))),{agent:idle,lookaheadMinutes:0});
+  assert.deepEqual(copy.queue.filter(e=>e.type==="wakeup"&&e.bot===b.id).map(e=>e.at),[busy?450:390]);
+  assert.equal(copy.townLife.socialIntents?.length,1);
+  assert.deepEqual(residentPosition(copy,pair(copy)[1],390),dest);
+  await through(copy,391);
+  if(!busy)assert.deepEqual(pair(copy)[1].position,dest);
+  else assert.equal(pair(copy)[1].currentAction?.until,420);
 });
 
 test("WP05 专注锻造积压同线程消息合并，工作结束后才回应", async () => {

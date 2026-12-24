@@ -357,7 +357,13 @@ export function createVoxelTool(activity: string, style: VoxelStyleId, dynamicLi
   if (!act) return null;
 
   const p = new OutlinedVoxelPart(0.3);
-  if (act.includes("开垦") || act.includes("耕") || act.includes("锄")) {
+  if(act==="探林"){
+    p.box(0,3,0,1,9,1,0x895332);
+    p.box(0,6.4,0,1.6,2,2.6,0x48576b);
+    p.box(0,6.3,2,1.1,2.6,2,0x8296ab);
+    p.box(0,6.2,3.35,.8,3.5,1,0xd5e7ec);
+    p.box(0,4.7,0,1.2,.8,1.2,0xe2a452);
+  } else if (act.includes("开垦") || act.includes("耕") || act.includes("锄")) {
     // 木柄小锄头
     p.box(0, 3.0, 0, 1.0, 9.0, 1.0, 0x8f5b38);
     p.box(0, 7.2, 1.6, 2.8, 1.4, 3.8, 0x9aa4b2);

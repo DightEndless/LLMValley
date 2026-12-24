@@ -1,3 +1,5 @@
+import {designs,springHint,springOpen} from "./heritage.ts";
+import {nutrientHint} from "./tree-nutrients.ts";
 import {permissions} from "./tailoring.ts";
 import type { Bot, WeatherType } from "../types.ts";
 import { calendarSnapshot } from "./calendar.ts";
@@ -51,6 +53,12 @@ export function captureDayPrefix(bot: Bot, world: GameWorld): void {
   const cal = calendarSnapshot(world.day, world.time, world.townProfile?.initialSeason);
   const seasonName = SEASON_LABEL[world.season] ?? world.season;
   const townAffairs: string[] = [];
+  if(world.farmUpgrades.includes("house_upgrade"))townAffairs.push("木木木匠铺可定制赠礼：visit(place='农舍典藏',action='browse')。");
+  if(springOpen(world)&&designs.some(d=>!d.art&&world.townProjects.heritage?.[d.id]?.completedDay===undefined)){
+    if(world.day===world.townProjects.springDay)townAffairs.push("昨夜你梦见世界树。根须穿过岩层，沿着地下河，伸到了每一扇亮着灯的窗下。有人担心明天的天气，有人思念远方的亲人，还有个孩子想知道星星到底有多远。醒来时，枕边多了一片湿漉漉的金色树叶。或许该去世界树下看看了。");
+    townAffairs.push(springHint+" visit(place='万愿之泉',action='browse') 听听愿望。");
+  }
+  if((world.townProjects?.worldTree?.stage??0)>=7)townAffairs.push(nutrientHint(world.day));
   if (cal.festival) {
     townAffairs.push(`今日节日：「${cal.festival.name}」（${cal.festival.theme}，${cal.festival.hours} @ ${cal.festival.place}；可用 visit 参加或献礼）`);
   } else if (cal.upcomingFestival && cal.upcomingFestival.daysUntil <= 2) {
@@ -110,7 +118,7 @@ export function captureDayPrefix(bot: Bot, world: GameWorld): void {
     }
   }
   if (isMultiResidentWorld(world)) {
-    const upkeep = computeAutomationUpkeep(autoState);
+    const upkeep = computeAutomationUpkeep(autoState, world);
     const treasury = publicTreasuryBalance(world);
     if (upkeep > 0 && treasury < upkeep) {
       townAffairs.push(

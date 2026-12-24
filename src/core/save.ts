@@ -94,6 +94,7 @@ export interface SavePayload {
     seenNpcForms?: string[];
     marnieDailyStock?: World["marnieDailyStock"];
     wendyDailyOrders?: World["wendyDailyOrders"];
+    fishSpotCasts?: World["fishSpotCasts"];
   };
 }
 
@@ -139,6 +140,7 @@ export function serializeWorld(world: World, savedAt = Date.now()): SavePayload 
       seenNpcForms: [...(world.seenNpcForms ?? [])],
       ...(world.marnieDailyStock ? { marnieDailyStock: { ...world.marnieDailyStock } } : {}),
       ...(world.wendyDailyOrders ? { wendyDailyOrders: { ...world.wendyDailyOrders } } : {}),
+      ...(world.fishSpotCasts ? { fishSpotCasts: structuredClone(world.fishSpotCasts) } : {}),
     },
   };
 }
@@ -171,14 +173,14 @@ function restoreRequirement(req: NoticeRequirement): NoticeRequirement {
 }
 
 /** 旧农舍为 20×15；共享床位不动，只收拢新房间范围之外的旧坐标。 */
-function fitOldFarmhouse<P extends Position>(p: P): P {
-  const { width, height, door } = INTERIORS.house;
+function fitOldFarmhouse<P extends Position>(p: P,expanded=false): P {
+  const { width, height, door } = expanded ? INTERIORS.house.expanded! : INTERIORS.house;
   if (p.map !== "house" || (p.x < width && p.y < height)) return p;
   if (p.x === door.x && p.y >= height) return { ...p, ...door };
   return { ...p, x: Math.min(p.x, width - 2), y: Math.min(p.y, height - 2) };
 }
 
-function restoreAction<A extends { position?: Position; path?: Position[]; interaction?: Action["interaction"] }>(action: A): A {
+function restoreAction<A extends { position?: Position; path?: Position[]; interaction?: Action["interaction"] }>(action: A,expanded=false): A {
   const i = action.interaction;
   const interaction = i?.kind === "board-post" && i.requirement
     ? { ...i, requirement: restoreRequirement(i.requirement) }
@@ -187,16 +189,16 @@ function restoreAction<A extends { position?: Position; path?: Position[]; inter
       : i;
   return {
     ...action,
-    ...(action.position && { position: fitOldFarmhouse(action.position) }),
-    ...(action.path && { path: action.path.map(fitOldFarmhouse) }),
+    ...(action.position && { position: fitOldFarmhouse(action.position,expanded) }),
+    ...(action.path && { path: action.path.map(p=>fitOldFarmhouse(p,expanded)) }),
     ...(interaction && { interaction }),
   };
 }
 
 const LEGACY_LIVING_ROOM_X = new Set([6, 8, 10, 12]);
 
-function restoreBotPosition(worldTime: number, b: SerializedBot): Position {
-  const fitted = fitOldFarmhouse(b.position);
+function restoreBotPosition(worldTime: number, b: SerializedBot,expanded=false): Position {
+  const fitted = fitOldFarmhouse(b.position,expanded);
   if (
     worldTime % MINUTES_PER_DAY === DAY_START &&
     !b.currentAction &&
@@ -250,8 +252,8 @@ export function deserializeWorld(payload: SavePayload): World {
                 ),
               }
             : {}),
-          position: restoreBotPosition(w.time, b),
-          currentAction: b.currentAction && restoreAction(b.currentAction),
+          position: restoreBotPosition(w.time, b,w.farmUpgrades?.includes("house_upgrade")),
+          currentAction: b.currentAction && restoreAction(b.currentAction,w.farmUpgrades?.includes("house_upgrade")),
           bag: restoreItems(b.bag),
           ...(typeof b.bagCapacity === "number" && Number.isInteger(b.bagCapacity) && b.bagCapacity > 0
             ? { bagCapacity: b.bagCapacity }
@@ -279,7 +281,12 @@ export function deserializeWorld(payload: SavePayload): World {
           ...(b.medicineBuff && typeof b.medicineBuff === "object" ? { medicineBuff: { ...b.medicineBuff } } : {}),
           ...(Array.isArray(b.learnedRecipes) ? { learnedRecipes: [...new Set(b.learnedRecipes.filter((r): r is string => typeof r === "string"))] } : {}),
           ...(Array.isArray(b.unlockedWardrobe) ? { unlockedWardrobe: [...new Set(b.unlockedWardrobe.filter((k): k is string => typeof k === "string"))] } : {}),
+          ...(b.hoeByproductDaily && typeof b.hoeByproductDaily === "object" &&
+            typeof b.hoeByproductDaily.day === "number" && typeof b.hoeByproductDaily.count === "number"
+            ? { hoeByproductDaily: { day: b.hoeByproductDaily.day, count: Math.max(0, Math.floor(b.hoeByproductDaily.count)) } }
+            : {}),
           ...(b.lastMineReport && typeof b.lastMineReport === "object" ? { lastMineReport: structuredClone(b.lastMineReport) } : {}),
+          ...(Array.isArray(b.dreamRoute)?{dreamRoute:structuredClone(b.dreamRoute)}:{}),
           ...(b.research && typeof b.research === "object" ? { research: normalizeBotResearch(b.research) } : {}),
           // ★ 旧存档没有 appearance，这里补默认值并迁移版本
           appearance: migrateAppearance(b.appearance),
@@ -372,9 +379,20 @@ export function deserializeWorld(payload: SavePayload): World {
       : [],
     ...(w.marnieDailyStock && typeof w.marnieDailyStock === "object" ? { marnieDailyStock: { ...w.marnieDailyStock } } : {}),
     ...(w.wendyDailyOrders && typeof w.wendyDailyOrders === "object" ? { wendyDailyOrders: { ...w.wendyDailyOrders } } : {}),
+    ...(w.fishSpotCasts && typeof w.fishSpotCasts === "object" && !Array.isArray(w.fishSpotCasts)
+      ? {
+          fishSpotCasts: Object.fromEntries(
+            Object.entries(w.fishSpotCasts).flatMap(([spotId, entry]) =>
+              entry && typeof entry === "object" && typeof entry.day === "number" && typeof entry.casts === "number"
+                ? [[spotId, { day: entry.day, casts: Math.max(0, Math.floor(entry.casts)) }]]
+                : [],
+            ),
+          ),
+        }
+      : {}),
     queue: (w.queue ?? [])
       .filter((event) => (event.type !== "npc_schedule" && event.type !== "npc_arrive") || restored.has(event.npc))
-      .map((event) => event.type === "action_done" ? { ...event, action: restoreAction(event.action) } : event),
+      .map((event) => event.type === "action_done" ? { ...event, action: restoreAction(event.action,w.farmUpgrades?.includes("house_upgrade")) } : event),
     events: w.events,
     resourceTimeline: w.resourceTimeline ?? [],
     logs: [],

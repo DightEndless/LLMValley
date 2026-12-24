@@ -23,8 +23,17 @@ export const BREAD = { id: "bread", name: "面包", price: 20 } as const;
 
 import { kitchenShows } from "./kitchen-shows.ts";
 export const ITEMS: readonly CatalogItem[] = [
-  ...kitchenShows.map(({id,name,sellPrice,hungerGain,energyGain})=>({
-    id,name,sellPrice,hungerGain,energyGain,kind:"food" as const,homemade:true
+  { id:"pea_shoot", name:"豌豆苗", kind:"crop", sellPrice:8, hungerGain:10, energyGain:5 },
+  { id:"water_spinach", name:"空心菜", kind:"crop", sellPrice:12, hungerGain:14, energyGain:8 },
+  { id:"lettuce", name:"生菜", kind:"crop", sellPrice:12, hungerGain:16, energyGain:6 },
+  { id:"clam", name:"蛤蜊", kind:"material", sellPrice:16, aliases:["花蛤"] },
+  { id:"sea_crab", name:"海蟹", kind:"material", sellPrice:32, aliases:["螃蟹"] },
+  { id:"steamed_clams", name:"清蒸蛤蜊", kind:"food", sellPrice:42, hungerGain:38, energyGain:24, hpGain:12, homemade:true },
+  { id:"steamed_crab", name:"清蒸海蟹", kind:"food", sellPrice:48, hungerGain:42, energyGain:28, hpGain:18, homemade:true },
+  { id:"stir_greens", name:"清炒时蔬", kind:"food", sellPrice:24, hungerGain:36, energyGain:18, hpGain:8, homemade:true },
+  { id:"egg_drop_soup", name:"鲜蔬蛋花汤", kind:"food", sellPrice:60, hungerGain:52, energyGain:26, hpGain:22, homemade:true },
+  ...kitchenShows.map(({id,name,sellPrice,hungerGain,energyGain,hpGain})=>({
+    id,name,sellPrice,hungerGain,energyGain,hpGain,kind:"food" as const,homemade:true
   })),
   { id: "keepsake_toby", name: "托比手绘的面包店地图", kind: "material", sellPrice: 0 },
   { id: "keepsake_belle", name: "贝儿的月牙纹贝壳", kind: "material", sellPrice: 0 },
@@ -59,9 +68,9 @@ export const ITEMS: readonly CatalogItem[] = [
   { id: "copper_ore", name: "铜矿石", kind: "mineral", sellPrice: 18, aliases: ["铜矿"] },
   { id: "iron_ore", name: "铁矿石", kind: "mineral", sellPrice: 28, aliases: ["铁矿"] },
   { id: "gold_ore", name: "金矿石", kind: "mineral", sellPrice: 75, aliases: ["金矿"] },
-  { id: "deep_sea_ore", name: "深海原矿", kind: "mineral", sellPrice: 95, aliases: ["深海矿"] },
-  { id: "obsidian_ore", name: "黑曜石", kind: "mineral", sellPrice: 180, aliases: ["黑曜石矿", "T5矿"] },
-  { id: "lumen_ore", name: "辉石", kind: "mineral", sellPrice: 320, aliases: ["辉石矿", "T6矿"] },
+  { id: "deep_sea_ore", name: "深海原矿", kind: "mineral", sellPrice: 85, aliases: ["深海矿"] },
+  { id: "obsidian_ore", name: "黑曜石", kind: "mineral", sellPrice: 140, aliases: ["黑曜石矿", "T5矿"] },
+  { id: "lumen_ore", name: "辉石", kind: "mineral", sellPrice: 240, aliases: ["辉石矿", "T6矿"] },
   { id: "quartz", name: "石英", kind: "mineral", sellPrice: 42 },
   // 加工机器成品（不设 shop 字段，避免影响商店菜单）
   { id: "copper_bar", name: "铜锭", kind: "material", sellPrice: 115 },
@@ -139,6 +148,14 @@ export const ITEMS: readonly CatalogItem[] = [
   { id: "cheese_gratin", name: "奶酪焗时蔬", kind: "food", sellPrice: 145, hungerGain: 62, energyGain: 42, hpGain: 52, homemade: true },
   { id: "cream_fish_soup", name: "奶香海鲜浓汤", kind: "food", sellPrice: 170, hungerGain: 72, energyGain: 50, hpGain: 60, homemade: true },
   // 矿洞魔物战利品与底层 BOSS 线索物（不设 shop 字段，避免影响商店菜单）
+  { id: "hard_carapace", name: "坚硬甲壳", kind: "material", sellPrice: 32 },
+  { id: "monster_wing", name: "魔物薄翼", kind: "material", sellPrice: 38 },
+  { id: "glow_gland", name: "发光腺体", kind: "material", sellPrice: 48 },
+  { id: "monster_essence", name: "魔物精华", kind: "material", sellPrice: 180 },
+  { id: "repellent_incense", name: "驱兽香", kind: "material", sellPrice: 30 },
+  { id: "return_rope", name: "回程绳", kind: "material", sellPrice: 50 },
+  { id: "rock_breaker_pack", name: "破岩包", kind: "material", sellPrice: 40 },
+  { id: "agility_tonic", name: "轻身药剂", kind: "food", sellPrice: 75, hungerGain: 0, energyGain: 0, hpGain: 0 },
   { id: "slime_gel", name: "矿洞凝胶", kind: "material", sellPrice: 24 },
   { id: "crystal_shard", name: "寒晶碎片", kind: "mineral", sellPrice: 55 },
   { id: "obsidian_core", name: "热泉矿核", kind: "mineral", sellPrice: 120, aliases: ["黑曜石核"] },
@@ -171,9 +188,10 @@ export const ITEMS: readonly CatalogItem[] = [
   { id: "pear", name: "梨", kind: "crop", sellPrice: 95, hungerGain: 18, energyGain: 12 },
   { id: "tangerine", name: "柑橘", kind: "crop", sellPrice: 92, hungerGain: 18, energyGain: 12 },
   // 树木专属肥料与世界树怪物掉落素材（待世界树中空塔补齐获取途径）
-  { id: "root_dew", name: "树根润露", kind: "material", sellPrice: 120, aliases: ["根窟润露"] },
-  { id: "world_tree_resin", name: "世界树树脂", kind: "material", sellPrice: 150, aliases: ["树灵树脂", "世界树素材"] },
-  { id: "lumen_feather", name: "辉光晶羽", kind: "material", sellPrice: 240, aliases: ["辉光羽核"] },
+  { id: "root_dew", name: "树根润露", kind: "material", sellPrice: 75, aliases: ["根窟润露"] },
+  { id: "world_tree_resin", name: "世界树树脂", kind: "material", sellPrice: 95, aliases: ["树灵树脂", "世界树素材"] },
+  { id: "meteor_wish", name: "流星之愿", kind: "material", sellPrice: 0 },
+  { id: "lumen_feather", name: "辉光晶羽", kind: "material", sellPrice: 150, aliases: ["辉光羽核"] },
   { id: "world_tree_catalyst", name: "树灵培育剂", kind: "material", sellPrice: 250, aliases: ["魔法培育素材", "世界树培育剂", "培育剂"] },
   { id: "tree_fert_basic", name: "初级树肥", kind: "material", sellPrice: 60 },
   { id: "tree_fert_high", name: "高级树肥", kind: "material", sellPrice: 140 },

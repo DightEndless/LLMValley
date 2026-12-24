@@ -191,7 +191,7 @@ export function createTown(input: unknown): { ok: true; world: World } | { ok: f
       for (const [key, field] of Object.entries(resident)) requireInput(field !== null, `residents[${index}].${key} 不能为 null`);
       return residentInput(resident, index);
     });
-    const state = makeWorld({ botPersona: { name: "小满", background: "", traits: [], speechStyle: "", likes: [], dislikes: [] } });
+    const state = makeWorld({ initialResidents: prepared.length, botPersona: { name: "小满", background: "", traits: [], speechStyle: "", likes: [], dislikes: [] } });
     state.townProfile = townProfile;
     state.season = townProfile.initialSeason;
     state.weather = rollDailyWeather(state.season, state.day);
@@ -202,6 +202,8 @@ export function createTown(input: unknown): { ok: true; world: World } | { ok: f
     const starters = seasonalStarters(state.season);
     const seedId = { spring: "parsnip", summer: "radish", autumn: "bok_choy", winter: "winter_turnip" }[state.season];
     const seed = starters.find(c => c.id === seedId);
+    const quickId = { spring: "pea_shoot", summer: "water_spinach", autumn: "lettuce", winter: null }[state.season];
+    const quick = starters.find(c => c.id === quickId);
     requireInput(seed !== undefined, "缺少当季起步种子");
     initialFarm(state, townProfile.initialFields, starters);
     const game = new GameWorld(state, { agent: async () => ({}), lookaheadMinutes: 0 });
@@ -223,6 +225,7 @@ export function createTown(input: unknown): { ok: true; world: World } | { ok: f
         created.bot.modelPresetId = resident.modelPresetId.trim();
       }
       created.bot.bag = [{ id: seed.id, name: seed.seedName, kind: "seed", count: 6 }, starterFood()];
+      if (quick) created.bot.bag.push({ id: quick.id, name: quick.seedName, kind: "seed", count: 6 });
     }
     // 只返回数据，不把 GameWorld 的调度器、闭包或模型入口交给调用者；深拷贝也隔离 catalog/输入引用。
     return { ok: true, world: structuredClone({ ...state, bots: game.bots, farm: game.farm, townLife: game.townLife,

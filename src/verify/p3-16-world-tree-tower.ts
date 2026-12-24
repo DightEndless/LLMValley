@@ -11,12 +11,10 @@ import {
   CATALYST_EXCHANGE_COST,
   WORLD_TREE_MONSTERS,
   WORLD_TREE_POS,
-  previewWorldTreeFloor,
-  worldTreeFloorDef,
-  worldTreeMaxFloorForStage,
   worldTreeNurtureCost,
   worldTreeSkillsForStage,
 } from "../core/world-tree.ts";
+import { chooseDream } from "../core/tree-dream.ts";
 import { makeWorld } from "../data/init-world.ts";
 import { catalogItem, itemStack } from "../data/items.ts";
 import { townPlaces } from "../data/town.ts";
@@ -145,7 +143,7 @@ test("奇异种子鉴定前置、巡林员叶琳培育剂兑换、世界树种�
   assert.equal((toRenderWorld(world).townProjects.worldTree as { stage?: number }).stage, 5);
 });
 
-test("中空塔三段生态、V7 怪物回放与掉落、4–6 阶铁匠工具/装备及存档兼容", async () => {
+test("世界树生态、年轮之梦实物结算、铁匠工具装备及存档", async () => {
   // 检查 3 大生态区与 V7 期望的 9 个怪物 ID、BOSS ×3 掉落
   const monsterIds = new Set(WORLD_TREE_MONSTERS.map((m) => m.id));
   for (const id of [
@@ -161,14 +159,16 @@ test("中空塔三段生态、V7 怪物回放与掉落、4–6 阶铁匠工具/�
   ]) {
     assert.ok(monsterIds.has(id), `缺少 V7 世界树怪物 ID: ${id}`);
   }
-  assert.equal(worldTreeMaxFloorForStage(2), 4);
-  assert.equal(worldTreeMaxFloorForStage(3), 8);
-  assert.equal(worldTreeMaxFloorForStage(4), 12);
-  assert.equal(worldTreeMaxFloorForStage(5), 15);
-  assert.equal(worldTreeFloorDef(4)?.bossId, "boss_tide_root");
-  assert.equal(worldTreeFloorDef(8)?.bossId, "boss_ancient_stag");
-  assert.equal(worldTreeFloorDef(12)?.bossId, "boss_canopy_spirit");
-  assert.equal(worldTreeFloorDef(13)?.zone, "世界树·云端树冠");
+  for (const stage of [2,3,4,5]) {
+    const farm = freshWorld();
+    farm.townProjects.worldTree = { planted:true, stage, totalNurtures:stage };
+    const resident = farm.bots.get("bot_1")!;
+    resident.position = {...WORLD_TREE_POS};
+    assert.ok(chooseDream(farm,resident,farm.day+":enter"));
+    const paths = farm.townProjects.worldTree.dream!.run!.paths.flat();
+    assert.ok(paths.some(node=>node.enemy==="boss_ancient_stag"));
+    assert.equal(paths.some(node=>node.enemy==="boss_canopy_spirit"),stage>=4);
+  }
 
   const world = freshWorld();
   const bot = world.bots.get("bot_1")!;
@@ -210,67 +210,14 @@ test("中空塔三段生态、V7 怪物回放与掉落、4–6 阶铁匠工具/�
   }
   assert.match(String(executeTool(ctxOf(world), "visit", { place: "白石铁艺", action: "upgrade", item: "weapon" }).error), /6 级/);
 
-  // 激活世界树至第 5 阶（开放 1–15 层）并验证层数门槛与确定性推塔
+  // 五阶可通过古鹿进入云冠，不能直接指定楼层。
   const tp = ensureTownProjects(world);
   tp.libraryAppraisals = ["strange_seed"];
   tp.worldTree = { planted: true, stage: 5, plantedDay: 1, totalNurtures: 5 };
   bot.position = { ...WORLD_TREE_POS };
 
-  // 顺序解锁拦截（未通 1 层不可直跳 2 层）
-  assert.equal(executeTool(ctxOf(world), "visit", { place: "世界树", action: "gather", floor: 2 }).ok, false);
-
-  // 逐层开放并实测 F1（根窟）、F5（树心）、F12（树冠 BOSS）、F13（无限穹顶）
-  for (const [floor, expectedZone] of [
-    [1, "世界树·浸水根窟"],
-    [5, "世界树·古木树心"],
-    [12, "世界树·云端树冠"],
-    [13, "世界树·云端树冠"],
-  ] as const) {
-    bot.hp = 100;
-    bot.energy = 100;
-    bot.maxTreeFloor = floor - 1;
-    const expected = previewWorldTreeFloor(bot, floor, world.day, 5);
-    assert.equal(expected.predictedVictory, true);
-    const ctx = ctxOf(world);
-    const climb = executeTool(ctx, "visit", { place: "世界树", action: "gather", floor });
-    assert.equal(climb.ok, true);
-    assert.equal(climb.预计扣血, expected.predictedHpLoss);
-    const planned = ctx.plan.actions.at(-1)!;
-    if (floor === 5) {
-      // 旧版攀塔中途存档可能夹带同层矿洞的预演，不能据此发放掉落。
-      planned.args!._preResolved = { report: { zone: "矿洞", floor, hpAfter: 1 } };
-    }
-    await finishAction(world, planned);
-
-    assert.equal(bot.hp, expected.predictedHpAfter);
-    assert.equal(bot.maxTreeFloor, floor);
-    assert.equal(bot.lastMineReport?.floor, floor);
-    assert.equal(bot.lastMineReport?.zone, expectedZone);
-    assert.equal(bot.lastMineReport?.totalHpLost, expected.predictedHpLoss);
-    assert.ok((bot.lastMineReport?.playback?.length ?? 0) > 0);
-  }
-
-  // 检查 F12 BOSS 掉落 3 份辉光晶羽、以及黑曜石/辉石掉落与图鉴解锁
-  const f12Boss = previewWorldTreeFloor(bot, 12, world.day, 5).monsters.find((m) => m.isBoss);
-  assert.equal(f12Boss?.id, "boss_canopy_spirit");
-  assert.equal(f12Boss?.dropId, "lumen_feather");
-  assert.equal(f12Boss?.dropCount, 3);
-  assert.ok(bot.bag.some((i) => i.id === "obsidian_ore"));
-  assert.ok(bot.bag.some((i) => i.id === "lumen_ore"));
-  assert.ok(world.compendium?.discovered?.includes("obsidian_ore"));
-  assert.ok(world.compendium?.discovered?.includes("lumen_ore"));
-
-  // 镐级不足拦截校验（降回 5 级镐不可打 F9）
-  bot.tools.pickaxe = 5;
-  bot.hp = 100;
-  bot.energy = 100;
-  const lowPick = executeTool(ctxOf(world), "visit", { place: "世界树", action: "gather", floor: 9 });
-  assert.equal(lowPick.ok, false);
-  assert.match(String(lowPick.error), /6 级镐/);
-
-  // 存档序列化/反序列化保留世界树与 maxTreeFloor
-  const saved = serializeWorld(world);
-  const loaded = deserializeWorld(saved);
+  assert.equal(executeTool(ctxOf(world), "visit", {place:"世界树",action:"gather",floor:2}).ok,false);
+  const loaded = deserializeWorld(serializeWorld(world));
   assert.deepEqual(loaded.townProjects?.worldTree, world.townProjects?.worldTree);
-  assert.equal(loaded.bots.get("bot_1")?.maxTreeFloor, 13);
+  assert.equal(loaded.townProjects?.worldTree?.dream?.run,undefined);
 });

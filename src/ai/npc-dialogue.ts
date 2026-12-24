@@ -16,7 +16,6 @@ import { FISH } from "../data/fish.ts";
 import { shopMenu, type ItemShop } from "../data/items.ts";
 import { RESOURCE_NODES } from "../data/uplands.ts";
 import { MACHINE_RECIPES } from "../core/crafting.ts";
-import { MINE_FLOORS } from "../core/mine.ts";
 import { townProjectsSummary } from "../core/town-projects.ts";
 import { DEFAULT_NPC_MAX_TOKENS, type AppConfig } from "../config.ts";
 import { makeLLMCaller, type LLMCaller, type LLMConfig } from "./llm.ts";
@@ -85,6 +84,7 @@ export function resolveNpcDialogueCaller(config: AppConfig["llm"]): LLMCaller & 
           model: preset.model,
           maxTokens: preset.maxTokens ?? DEFAULT_NPC_MAX_TOKENS,
           reasoningEffort: preset.reasoningEffort ?? "low",
+          network:preset.network,
         }));
       }
     }
@@ -233,12 +233,7 @@ function buildDynamicRoleData(world: GameWorld, npc: NpcState): string[] {
     const shopLine = formatShopBrief("shop_flower", "语花花礼与花茶");
     if (shopLine) lines.push(shopLine);
   } else if (npc.id === "npc_05") {
-    const floorBands = [
-      `1–4层（浅层）：${MINE_FLOORS.slice(0, 4).map((f) => f.name).join("/")}`,
-      `5–8层（中层）：${MINE_FLOORS.slice(4, 8).map((f) => f.name).join("/")}`,
-      `9–12层（深层海底热泉）：${MINE_FLOORS.slice(8, 12).map((f) => f.name).join("/")}`,
-    ];
-    lines.push(`后山矿洞共 ${MINE_FLOORS.length} 层：${floorBands.join("；")}。`);
+    lines.push("后山矿区五天改道，打败守卫的区域次晨提前改道。浅岩找铜，幽蓝找铁，海底热泉找金。带镐到值班室免费领旧剑和矿灯，三级镐和本人上一区守关胜利才能换乘。");
     const furnace = MACHINE_RECIPES.find((r) => r.kind === "furnace");
     if (furnace) {
       const mats = furnace.ingredients.map((i) => `${i.label}×${i.count}`).join("+");
@@ -287,9 +282,12 @@ function buildDynamicRoleData(world: GameWorld, npc: NpcState): string[] {
   return lines;
 }
 
+import { designs } from "../core/heritage.ts";
 function buildNpcGroundTruthKnowledge(world: GameWorld, npc: NpcState): string[] {
   const roleFacts = NPC_ROLE_GROUND_TRUTH[npc.id] ?? [];
   const dynamicFacts = buildDynamicRoleData(world, npc);
+  for(const d of designs)if(!d.art&&world.townProjects.heritage?.[d.id]?.completedDay!==undefined)
+    dynamicFacts.push("居民共建已落成："+d.name+"。"+d.story);
   return [...roleFacts, ...dynamicFacts, ...TOWN_COMMON_GROUND_TRUTH.filter((_,i) =>
     i === 1 || (i === 0 ? npc.id === "npc_06" : npc.id === "npc_11"))];
 }

@@ -1,4 +1,5 @@
 import { createResidentPreview } from "./resident-preview.ts";
+import { newerRelease, releasePage } from "./release-check.ts";
 import { createTownWizard, type TownWizard } from "./town-wizard.ts";
 import { createTownDraft } from "./town-draft.ts";
 import { createSaveManager, saveCard } from "./title-saves.ts";
@@ -6,7 +7,7 @@ import { enteredSlot, parseSaves, readableSaveError, requestSaveApi, type TitleS
 import { button, el, focusHeading, heading } from "./title-dom.ts";
 
 // Kept in sync with package.json by title-screen.test.ts; browser modules do not fetch project files.
-export const TITLE_VERSION = "0.1.1";
+export const TITLE_VERSION = "0.2.0";
 export interface TitleScreenOptions {
   root: HTMLElement;
   apiFetch: typeof fetch;
@@ -27,6 +28,32 @@ export interface TitleScreen {
 export function createTitleScreen(options: TitleScreenOptions): TitleScreen {
   const { root, apiFetch } = options;
   const lifetime = new AbortController();
+  let latestRelease="", checked=false, checking=false, confirmed=false, failure="";
+  const nativeApp=!!document.documentElement.dataset.valleyAndroid ||
+    ("chrome" in window && "webview" in (window.chrome as object));
+  function paintUpdate(){
+    const about=content.querySelector<HTMLElement>('[data-title-action="about"]');
+    if(about)about.textContent=latestRelease?"发现新版 v"+latestRelease:"关于游戏";
+    const status=content.querySelector<HTMLElement>("[data-release-status]");
+    if(status)status.textContent=checking?"正在检查…":failure||
+      (latestRelease?"发现新版 v"+latestRelease:confirmed?"暂无新版本":"");
+    const visit=content.querySelector<HTMLElement>("[data-release-visit]");
+    if(visit)visit.hidden=!latestRelease&&!failure;
+    const retry=content.querySelector<HTMLButtonElement>("[data-release-check]");
+    if(retry)retry.disabled=checking;
+  }
+  async function checkUpdate(manual=false){
+    if(checking || (!manual && checked))return;
+    checking=true; failure=""; paintUpdate();
+    try{latestRelease=await newerRelease(TITLE_VERSION);confirmed=true;}
+    catch(e){
+      if(manual)failure=e instanceof Error && e.name==="Error"?e.message:"无法连接 GitHub，请稍后再试";
+      else return;
+    }finally{
+      checking=false; checked=true;
+      if(!lifetime.signal.aborted)paintUpdate();
+    }
+  }
   const preview = createResidentPreview();
   const previous = { hidden: root.hidden, role: root.getAttribute("role"), label: root.getAttribute("aria-label") };
   root.classList.add("lv-title-root"); root.hidden = true;
@@ -209,6 +236,14 @@ export function createTitleScreen(options: TitleScreenOptions): TitleScreen {
     const tools = el("nav", "", "lv-home-tools");
     tools.setAttribute("aria-label", "存档与设置");
     tools.append(saveButton, settings, about);
+    if(document.documentElement.dataset.valleyAndroid){
+      const scan=button("扫码连接电脑",()=>{
+        const open=(window as Window & {valleyScan?:()=>void}).valleyScan;
+        if(open)open();else window.alert("正在初始化，请稍后再试。");
+      });
+      scan.dataset.titleAction="scan";
+      tools.append(scan);
+    }
     if (options.onConnect) {
       const connect = button("连接服务器", options.onConnect);
       connect.dataset.titleAction = "connect";
@@ -218,12 +253,23 @@ export function createTitleScreen(options: TitleScreenOptions): TitleScreen {
     board.append(menu, tools);
     if (latest) board.append(el("p", "快速体验另建模拟存档，不影响原来的小镇。", "lv-hint"));
     content.append(board);
+    paintUpdate();
+    if(nativeApp)void checkUpdate();
     if (focus) focusHeading(content);
     else if (focusKey) content.querySelector<HTMLElement>(`[data-title-action="${focusKey}"]`)?.focus();
   }
   function renderAbout(): void {
     content.append(heading("关于游戏"), el("p", `AI-Town-World / 拉拉米山谷 · v${TITLE_VERSION}`));
     const facts = el("div", "", "lv-credits");
+    const status=el("p",""); status.dataset.releaseStatus=""; status.setAttribute("role","status");
+    const check=button("检查更新",()=>void checkUpdate(true)); check.dataset.releaseCheck="";
+    const visit=button("前往 GitHub 发布页",()=>{
+      if(nativeApp)location.assign(releasePage);
+      else window.open(releasePage,"_blank","noopener,noreferrer");
+    });
+    visit.dataset.releaseVisit="";
+    content.append(status,check,visit);
+    paintUpdate();
     facts.append(el("h3", "项目与素材"), el("p", "作者：陸空晴白　·　项目许可：MITNC-1.0（MIT + NO CLAUDE）。"), el("p", "三维渲染：Three.js，Copyright 2010–2024 Three.js Authors，MIT。"), el("p", "界面字体：Fusion Pixel / Warm Town HUD，Copyright 2019–2025 Lee Minseo；SIL Open Font License 1.1，许可见 assets/fonts/fusion-pixel-LICENSE.txt。"));
     facts.append(el("h3", "操作速览"), el("p", "Tab / Shift+Tab 移动焦点；Enter 确认按钮；试衣间左右拖动或 ← / → 旋转，Home 复位；Escape 返回标题并保留建档草稿。游戏内 H 可切换纯观景界面。"), el("h3", "模型连接"), el("p", "模拟模式无需 API 密钥。AI 模式会调用已配置的模型，可能产生费用。"));
     content.append(facts, button("返回标题", () => go("home"))); focusHeading(content);

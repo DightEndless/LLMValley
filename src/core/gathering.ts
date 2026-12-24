@@ -2,14 +2,14 @@ import type { Bot, Item } from "../types.ts";
 import { resourceItem } from "../data/items.ts";
 import type { ResourceNode } from "../data/uplands.ts";
 import { miningYieldMultiplier } from "./research.ts";
-import { toolLevel } from "./tool-levels.ts";
+import { axeSpec, pickaxeSpec, toolLevel } from "./tool-levels.ts";
 
 export function gatheringToolBonus(bot: Bot, node: ResourceNode): number {
-  const pickaxe = toolLevel(bot, "pickaxe");
-  const axe = toolLevel(bot, "axe");
-  if (node.item.kind === "mineral" && pickaxe >= 2) return pickaxe - 1;
-  if (node.item.id === "stone" && pickaxe >= 2) return (pickaxe - 1) * 3;
-  if (node.item.id === "wood" && axe >= 2) return (axe - 1) * 4;
+  const pickaxe = pickaxeSpec(toolLevel(bot, "pickaxe"));
+  const axe = axeSpec(toolLevel(bot, "axe"));
+  if (node.item.kind === "mineral") return pickaxe.openMineralBonus;
+  if (node.item.id === "stone") return pickaxe.openStoneBonus;
+  if (node.item.id === "wood") return axe.forestWoodBonus;
   return 0;
 }
 

@@ -178,7 +178,7 @@ function base(server: Server) {
 async function mockProvider(takeSnapshot = false) {
   const requests: Array<{ path: string; body: any }> = [];
   const server = createServer(async (req, res) => {
-    const path = req.url ?? "";
+    const path = (req.url ?? "").replace(":streamGenerateContent?alt=sse",":generateContent");
     const protocol = (Object.keys(routes) as LLMProtocol[]).find((name) => routes[name] === path);
     if (!protocol) return void res.writeHead(404).end();
     req.setEncoding("utf8");
@@ -187,6 +187,35 @@ async function mockProvider(takeSnapshot = false) {
     const body = JSON.parse(payload);
     requests.push({ path, body });
     const see = takeSnapshot && !body.messages.some((m: ChatMessage) => m.role === "tool");
+    if(body.stream&&(protocol==="openai"||protocol==="anthropic")){
+      const item={type:"message",role:"assistant",id:"msg_1",content:[]};
+      const events=protocol==="openai"?[
+        {type:"response.created",response:{id:"r",model:"town-test",created_at:1}},
+        {type:"response.output_item.added",output_index:0,item},
+        {type:"response.output_text.delta",output_index:0,item_id:item.id,content_index:0,delta:"OK",logprobs:[]},
+        {type:"response.output_item.done",output_index:0,item:{...item,content:[{type:"output_text",text:"OK",annotations:[]}]}},
+        {type:"response.completed",response:{...reply(protocol,false),incomplete_details:null}}
+      ]:[
+        {type:"message_start",message:{...reply(protocol,false),content:[],stop_reason:null}},
+        {type:"content_block_start",index:0,content_block:{type:"text",text:""}},
+        {type:"content_block_delta",index:0,delta:{type:"text_delta",text:"OK"}},
+        {type:"content_block_stop",index:0},
+        {type:"message_delta",delta:{stop_reason:"end_turn",stop_sequence:null},usage:{output_tokens:3}},
+        {type:"message_stop"}
+      ];
+      res.writeHead(200,{"content-type":"text/event-stream"}).end(events.map(e=>"data: "+JSON.stringify(e)+"\n\n").join(""));
+      return;
+    }
+    if(protocol==="openai-compatible"&&body.stream){
+      const delta=see?{tool_calls:[{index:0,id:"see_1",type:"function",function:{name:"see",arguments:"{}"}}]}:{content:"OK"};
+      const chunk={choices:[{index:0,delta,finish_reason:see?"tool_calls":"stop"}]};
+      res.writeHead(200,{"content-type":"text/event-stream"}).end("data: "+JSON.stringify(chunk)+"\n\ndata: [DONE]\n\n");
+      return;
+    }
+    if(protocol==="google"&&req.url?.includes("streamGenerateContent")){
+      res.writeHead(200,{"content-type":"text/event-stream"}).end("data: "+JSON.stringify(reply(protocol,false))+"\n\n");
+      return;
+    }
     res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify(reply(protocol, see)));
   });
   server.listen(0, "127.0.0.1");

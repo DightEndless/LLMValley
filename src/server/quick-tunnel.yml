@@ -1,0 +1,2 @@
+# Ignore unrelated ingress rules from the user's named tunnels.
+no-autoupdate: true

@@ -13,6 +13,7 @@ import * as THREE from "../../vendor/three.module.min.js";
 import { VoxelBuilder, seededRand, pick } from "../../engine/voxel-builder.ts";
 
 export interface WorldTreeHandle {
+  updateCrown?: (time:number,night:number)=>void;
   group: THREE.Group;
   motes: Array<{ mesh: THREE.Mesh; baseX: number; baseY: number; baseZ: number; phase: number; speed: number }>;
 }
@@ -25,7 +26,7 @@ const LEAF_MID = [0x3d8a4b, 0x4a9c54, 0x357d42];
 const LEAF_LIGHT = [0x6dbf65, 0x8ad472, 0xb8e67e];
 const GOLD_LEAF = [0xd9e874, 0xf2df72, 0xa8e06c];
 
-export function buildWorldTreeMesh(stage = 3, season = "spring"): WorldTreeHandle {
+export function buildWorldTreeMesh(stage = 3, season = "spring", victory?:{souvenir?:string}): WorldTreeHandle {
   const group = new THREE.Group();
   group.name = `world-tree:stage-${stage}`;
 
@@ -152,6 +153,47 @@ export function buildWorldTreeMesh(stage = 3, season = "spring"): WorldTreeHandl
 
   // 4. 粗壮外展主枝干（支撑多层华盖）
   const canopyBaseY = trunkH - 0.4;
+  const stars = new THREE.Group();
+  if (victory) {
+    const dust = new VoxelBuilder();
+    for (let i=0;i<144;i++) {
+      const angle=i*2.4, radius=5.1+Math.sin(i*13)*.65;
+      const x=Math.cos(angle)*radius,z=Math.sin(angle)*radius;
+      const y=1.5+Math.sin(angle)*1.75+Math.cos(i*11)*.55;
+      const size=i%12===0?.17:.065;
+      dust.block(x,y,z,size,size,size,i%3?0xffedaf:0x9eeaff);
+      if (i%12===0) {
+        dust.block(x+.055,y-.13,z+.055,.06,.43,.06,0xfffbe1);
+        dust.block(x-.09,y+.055,z+.055,.35,.06,.06,0xfffbe1);
+      }
+    }
+    stars.add(dust.toMesh({emissive:0xffe6af,emissiveIntensity:1.1}));
+    stars.position.y=canopyBaseY;
+    stars.visible=false;
+    group.add(stars);
+    if (victory.souvenir==="浮空庭灯") {
+      for (const side of [-1,1]) {
+        const x=side*2.8;
+        solidVb.block(x-.38,2.7,2,.76,.12,.76,0x35445d);
+        solidVb.block(x-.28,2.82,2.1,.56,.12,.56,0xb48153);
+        glowVb.block(x-.24,2.08,2.14,.48,.62,.48,0xffcd77);
+        solidVb.block(x-.3,1.98,2.08,.6,.1,.6,0x673c38);
+        solidVb.block(x-.055,1.66,2.325,.11,.32,.11,0xc44c44);
+        for(const dx of [-.24,.2]) solidVb.block(x+dx,2.08,2.62,.04,.62,.04,0x84442d);
+      }
+    } else if (victory.souvenir==="云海樱") {
+      for(let i=0;i<24;i++){
+        const a=i*2.4,r=i%3===0?3.65:4.72;
+        const x=r*Math.cos(a),z=r*Math.sin(a),y=canopyBaseY+(i%3===0?2.18:.86)+.48*Math.sin(i);
+        solidVb.block(x*.82-.62,y-.13,z*.82-.62,1.24,.42,1.24,0xa74e76);
+        solidVb.block(x-.42,y-.23,z-.36,.84,.25,.72,0xc35982);
+        solidVb.block(x-.3,y+.12,z-.6,.58,.36,1.2,0xff9ab9);
+        solidVb.block(x-.6,y,z-.5,1.2,.38,1,0xdb7399);
+        solidVb.block(x-.45,y+.38,z-.4,.9,.3,.8,0xffb6cb);
+        solidVb.block(x-.23,y+.68,z-.22,.46,.12,.44,0xffe1e1);
+      }
+    }
+  }
   for (let b = 0; b < 6; b++) {
     const ang = (b / 6) * Math.PI * 2 + 0.35;
     const dx = Math.cos(ang);
@@ -232,5 +274,9 @@ export function buildWorldTreeMesh(stage = 3, season = "spring"): WorldTreeHandl
     );
   }
 
-  return { group, motes };
+  return { group, motes, updateCrown(time,night){
+    stars.visible=!!victory && night>.12;
+    stars.rotation.y=time*.045;
+    stars.scale.setScalar(.88+.12*Math.min(1,night));
+  }};
 }

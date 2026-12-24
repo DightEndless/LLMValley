@@ -1,3 +1,4 @@
+import type { Leisure } from "./leisure-motion.ts";
 import type { Appearance } from "./skeleton.ts";
 import { bindFollow } from "./follow-motion.ts";
 import * as T from "../../vendor/three.module.min.js";
@@ -334,7 +335,75 @@ export function bindLocomotion(rig: VoxelHumanRig, gait: Gait) {
     grip(rig.armLGroup,left,task.l.position,task.root.scale.x);
     grip(rig.armRGroup,right,task.r.position,task.root.scale.x);
   }
-  return { pose, advance, life, profession, dispose() {
+  const reach = new T.Vector3();
+  function leisure(kind: Leisure, t:number, seat:number) {
+    const smooth = T.MathUtils.smoothstep;
+    const p = (t % 9.6)/9.6;
+    const hold = (a:number,b:number,c:number,d:number) =>
+      smooth(p,a,b) - smooth(p,c,d);
+    const glance = hold(.07,.22,.36,.51) - .7*hold(.58,.69,.83,.99);
+    const head = rig.headGroup.rotation, body = rig.torsoGroup.rotation;
+    head.y *= .18;
+    switch (kind) {
+      case "read":
+        // Dwell on the spread before the librarian's page turn.
+        profession("npc_07",3.6*(.28*smooth(p,0,.65)+.72*smooth(p,.65,1)));
+        head.y += .07*Math.sin(t*2.8);
+        break;
+      case "sea": {
+        const shade = hold(.03,.15,.47,.59);
+        head.y += .34*glance;
+        body.y += .13*glance;
+        head.x -= .08*shade;
+        rig.armRGroup.rotation.x -= 2.08*shade;
+        rig.armRGroup.rotation.z += .12*shade;
+        right.bend.rotation.x -= .69*shade;
+        break;
+      }
+      case "sun":
+        head.x -= .22;
+        body.x -= .08;
+        rig.armRGroup.rotation.z += .42+.17*Math.sin(t*.9);
+        if (!carried) rig.armLGroup.rotation.z -= .42+.17*Math.sin(t*.9);
+        return hold(.03,.08,.77,.82);
+      case "rain": {
+        const hand = hold(.12,.26,.54,.68);
+        head.z += .16;
+        head.x += .29*hand;
+        head.y += .21*hand;
+        grip(rig.armRGroup,right,reach.set(5,-7.9+4.6*hand,2+5.5*hand),armLength/9);
+        return hold(.7,.75,.94,.99);
+      }
+      case "stroll":
+        head.y += .39*glance;
+        head.x -= .09*Math.abs(glance);
+        break;
+      case "stars":
+        head.x -= .38+.1*glance;
+        head.y += .34*glance;
+        body.x -= .075;
+        rig.armRGroup.rotation.x += .32;
+        if (!carried) rig.armLGroup.rotation.x += .32;
+        break;
+      case "idle":
+      case "window":
+      case "sunset": {
+        const swing = seat*Math.sin(t*2.5)*(.11+.2*hold(.1,.23,.51,.72));
+        legL.bend.rotation.x += swing;
+        legR.bend.rotation.x -= swing;
+        head.y += kind === "window" ? .43+.17*glance : .1*glance;
+        head.x += kind === "idle" ? .19 : -.12;
+        head.z += kind === "idle" ? .16+.04*glance : -.045;
+        body.x += kind === "idle" ? .1 : -.06;
+        break;
+      }
+    }
+    return 0;
+  }
+  function supportHand(point:T.Vector3){
+    grip(rig.armLGroup,left,point,1);
+  }
+  return { pose, advance, life, profession, leisure, supportHand, dispose() {
     follow.dispose();
     for (const c of [left, right, legL, legR]) c.skeleton.dispose();
   }};

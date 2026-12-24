@@ -115,7 +115,7 @@ test("钓鱼失败不扣状态；合法计划包含跨图走路、用时、体�
   assert.deepEqual(bot.position, spotPosition(spot));
   assert.equal(fish?.target, spot.id);
   assert.deepEqual([walk?.type, fish?.type, fish?.until], ["go", "fish", world.time + minutes + 60]);
-  assert.equal(bot.energy, 100 - walk!.energyCost - 4.5);
+  assert.equal(bot.energy, 100 - walk!.energyCost - 9);
   assert.deepEqual(bot.bag, []);
   assert.deepEqual((executeTool(full, "look", {}).fishing_spots as Array<{ id: string }>).map(({ id }) => id), ["lake_pier", "north_bank"]);
 });

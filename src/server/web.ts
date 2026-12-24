@@ -12,7 +12,7 @@ import {designerRequest,pump} from "./designer.ts";
 
 import { randomUUID, timingSafeEqual } from "node:crypto";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
-import { phoneLink } from "./phone-link.ts";
+import { phoneLink, phoneStates } from "./phone-link.ts";
 import { readFile } from "node:fs/promises";
 import { diagnostics } from "./diagnostics.ts";
 import { stripTypeScriptTypes } from "node:module";
@@ -292,7 +292,7 @@ function residentPreset(config: RuntimeLLMConfig, bot: Pick<Bot, "id" | "modelPr
   if (!apiKey || (preset.protocol === "openai-compatible" && !baseURL)) return;
   return { protocol:preset.protocol, model:preset.model, apiKey, baseURL, id:preset.id,
     temperature:config.temperature, maxTokens:preset.maxTokens ?? config.maxTokens,
-    reasoningEffort:preset.reasoningEffort ?? config.reasoningEffort };
+    network:preset.network,reasoningEffort:preset.reasoningEffort ?? config.reasoningEffort };
 }
 
 export function chronicleRoute(config: RuntimeLLMConfig, bot: Bot) {
@@ -423,41 +423,59 @@ function buildWorld({ live, agent, load, hybrid, speed = DEFAULT_SPEED, startPau
       publishTimeline(session);
     }
   }
-  const npcCaller = () => {
+  let callSeq=0,roundSeq=0;
+  const npcCaller = (roundId?:number) => {
     const baseNpcLlm = llmConfig.mode !== "fake" && llmConfig.npcAiDialogue
       ? resolveNpcDialogueCaller({...llmConfig,npcPresetId:session.world.townProfile?.npcPresetId ?? llmConfig.npcPresetId}) : undefined;
     const npcDialogueLlm = baseNpcLlm
       ? (async (req) => {
           const startedAt = Date.now();
+          const trace={roundId,callId:++callSeq,kind:"npc",model:baseNpcLlm.model};
           try {
             reserveCall();
-            const res = await baseNpcLlm(req);
+            const res = await baseNpcLlm({...req,diagnose:event=>writeSessionLog({...event,...trace})});
             if (res.usage) recordUsage(res.usage);
             writeSessionLog({
-              type: "npc_llm_call", model: baseNpcLlm.model,
+              type: "npc_llm_call", ...trace,
               durationMs: Date.now() - startedAt,
               messages: sanitizeMessages(req.messages),
               response: { content: res.content, usage: res.usage },
             });
             return res;
           } catch (err) {
-            writeSessionLog({ type: "npc_llm_error", durationMs: Date.now() - startedAt, error: String(err) });
+            writeSessionLog({ type: "npc_llm_error", ...trace, durationMs: Date.now() - startedAt, error: String(err) });
             throw err;
           }
         }) as LLMCaller
       : undefined;
     return npcDialogueLlm;
   };
-  const activeRunner = () => {
+  const activeRunner = (kind:string) => {
+    const roundId=++roundSeq;
     const vision = llmConfig.vision === true;
     const proactive = llmConfig.proactiveChat !== false;
-    const npcDialogueLlm = npcCaller();
+    const npcDialogueLlm = npcCaller(roundId);
     const baseCaller = activeCallerRef.current;
     const loggedCaller: AgentCaller = llmConfig.mode === "fake"
       ? baseCaller
       : async (req, meta) => {
           const startedAt = Date.now();
           const resolved = resolveBotCaller(llmConfig, meta.bot, baseCaller);
+          const trace={roundId,callId:++callSeq,kind,botId:meta.bot.id,botName:meta.bot.name,model:resolved.model};
+          const view=!meta.chatOnly&&meta.world instanceof GameWorld?meta.world.expeditionViews.get(meta.bot.id):undefined;
+          if(view){
+            view.phase="等待响应";
+            view.summary=undefined;
+            req={...req,previewSummary:text=>{view.summary=text}};
+          }
+          req={...req,diagnose:event=>{
+            if(view){
+              const phases:Record<string,string>={headers:"已连接",retry:"重试中","reasoning-delta":"正在思考","tool-input-start":"正在选择行动","text-delta":"正在回复"};
+              const phase=phases[String(event.phase)];
+              if(phase)view.phase=phase;
+            }
+            writeSessionLog({...event,...trace});
+          }};
           const ticket = decisions.begin(meta.bot, meta.world, resolved.model, !!meta.chatOnly, meta.plan.cursor);
           if (meta.chatOnly) req = { ...req, previewReply: ticket.preview };
           try {
@@ -484,13 +502,10 @@ function buildWorld({ live, agent, load, hybrid, speed = DEFAULT_SPEED, startPau
               ? Math.round(((u.cachedPromptTokens ?? 0) / u.promptTokens) * 1000) / 10
               : 0;
             writeSessionLog({
-              type: "llm_call",
-              botId: meta.bot.id,
-              botName: meta.bot.name,
+              type: "llm_call",...trace,
               day: meta.world.day,
               gameTime: formatClock(meta.world.time),
               chatOnly: Boolean(meta.chatOnly),
-              model: resolved.model,
               protocol: resolved.protocol,
               presetId: resolved.presetId || undefined,
               durationMs: Date.now() - startedAt,
@@ -502,12 +517,9 @@ function buildWorld({ live, agent, load, hybrid, speed = DEFAULT_SPEED, startPau
           } catch (err) {
             ticket.failed();
             writeSessionLog({
-              type: "llm_error",
-              botId: meta.bot.id,
-              botName: meta.bot.name,
+              type: "llm_error",...trace,
               day: meta.world.day,
               gameTime: formatClock(meta.world.time),
-              model: resolved.model,
               durationMs: Date.now() - startedAt,
               error: String(err),
             });
@@ -530,8 +542,9 @@ function buildWorld({ live, agent, load, hybrid, speed = DEFAULT_SPEED, startPau
       onUsage: ({ usage }) => recordUsage(usage),
     });
   };
-  const routedAgent: AgentRunner = (...args) => activeRunner()(...args);
-  routedAgent.prepare = (...args) => activeRunner().prepare!(...args);
+  const routedAgent: AgentRunner = (...args) => activeRunner(args[3].chatOnly?"chat":"decision")(...args);
+  routedAgent.prepare = (...args) => activeRunner("prepare").prepare!(...args);
+  routedAgent.draft = (...args) => activeRunner("draft").draft!(...args);
   const computeLookaheadMinutes = (live: boolean, speed: number): number =>
     live ? Math.min(120, Math.max(30, Math.round(30 * speed))) : 0;
   const wrapWorld = (world: World) => new GameWorld(world, {
@@ -556,8 +569,10 @@ function buildWorld({ live, agent, load, hybrid, speed = DEFAULT_SPEED, startPau
       }
     },
     agent: agent ?? routedAgent,
+    onDecision:event=>writeSessionLog({...event,botName:world.bots.get(String(event.botId))?.name}),
     maxDay: 999,
-    lookaheadMinutes: computeLookaheadMinutes(llmConfig.mode !== "fake", DEFAULT_SPEED),
+    lookaheadMinutes: computeLookaheadMinutes(llmConfig.mode !== "fake", speed),
+    clockSpeed:speed,
     ...createResidentDiaryWriters({
       caller: id => {
         const bot = world.bots.get(id);
@@ -959,6 +974,7 @@ function sleep(ms: number): Promise<void> {
 // ---------- HTTP ----------
 
 function json(res: ServerResponse, data: unknown, code = 200): void {
+  if(code===200)data=phoneStates.get(res)?.(data)??data;
   const body = JSON.stringify(data);
   res.writeHead(code, {
     "content-type": "application/json; charset=utf-8",
@@ -994,7 +1010,7 @@ async function serveStatic(res: ServerResponse, urlPath: string): Promise<void> 
 
 const companionWorlds = new WeakMap<GameWorld, string>();
 function residentSummary(world: GameWorld, bot: Bot) {
-  return { id: bot.id, name: bot.name, housing: botHousing(bot).kind, homeAssignment: botHousing(bot), home: homePosition(bot),
+  return { id: bot.id, name: bot.name, housing: botHousing(bot).kind, homeAssignment: botHousing(bot), home: homePosition(bot,world.farmUpgrades.includes("house_upgrade")),
     position: renderPose(world, bot), appearance: bot.appearance };
 }
 
@@ -1033,6 +1049,7 @@ function replaceWorld(state: ServerState, world: GameWorld, slot: string): void 
   const days = world.townProfile?.remainingDays;
   state.remainingDays = days && Number.isSafeInteger(days) && days > 0 ? days : undefined;
   state.autoContinueDay = state.remainingDays !== undefined;
+  state.autoPlanNextDay = world.townProfile?.autoPlanNextDay ?? state.autoContinueDay;
   state.settlingNight = null;
   state.pendingHeartEvent = null;
   state.recentActions.length = 0;
@@ -1117,7 +1134,7 @@ async function handleLLMConfig(state: ServerState, req: IncomingMessage, res: Se
       return json(res, { ok: true, latencyMs: Math.round(performance.now() - start), reply: safeReply });
     } catch (error) {
       const status = error instanceof Error && /^LLM HTTP \d{3}$/.test(error.message) ? error.message : null;
-      return json(res, { ok: false, error: status ?? "模型连接测试失败，请检查服务地址、模型及凭据" });
+      return json(res, { ok: false, error: status ?? (config.network?.proxy?"代理连接测试失败，请检查代理端口和模型配置":"模型连接测试失败，请检查服务地址、模型及凭据") });
     }
   }
   const caller = callerFor(config);
@@ -1148,7 +1165,7 @@ async function handleLLMConfig(state: ServerState, req: IncomingMessage, res: Se
   }
   state.activeCallerRef.current = caller;
   state.live = config.mode !== "fake";
-  state.world.setLookaheadMinutes(state.live ? Math.min(120, Math.max(30, Math.round(30 * state.speed))) : 0);
+  state.world.setLookaheadMinutes(state.live ? Math.min(120, Math.max(30, Math.round(30 * state.speed))) : 0,{speed:state.speed});
   return json(res, llmConfigWithResidents(state, config));
 }
 
@@ -1177,7 +1194,9 @@ export async function delegateResident(state: ServerState, target:string, exe:st
       log("driver_stop",{status:native.status});
       native.stopped = true;
       runner?.close();
-      if (delegates.get(target) === native) world.setResidentDriver(target);
+      if (delegates.get(target) === native) {
+        world.setResidentDriver(target);
+      }
     }
   };
   delegates.set(target,native);
@@ -1194,7 +1213,9 @@ export async function delegateResident(state: ServerState, target:string, exe:st
     const slot = state.currentSlot;
     const started=Date.now();
     log("driver_wake",{ahead});
-    const draft: import("./resident-mcp.ts").DraftTurn = {ahead,compact,
+    const committed=Promise.withResolvers<void>();
+    const draft: import("./resident-mcp.ts").DraftTurn = {ahead,compact,agy:!!runner && !trial,
+      onCommitted:runner && !trial ? committed.resolve : undefined,
       context, proactive: () => state.llmConfig?.proactiveChat !== false,
       vision: state.llmConfig?.vision === true, npc: state.npcCaller?.(),
       trace:(action,result)=>log("driver_rehearsal",{action,result,ok:result.ok}),
@@ -1207,8 +1228,22 @@ export async function delegateResident(state: ServerState, target:string, exe:st
     endpoints.set("Bearer " + key,endpoint);
     native.used++;
     native.status = ahead ? "正在预想下一步" : "正在安排生活";
+    let failed=false;
     try {
-      await invoke(exe,url,key,signal,false,model);
+      if (runner) {
+        const prompt=compact && !trial ? (await import("./agy-turn.ts")).stagedPrompt : undefined;
+        const ending=runner.run(exe,url,key,signal,false,model,prompt,()=>{
+          if (draft.intent || native.stopped || signal.aborted || !state.started ||
+              state.world!==world || state.currentSlot!==slot || !state.running) return false;
+          log("driver_reminder",{durationMs:Date.now()-started});
+          return true;
+        });
+        await Promise.race([ending,committed.promise]);
+        if(draft.intent)void ending.catch(error=>log(signal.aborted?"driver_close_cancel":"driver_close_error",{
+          ahead,durationMs:Date.now()-started,
+          error:error instanceof Error ? error.message.replaceAll(key,"[redacted]").slice(0,180) : "AGY 收尾异常"
+        }));
+      } else await invoke(exe,url,key,signal,false,model);
       if (signal.aborted || native.stopped) return;
       if (!draft.intent) throw Error("未收到计划，请检查连接后重试");
       native.status = "计划已备好";
@@ -1216,12 +1251,13 @@ export async function delegateResident(state: ServerState, target:string, exe:st
       return draft.intent;
     } catch (error) {
       if (!signal.aborted) {
+        failed=true;
         native.status = error instanceof Error ? error.message : "客户端异常";
         native.stop();
       }
     } finally {
       endpoints.delete("Bearer " + key);
-      if(signal.aborted || !draft.intent) log(signal.aborted?"driver_cancel":"driver_error",{durationMs:Date.now()-started,status:native.status});
+      if(failed || signal.aborted || !draft.intent) log(failed?"driver_error":"driver_cancel",{durationMs:Date.now()-started,status:native.status});
       endpoint.close();
     }
   },trial ? undefined : async signal=>{
@@ -1509,6 +1545,10 @@ async function handle(
     return;
   }
 
+  if (p === "/api/item-notes" && req.method==="GET") {
+    const {itemNotes}=await import("../core/item-notes.ts");
+    return json(res,itemNotes());
+  }
   if (p === "/api/state") {
     if (!state) return json(res, { error: "世界还没开始" }, 503);
     if (url.searchParams.get("view") === "tray") {
@@ -1903,7 +1943,7 @@ async function handle(
   if (p === "/api/day-settlement/settings" && req.method === "POST") {
     const body = (await readJson(req)) as Record<string, unknown> | null;
     if (state) {
-      if (typeof body?.autoPlanNextDay === "boolean") state.autoPlanNextDay = body.autoPlanNextDay;
+      const enabling = body?.autoContinueDay === true && !state.autoContinueDay;
       if (typeof body?.autoContinueDay === "boolean") {
         const days = body.remainingDays;
         if (body.autoContinueDay && days !== undefined &&
@@ -1913,6 +1953,9 @@ async function handle(
         state.remainingDays = state.autoContinueDay && typeof days === "number" ? days : undefined;
         if (state.world.townProfile) state.world.townProfile.remainingDays = state.remainingDays;
       }
+      if (enabling) state.autoPlanNextDay = true;
+      else if (typeof body?.autoPlanNextDay === "boolean") state.autoPlanNextDay = body.autoPlanNextDay;
+      if (state.world.townProfile) state.world.townProfile.autoPlanNextDay = state.autoPlanNextDay;
       if ((state.autoPlanNextDay || state.autoContinueDay) && state.daySettlement?.planningState === "idle") {
         void runNextDayPlanning(state);
       }
@@ -1952,7 +1995,7 @@ async function handle(
     const v = Number(url.searchParams.get("value") ?? DEFAULT_SPEED);
     if (state && validSpeed(v)) {
       state.speed = v;
-      state.world.setLookaheadMinutes(state.live ? Math.min(120, Math.max(30, Math.round(30 * v))) : 0, { keepPrefetches: true });
+      state.world.setLookaheadMinutes(state.live ? Math.min(120, Math.max(30, Math.round(30 * v))) : 0, { keepPrefetches: true,speed:v });
       publishTimeline(state);
     }
     return json(res, { ok: true, speed: state?.speed ?? DEFAULT_SPEED });
@@ -2175,7 +2218,8 @@ async function handle(
     const baseURL = typeof body.baseURL === "string" ? body.baseURL.trim() : (matchedPreset?.baseURL ?? state.llmConfig.baseURL);
     const incomingKey = typeof body.apiKey === "string" ? body.apiKey.trim() : "";
     const apiKey = incomingKey || matchedPreset?.apiKey || state.llmConfig.apiKey || "";
-    const result = await fetchProviderModels({ protocol, baseURL, apiKey });
+    const network=body.network===undefined?(matchedPreset?matchedPreset.network:state.llmConfig.network):body.network;
+    const result = await fetchProviderModels({ protocol, baseURL, apiKey,network:network as RuntimeLLMConfig["network"] });
     return json(res, result, result.ok ? 200 : 200);
   }
 

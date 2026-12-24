@@ -42,9 +42,8 @@ export function mineMinerals(v:VoxelBuilder, glow:VoxelBuilder, mid:number, fros
 export function buildDiorama(group: THREE.Group, zone: MineZoneKey, theme: {
   floorA: number; floorB: number; rockDark: number; rockMid: number; rockLight: number;
   oreCol: number; glowCol: number; lightCol: number;
-}) {
+},v=new VoxelBuilder(), glow=new VoxelBuilder(),site?:string) {
   const rand = seededRand(seeds[zone]);
-  const v = new VoxelBuilder(), glow = new VoxelBuilder();
   const sky = zone === "wt_canopy", swamp = zone === "wt_roots", heart = zone === "wt_heart";
   const frost = zone === "azure", hot = zone === "thermal";
   const dark = theme.rockDark, mid = theme.rockMid, light = theme.rockLight;
@@ -152,6 +151,21 @@ export function buildDiorama(group: THREE.Group, zone: MineZoneKey, theme: {
     }
   }
 
+  if (sky || heart || swamp) {
+    for (const s of sides) {
+      for (let i=0;i<13;i++) {
+        const x=7+s*(sky?5+i*.33:4.9+.52*Math.sin(i*.37));
+        const z=sky?5.2-i*.16:4.7-i*.32;
+        const y=sky?.08*Math.sin(i*.25):i*.165;
+        v.box(x,y,z,sky?.31:1.55,.15,sky?1.46:.31,i%3?oak:wood);
+        if(i%3===0){
+          const px=x+(sky?0:s*.65),pz=z+(sky?.6:0);
+          v.box(px,y+.12,pz,.16,1.36,.16,bark);
+          glow.box(px,y+.85,pz,.21,.13,.21,0xffdc80);
+        }
+      }
+    }
+  } else {
   // 采集点露出母岩：矿石正面与火星的位置共用 vein。
   rock(vein.x, 0, 1.72, 1.79, .66, 1.31, mid);
   for (let i = -2; i <= 2; i++) {
@@ -168,6 +182,7 @@ export function buildDiorama(group: THREE.Group, zone: MineZoneKey, theme: {
   }
   for (let j = 0; j < 6; j++) v.box(12.60, .30 + j * .34, 4.22, .73, .095, .14, oak);
 
+  }
   if (zone === "shallow") {
     // 废弃支巷：黑色洞口、三重承重木、轨枕和装满铜矿的小车。
     v.box(3.12, 1.37, .53, 2.76, 2.83, .21, 0x1c171b);
@@ -286,8 +301,21 @@ export function buildDiorama(group: THREE.Group, zone: MineZoneKey, theme: {
         }
         lamps.push([7 + s * 3.1, 1.48, 2.12]);
       } else {
-        cluster(7 + s * 3.35, 1.82, 1.68, 0x9864dc);
-        cluster(7 + s * 4.4, 7.33, .94, 0x9154cc);
+        for (const [u,z] of [[3.35,1.82],[4.4,7.33]] as const) {
+          for(let j=0;j<7;j++){
+            const x=7+s*(u+j*.24-.36), h=.16+j*j*.012;
+            v.box(x,h*.5,z-.12*j,.35,h,.76,bark);
+            v.box(x,h,z-.12*j,.31,.1,.66,0x598464);
+            glow.box(x,h*.5,z-.12*j+.39,.13,.07,.06,0xffb338);
+          }
+          for(let k=0;k<3;k++){
+            const x=7+s*(u+k*.48),h=k===1?.94:.58;
+            v.box(x,h*.5,z,.14,h,.14,0xf5c988);
+            glow.box(x,h,z,.62,.14,.59,0x55cfb1);
+            v.box(x,h+.13,z,.4,.15,.4,0x87edc2);
+          }
+        }
+        for(let j=0;j<4;j++)vine(7+s*(2.3+j*.58),4.3,.99,4+j*2);
         lamps.push([7 + s * 2.18, 1.61, 1.63]);
         for (let j = 0; j < 12; j++) {
           const a = j * Math.PI / 12;
@@ -351,6 +379,52 @@ export function buildDiorama(group: THREE.Group, zone: MineZoneKey, theme: {
     updates.push(t => { cloud.position.x = .46 * Math.sin(t * .35); cloud.position.y = .11 * Math.sin(t * .68); });
   }
 
+  if(site==="树液瀑布"||site==="雨庭"||site==="听雨根廊"){
+    const amber=site==="树液瀑布";
+    const spray=new VoxelBuilder();
+    for(let i=0;i<22;i++){
+      const x=4.45+i*.24,h=3.5+.37*Math.cos(i*.71),z=2.05+rand()*.31;
+      if(i===10||i===14)continue;
+      glow.box(x,h/2,z,.25,h,.26,amber?i%3?0xd77916:0xffcd53:0x47b4e7);
+      glow.box(x,.1,z+.41,.31,.2,.9+rand(),amber?0xfbb433:0x90f4fc);
+      spray.box(x,rand()*2.8+.5,z+.17,.07,.58,.08,amber?0xfff194:0xe2ffff);
+    }
+    const streaks=spray.toMesh({emissive:0xffecaa,emissiveIntensity:.55});
+    group.add(streaks);
+    updates.push(t=>{streaks.position.y=.26-(t*1.6% .6)});
+    lamps.push([7,1.2,3]);
+  }else if(site==="盘根大厅"||site==="断枝长桥"){
+    for(const s of sides)for(let i=0;i<28;i++){
+      const x=7+s*(1.2+.16*i+.24*Math.sin(i*.6)),z=1.3+i*.23;
+      const h=3.5*Math.exp(-i*.12)+.26;
+      v.box(x,h/2,z,.98,h,.46,i%3?bark:wood);
+      v.box(x,h,z,.63,.15,.48,i%5?moss:leaf);
+      if(i%6===0)crystal(x,h,z,.73,.24,0x65fdb6);
+    }
+  }else if(site==="古鹿圣坛"||site==="年轮圣堂"){
+    for(const s of sides)for(let i=0;i<4;i++){
+      const x=7+s*(2.3+i*.83),z=2.45+.55*i;
+      const h=2.4-.48*i;
+      v.box(x,h/2,z,.51,h,.51,0x896343);
+      v.box(x,h,z,.75,.21,.75,gold);
+      glow.box(x,h+.33,z,.26,.5,.26,0xffde75);
+    }
+  }else if(site==="风铃岛"||site==="初晴台"){
+    for(const s of sides){
+      const x=7+3.7*s;
+      v.box(x,1.9,2.7,.24,3.8,.24,wood);
+      v.box(x,3.7,2.7,3.22,.23,.32,oak);
+      for(let i=-2;i<=2;i++){
+        const u=x+i*.53,h=.43+.23*(i+2);
+        v.box(u,3.65-h/2,2.7,.04,h,.04,wood);
+        glow.box(u,3.52-h,2.7,.36,.32,.36,gold);
+        v.box(u,3.05-h,2.7,.18,.59,.08,i%2?0xcf4560:0x49bcca);
+      }
+    }
+  }else if(site==="星落岛"||site==="星砂浅滩"){
+    for(const s of sides)for(let i=0;i<5;i++)
+      crystal(7+s*(2+i*.8),0,2.5+rand(),.8+rand()*2,.6,i%2?0xffcc66:0xc595ff);
+  }
   const solid = v.toMesh({ castShadow: true, receiveShadow: true, roughness: .9 });
   solid.name = "mine:ground:" + zone;
   const crystals = glow.toMesh({ castShadow: false, emissive: theme.glowCol, emissiveIntensity: .22, roughness: .36 });

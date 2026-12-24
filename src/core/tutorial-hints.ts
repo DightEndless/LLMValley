@@ -4,7 +4,6 @@ import { bagCapacity } from "./inventory.ts";
 import { allFourProjectsCompleted, ensureTownProjects, isProjectCompleted } from "./town-projects.ts";
 import type { GameWorld } from "./world.ts";
 import { toolLevel } from "./tool-levels.ts";
-import { worldTreeMaxFloorForStage } from "./world-tree.ts";
 
 import { FISH } from "../data/fish.ts";
 import { introduce, neighborLine } from "../data/neighbor-voices.ts";
@@ -109,12 +108,12 @@ function personalLead(world: GameWorld, npc: NpcState, bot: Bot, text: string, s
   }
   if (!/种地|种菜|菜地|庄稼|田里|浇水|肥料|施肥/.test(text)) return;
   const tree = world.townProjects?.worldTree;
-  if (["npc_04", "npc_16"].includes(npc.id) && tree?.planted && worldTreeMaxFloorForStage(tree.stage) > 0 &&
+  if (["npc_04", "npc_16"].includes(npc.id) && tree?.planted && tree.stage >= 2 &&
       !seen("root_soil") && !bot.bag.some(i => i.id === "fert_quality_high") &&
       (/肥|经常|天天|最近|这几天/.test(text) || often(/播种|浇水|种下/))) {
     return { id: "root_soil", said: /树根润露/,
-      line: npc.id === "npc_04" ? "我给花圃配的高级沃土肥，用的是基础沃土肥和树根润露。那滴露水最难找，得去世界树的浸水根窟打根须水蛇。"
-        : "去世界树的浸水根窟可得当心水蛇。打败它留下的树根润露，掺进基础沃土肥里就能做高级沃土肥。" };
+      line: npc.id === "npc_04" ? "我给花圃配的高级沃土肥，用的是基础沃土肥和树根润露。树根润露在世界树的年轮之梦里能找到。"
+        : "二阶后的世界树会开启年轮之梦，树根润露就是那里的收获之一，掺进基础沃土肥里能做高级沃土肥。" };
   }
   if ((smith || npc.id === "npc_06") && /浇水/.test(text) && /累|忙|费|天天|每天|不完/.test(text) &&
       toolLevel(bot, "wateringCan") === 1 && !seen("can_mine")) {
@@ -145,6 +144,13 @@ function isHintRelevant(world: GameWorld, npc: NpcState, bot: Bot, hint: NpcTuto
   const tomorrowWd = weekdayForDay(world.day + 1);
   const dayInSeason = ((world.day - 1) % 28) + 1;
   const learnedCount = (bot.learnedRecipes ?? []).length;
+
+  // 复合条件中的“尚未”并不指未种树。
+  if (hint.id === "npc_16_hint_2") return !wtPlanted && !!tp.libraryAppraisals?.includes("strange_seed") &&
+    bot.bag.some(item=>item.id==="strange_seed" && item.count>0);
+  if (hint.id === "npc_16_hint_3") return wtPlanted && wtStage<7;
+  if (hint.id === "npc_18_hint_3") return wtPlanted && wtStage>=2 &&
+    bot.bag.some(item=>item.count>0 && ["root_dew","world_tree_resin","lumen_feather"].includes(item.id));
 
   // 1) 明日公休 / 周末集市
   if (c.includes("明天") || c.includes("次日")) {
@@ -201,9 +207,8 @@ function isHintRelevant(world: GameWorld, npc: NpcState, bot: Bot, hint: NpcTuto
   if (c.includes("钟楼") && c.includes("未")) return !isProjectCompleted(world, "rebuild_clock_plaza");
   if (c.includes("图书馆") && c.includes("未")) return !isProjectCompleted(world, "rebuild_library");
 
-  // 8) 世界树与树塔
   if (c.includes("世界树") && c.includes("未")) return !wtPlanted;
-  if (c.includes("世界树") && (c.includes("已") || c.includes("树塔"))) return wtPlanted && wtStage < 5;
+  if (c.includes("世界树") && (c.includes("已") || c.includes("树塔"))) return wtPlanted && wtStage < 7;
 
   // 9) 自动化与工程科
   if (c.includes("料仓") && c.includes("未")) return isProjectCompleted(world, "rebuild_library") && !auto?.siloBuilt;

@@ -16,6 +16,7 @@ import type { GameWorld } from "../core/world.ts";
 import { projectResources } from "../core/resource-timeline.ts";
 import { sharedActivitiesFor } from "../core/shared-activities.ts";
 import { calendarSnapshot, type CalendarSnapshot } from "../core/calendar.ts";
+import {fieldGuide,dreamGuide} from "../core/mine-fauna.ts";
 import { compendiumEntryName, compendiumSummary } from "../core/compendium.ts";
 import { livestockBuildingsOf, livestockSummary } from "../core/livestock.ts";
 import { FARM_GREENHOUSE_BUILDING } from "../core/greenhouse.ts";
@@ -24,15 +25,19 @@ import { researchSummary } from "../core/research.ts";
 import { automationSummary } from "../core/automation.ts";
 import { product } from "../core/production-line.ts";
 import { machineLabel } from "../core/crafting.ts";
+import { heritageList,springOpen } from "../core/heritage.ts";
 import { townProjectsSummary } from "../core/town-projects.ts";
 import { PUBLIC_TREASURY_OWNER, publicTreasuryBalance } from "../core/public-treasury.ts";
-import { bagCapacity, chestCapacity, itemSellPrice } from "../core/inventory.ts";
+import { catalogItem } from "../data/items.ts";
+import { bagUsage, bagCapacity, chestCapacity, itemSellPrice } from "../core/inventory.ts";
 import type { Bot, FarmMachine, Housing, MapId, MineCombatReport, NpcState, Plot, PublicTreasuryEntry, RecentDialogue, ShippingReport, TownLife, TownProfile } from "../types.ts";
 import { npcPose, recordSeenNpcFormB, resolveNpcAppearance } from "../core/npcs.ts";
 import { botHousing, TOWN_PROJECT_AUTHOR } from "../data/town-life.ts";
 import { landmarkCatalog, noticeRequirements } from "../core/town-life.ts";
 import { RESOURCE_NODES } from "../data/uplands.ts";
 import { cropById, itemDisplayName } from "../data/game-data.ts";
+import { ensureWorldTree } from "../core/world-tree.ts";
+import { dreamBlessings, dreamOptions } from "../core/tree-dream.ts";
 
 export interface RenderPlot {
   id: string;
@@ -47,6 +52,7 @@ export interface RenderPlot {
 }
 
 export interface RenderBot {
+  wildlife?: import("../types.ts").Bot["wildlife"];
   id: string;
   name: string;
   x: number;
@@ -69,6 +75,7 @@ export interface RenderBot {
   activity: string;
   bag: Array<{ id: string; name: string; count: number; kind: string; quality?: number }>;
   bagCapacity: number;
+  bagSlots?:number;
   growth?: Array<Pick<import("../core/growth.ts").Moment,"day"|"kind"|"topic"|"text"|"end">>;
   diary: Array<Pick<Bot["diary"][number], "day" | "text">>;
   planJournal?: PlanJournal;
@@ -93,6 +100,11 @@ export interface RenderBot {
   }>;
   /** 最近一次矿洞探险的结构化战况与播片步骤（供前端矿洞程序化自动播片使用） */
   minePlayback?: MineCombatReport;
+  mineRescue?:{time:number;helper:string};
+  mineLog?:{day:number;time:number;summary:string;note?:string;rounds?:string[]}[];
+  dreamLog?: {day:number;text:string}[];
+  dreamNotes?: NonNullable<import("../types.ts").WorldTreeState["dreamJournals"]>[string];
+  dreamRoute?:Bot["dreamRoute"];
   /** 正在进行中的单人矿洞/世界树探险（供前端实时围观与时钟同步） */
   liveMine?: { startedAt: number; until: number; report: MineCombatReport };
   research?: ReturnType<typeof researchSummary>;
@@ -108,7 +120,20 @@ export interface RenderNpc extends Pick<RenderBot, "id" | "name" | "map" | "x" |
   away?: { reason: string; returnsInDays: number };
 }
 
+import {mineRooms} from "../core/shallow.ts";
 export interface RenderWorld {
+  worldTreeDream?: {
+    day: number;
+    stage: number;
+    active: boolean;
+    entered: string[];
+    cleared: string[];
+    residents: Array<{ id: string; name: string; step: number; position?: string; shield: number; blessings: string[]; relics: string[]; choices: Array<{ key: string; label: string }> }>;
+  };
+  meteor?:{day:number;time:number};
+  dreamRooms?:ReturnType<typeof dreamRooms>;
+  dreamBattles?:import("../core/tree-dream.ts").DreamBattle[];
+  mineRooms?:ReturnType<typeof mineRooms>;
   television?:{title:string;channel:string;station:string;body:string;icon?:string;forecast?:string;viewers:string[];until:number};
   townProfile?: TownProfile;
   time: number;
@@ -150,10 +175,10 @@ export interface RenderWorld {
     seed?: number;
   }>;
   livestock: ReturnType<typeof livestockSummary>;
-  compendium: ReturnType<typeof compendiumSummary> & { discovered: string[]; discoveredItems: Array<{ id: string; name: string }> };
+  compendium: ReturnType<typeof compendiumSummary> & { fauna:Array<ReturnType<typeof fieldGuide>[number]|ReturnType<typeof dreamGuide>[number]>; discovered: string[]; discoveredItems: Array<{ id: string; name: string }> };
   mailbox: { unread: number; unclaimed: number; recent: ReturnType<typeof availableMail> };
   dailyCommissions: ReturnType<typeof activeCommissions>;
-  townProjects: ReturnType<typeof townProjectsSummary>;
+  townProjects: ReturnType<typeof townProjectsSummary> & {heritage:ReturnType<typeof heritageList>};
   automation: ReturnType<typeof automationSummary>;
   publicTreasury: number;
   publicLedger: PublicTreasuryEntry[];
@@ -213,10 +238,65 @@ function activityLabel(bot: Bot, asleep: boolean): string {
     eat: "吃东西",
     sleep: "睡觉",
   };
+  if(a.type==="leisure")return a.desc?.split(" · ")[0] || a.target || "休闲";
+  if(a.target==="outing_beach")return "赶海";
+  if(a.target==="outing_forest")return "探林";
+  if(a.target==="outing_mountain")return "山野寻矿";
   return map[a.type] ?? a.type;
 }
 
+import {district,field,itinerary} from "../core/expedition-map.ts";
+export function dreamRooms(world:GameWorld) {
+  const day=ensureWorldTree(world).dream;
+  const run=day?.day===world.day?day.run:undefined;
+  if(!run)return [];
+  const players=Object.entries(run.players);
+  const entry="树洞入口";
+  const location=(p:typeof run.players[string])=>p.waiting??p.position??entry;
+  const known=new Set([entry,...run.visited??[],...run.cleared,...players.map(([,p])=>location(p))]);
+  const rows=[[entry],...run.paths.map(row=>row.map(r=>r.name).filter(n=>known.has(n)))];
+  const site=(name:string)=>"dream:"+day!.day+":"+name;
+  const layers=[[entry],...run.paths.map(row=>row.map(r=>r.name))];
+  const map=district(ensureWorldTree(world).dreamSeed??0,world.day,site(entry),
+    layers.flatMap((row,i)=>row.map(n=>({id:site(n),links:(layers[i+1]??[]).map(site)}))));
+  const visible=new Set([...known].map(site));
+  const walk=(id:string,p:typeof run.players[string])=>{
+    const queued=world.queue.find(e=>e.type==="action_done"&&e.bot===id&&e.action.args?.action==="dream"&&!e.action.interrupted&&e.action.startedAt<=world.time&&world.time<e.at);
+    const action=queued?.type==="action_done"?queued.action:world.bots.get(id)?.currentAction;
+    const args=action?.args;
+    const key=args?.action==="dream"&&!action?.interrupted?String(args.key):"";
+    const parts=key.replace(/:(?:train|take):\d+$|:pass$/,"").split(":");
+    const blessing=parts.indexOf("blessing");
+    const index=Number(blessing<0?parts.at(-1):parts[blessing+2]);
+    const dest=parts[1]===String(p.step)?run.paths[p.step]?.[index]?.name:undefined;
+    const track=itinerary(map,site(location(p)),id,action?.startedAt??world.time,action?.until??world.time,dest?site(dest):undefined);
+    if(track.landing)track.landing.act=p.step>=5?"树冠":p.step>=2?"树心":"根窟";
+    return track;
+  }
+  return rows.flatMap((row,i)=>row.map(name=>({
+    field:field(map,site(name),visible),
+    site:site(name),name,zone:"dream" as const,act:i>5?"树冠":i>2?"树心":"根窟",
+    links:[...rows[i-1]??[],...rows[i+1]??[]].map(site),
+    unknown:0,stage:0 as const,remaining:0,capacity:0,trapped:false,cleared:run.cleared.includes(name),
+    people:players.filter(([,p])=>location(p)===name).map(([id,p])=>({
+      id,journey:walk(id,p),preview:world.expeditionViews.get(id),hp:world.bots.get(id)?.hp??0,weapon:p.weapon,leaving:false,choice:p.waiting?"wait":"",
+      label:[world.bots.get(id)?.name,p.weapon,p.waiting?"等待同伴":"","梦露 "+p.dew,"护盾 "+p.shield,
+        dreamBlessings(p).join("、"),p.relics.join("、")].filter(Boolean).join(" · ")
+    }))
+  })));
+}
+
 export function toRenderWorld(world: GameWorld): RenderWorld {
+  const tree = ensureWorldTree(world);
+  const dream = tree.dream?.day === world.day ? tree.dream : undefined;
+  const dreamResidents = dream?.run ? Object.entries(dream.run.players).map(([id, p]) => {
+    const bot = world.bots.get(id);
+    return {
+      id, name: bot?.name ?? id, step: p.step, ...(p.position ? { position: p.position } : {}),
+      shield: p.shield, blessings: dreamBlessings(p), relics: p.relics ?? [],
+      choices: bot ? dreamOptions(world, bot) : [],
+    };
+  }) : [];
   const watchers=[...world.bots.values()].filter(b=>playing(b.currentAction,world.time));
   const program=playing(watchers[0]?.currentAction,world.time);
   const resources = projectResources(world);
@@ -241,14 +321,15 @@ export function toRenderWorld(world: GameWorld): RenderWorld {
   const allPending = pendingActions(world);
   const botName = (id: string) => world.bots.get(id)?.name ?? id;
   const dialogues = world.townLife.threads.flatMap((thread) => thread.turns.map((turn) => ({
-    turn, toIds: thread.participants.filter((id) => id !== turn.speakerId),
+    turn, threadId:thread.id, toIds: thread.participants.filter((id) => id !== turn.speakerId),
   }))).sort((a, b) => a.turn.at - b.turn.at);
-  const botDialogues = dialogues.slice(-20).map(({ turn, toIds }) => ({
+  const botDialogues = dialogues.map(({ turn, toIds, threadId }) => ({
+    threadId,
     at: turn.at, text: turn.text, map: turn.map, fromId: turn.speakerId, fromName: botName(turn.speakerId),
     ...(turn.remote && { remote: true }),
     toId: toIds[0]!, toIds, toName: toIds.map(botName).join("、"),
   }));
-  const recentDialogues = [...botDialogues, ...world.recentDialogues].sort((a, b) => a.at - b.at).slice(-20);
+  const recentDialogues = [...botDialogues, ...world.recentDialogues].sort((a, b) => a.at - b.at);
   const openNotices = world.townLife.notices.filter((n) => n.completedAt === undefined);
   const featured = openNotices.at(-1);
   const completedCount = world.townLife.completedNotices;
@@ -325,14 +406,17 @@ export function toRenderWorld(world: GameWorld): RenderWorld {
       relationships,
       ...(speech ? { speech: { at: speech.at, text: speech.text, toName: speech.toName } } : {}),
       activity: activityLabel(b, world.viewOrigin(b).asleep),
+      ...(b.wildlife?.day===world.day&&world.time-b.wildlife.at<10?{wildlife:b.wildlife}:{}),
       bag: visible.bag.map((i) => ({
         id: i.id,
         name: itemDisplayName(i),
+        ...(i.nonSellable||catalogItem(i.id,i.kind)?.nonSellable?{nonSellable:true}:{subtotal:itemSellPrice(i)*i.count}),
         count: i.count,
         kind: i.kind,
         ...(i.quality ? { quality: i.quality } : {}),
       })),
       bagCapacity: bagCapacity(b),
+      bagSlots:b.materialPouch?bagUsage(visible.bag,true).slots:undefined,
       growth: profile(b,world.day).map(({day,kind,topic,text,end})=>({day,kind,topic,text,end})),
       diary: b.diary.slice(-5).map(({ day, text }) => ({ day, text })),
       planJournal:planJournal(world,b),
@@ -341,6 +425,12 @@ export function toRenderWorld(world: GameWorld): RenderWorld {
       gender: b.persona.gender ?? "female",
       ...(timeline.length > 0 ? { timeline } : {}),
       ...(b.lastMineReport ? { minePlayback: b.lastMineReport } : {}),
+      dreamRoute:b.dreamRoute,
+      mineLog:world.townLife.shallow?.miners[b.id]?.log,
+      dreamLog:tree.dreamLogs?.[b.id],
+      dreamNotes:tree.dreamJournals?.[b.id]?.filter(e=>e.text)
+        .filter((entry,index,notes)=>entry.bookmarked || index>=notes.length-60),
+      mineRescue:world.townLife.shallow?.miners[b.id]?.rescue,
       ...((() => {
         const cur = b.currentAction;
         const pre = cur?.args?._preResolved as { report?: MineCombatReport } | undefined;
@@ -383,6 +473,14 @@ export function toRenderWorld(world: GameWorld): RenderWorld {
     } } : {}),
     time: world.time,
     day: world.day,
+    ...(dream ? { worldTreeDream: {
+      day: dream.day,
+      stage: dream.run?.stage ?? tree.stage,
+      active: Boolean(dream.run),
+      entered: dream.entered.map(id => world.bots.get(id)?.name ?? id),
+      cleared: dream.run?.cleared ?? [],
+      residents: dreamResidents,
+    } } : {}),
     ...(program ? {television:{title:program.title,channel:program.channel,station:channels[program.channel],
       body:program.body,icon:program.icon,forecast:program.forecast,viewers:watchers.map(b=>b.name),until:Math.max(...watchers.map(b=>Number(b.currentAction!.args!.tvUntil)))}}:{}),
     season: world.season,
@@ -392,12 +490,17 @@ export function toRenderWorld(world: GameWorld): RenderWorld {
     mapH: FARM_H,
     plots,
     bots,
+    mineRooms:mineRooms(world),
+    meteor:tree.meteor?.day===world.day && world.time>=tree.meteor.time && world.time-tree.meteor.time<15?tree.meteor:undefined,
+    dreamRooms:dreamRooms(world),
+    dreamBattles:dream?.battles?.slice(),
     thinkingBots: [...world.thinkingBots],
     npcs,
     seenNpcForms: [...(world.seenNpcForms ?? [])],
     chest: resources.chest.map((item) => ({
       id: item.id,
       name: itemDisplayName(item),
+      ...(item.nonSellable||catalogItem(item.id,item.kind)?.nonSellable?{nonSellable:true}:{subtotal:itemSellPrice(item)*item.count}),
       count: item.count,
       kind: item.kind,
       ...(item.quality ? { quality: item.quality } : {}),
@@ -440,6 +543,7 @@ export function toRenderWorld(world: GameWorld): RenderWorld {
     livestock: livestockSummary(world),
     compendium: {
       ...compendiumSummary(world),
+      fauna: [...(world.townLife.shallow?fieldGuide(world.townLife.shallow,""):[]),...dreamGuide(tree.dreamFauna,"")],
       discovered: [...(world.compendium?.discovered ?? [])],
       discoveredItems: (world.compendium?.discovered ?? []).map((id) => ({ id, name: compendiumEntryName(id) })),
     },
@@ -461,7 +565,10 @@ export function toRenderWorld(world: GameWorld): RenderWorld {
       reward: c.rewardGold,
       completed: c.completedAt !== undefined,
     })),
-    townProjects: townProjectsSummary(world),
+    townProjects: {...townProjectsSummary(world),heritage:[
+      ...(world.farmUpgrades.includes("house_upgrade")?heritageList(world.townProjects,true):[]),
+      ...(springOpen(world)?heritageList(world.townProjects,false):[])
+    ]},
     automation: automationSummary(world),
     publicTreasury: publicTreasuryBalance(world),
     publicLedger: (world.farm.publicLedger ?? []).slice(-15).map((entry) => ({ ...entry })),

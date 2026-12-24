@@ -31,9 +31,9 @@ function within(value: number, min: number, max: number, label: string) {
   assert.ok(value >= min && value <= max, `${label}: ${value} 不在 ${min}–${max} 内`);
 }
 
-test("36 种作物覆盖四季，NPC 礼物与收益公式全部通过", () => {
+test("39 种作物覆盖四季，NPC 礼物与收益公式全部通过", () => {
   const catalog = crops();
-  within(catalog.length, 32, 36, "作物数");
+  assert.equal(catalog.length, 39);
   assert.equal(new Set(catalog.map((crop) => crop.id)).size, catalog.length);
   const raw = readFileSync(new URL("../../data/crops.json", import.meta.url), "utf8");
   assert.doesNotMatch(raw, /试炼瓜|老藤果|ginger island|"fall"/i);
@@ -56,7 +56,7 @@ test("36 种作物覆盖四季，NPC 礼物与收益公式全部通过", () => {
     assert.ok([growDays, seedBuyPrice, cropSellPrice, min, max].every((n) => Number.isInteger(n) && n > 0), id);
     assert.ok(max >= min, id);
     if (regrowDays === null) {
-      const [daysMin, daysMax, seedMin, seedMax, profitMin, profitMax] = growDays <= 5
+      const [daysMin, daysMax, seedMin, seedMax, profitMin, profitMax] = ["pea_shoot","water_spinach","lettuce"].includes(id) ? [1,2,5,6,3,3] : growDays <= 5
         ? [4, 5, 6, 13, 3.5, 5]
         : growDays <= 9 ? [6, 9, 15, 35, 5, 9] : [10, 13, 34, 50, 7, 11];
       within(growDays, daysMin!, daysMax!, id);

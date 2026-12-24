@@ -23,7 +23,7 @@ export function deliverResidentSocial(world: GameWorld, thread: DialogueThread, 
   const index = thread.turns.length - 1;
   if (!message.heardTurns.includes(index)) message.heardTurns.push(index);
   message.at = world.time;
-  world.discardPrefetch(recipient.id);
+  world.socialUpdate(recipient.id);
   world.residentSocial.schedule(recipient.id);
 }
 
@@ -56,7 +56,7 @@ export function deliverActivityNotice(
   };
   if (!isActivityNoticeValid(world, candidate)) return;
   inbox.push(candidate);
-  world.discardPrefetch(botId);
+  world.discardPrefetch(botId,"activity-notice");
   world.residentSocial.schedule(botId);
 }
 
@@ -79,6 +79,36 @@ export function residentInbox(world: GameWorld, botId: string): ResidentSocialMe
     return entry.botId === botId && thread && canReply(thread, botId) &&
       (thread.cooldownUntil ?? 0) <= world.time;
   });
+}
+
+function leaveLeisure(world: GameWorld, bot: Bot, receivedAt: number) {
+  const action = residentAction(world, bot);
+  if (action?.type !== "leisure" || action.startedAt > receivedAt || action.args?.leavingEarly) return false;
+  // Later actions may already have reserved resources and assume the original endpoint.
+  const pending = world.queue.filter(e => e.type === "action_done" && e.bot === bot.id);
+  const event = pending[0];
+  if (pending.length !== 1 || event?.type !== "action_done" || event.action !== action) return false;
+  const path = action.path;
+  let until = world.time + 1;
+  if (path && path.length > 1) {
+    const duration = action.until - action.startedAt;
+    const last = path.length - 1;
+    const next = Math.floor((world.time - action.startedAt) * last / duration) + 1;
+    until = action.startedAt + Math.ceil(next * duration / last);
+    if (until >= action.until) return false;
+    action.path = path.slice(0, next + 1);
+    bot.position = { ...path[next]! };
+  }
+  if (until >= action.until) return false;
+  action.until = until;
+  action.args = { ...action.args, leavingEarly:true, walkMinutes:until-action.startedAt };
+  action.desc = (action.desc?.split(" · ")[0] ?? action.target) + " · " + (until-action.startedAt) + "分钟";
+  world.queue = world.queue.filter(e => e !== event);
+  world.cancelWakeups(bot.id);
+  world.schedule({ ...event, at:until });
+  bot.nextWakeAt = until;
+  world.schedule({ type:"wakeup", bot:bot.id, at:until, interrupted:"提前结束休闲，按当前地点重新安排行程。" });
+  return true;
 }
 
 export function executeResidentSocialTool(world: GameWorld, bot: Bot, messages: readonly ResidentSocialMessage[],
@@ -167,7 +197,7 @@ export function executeResidentSocialTool(world: GameWorld, bot: Bot, messages: 
     world.townLife.socialInbox = (world.townLife.socialInbox ?? []).filter((entry) => entry.threadId !== thread.id);
     world.log("talk", "点头结束了这段话题", bot.name);
     remember(bot, world.time, "点头结束了与邻居的这段话题", 3);
-    world.discardPrefetch(bot.id);
+    world.socialUpdate(bot.id);
     return result({ ended: true });
   }
   if (residentSocialMode(world, bot) !== "chat_while_working") {
@@ -184,8 +214,11 @@ export function executeResidentSocialTool(world: GameWorld, bot: Bot, messages: 
     const intents = world.townLife.socialIntents ??= [];
     const existing = intents.find(entry => entry.botId === bot.id && entry.threadId === thread.id && entry.text === text);
     if (!existing) intents.push({ id: crypto.randomUUID(), botId: bot.id, threadId: thread.id, text, at: world.time });
-    world.discardPrefetch(bot.id);
-    return result({ deferred: true, text });
+    world.discardPrefetch(bot.id,"social-intent");
+    const leaving = args.leave_leisure === true && !existing && leaveLeisure(world,bot,receipt.at);
+    return result({ deferred: true, text, ...(args.leave_leisure === true && {
+      行程: leaving ? "已缩短休闲，到停步处重新规划。" : "待办已记下，维持现有行程。",
+    }) });
   }
   if (!canReply(thread, bot.id) || Math.max(...receipt.heardTurns) !== thread.turns.length - 1) {
     return result({ ok: false, error: "话题已有新进展，请等下一次合并的来话" });
@@ -266,7 +299,8 @@ export class ResidentSocialScheduler {
     const activities = structuredClone(residentActivityInbox(world, botId));
     if (!messages.length && !activities.length) return false;
     world.queue = world.queue.filter((event) => !(event.type === "resident_social" && event.bot === botId));
-    world.discardPrefetch(botId);
+    if (activities.length) world.discardPrefetch(botId,"activity-notice");
+    else world.socialUpdate(botId);
     const pending = Promise.resolve().then(() => this.run(bot, messages, activities))
       .catch((error: unknown) => { world.log("narration", `接话暂时中断（${String(error).slice(0, 100)}）`, bot.name); })
       .finally(() => {

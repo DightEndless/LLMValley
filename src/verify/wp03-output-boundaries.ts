@@ -10,7 +10,8 @@ import { giveToNpc } from "../core/npcs.ts";
 import { defaultBotResearch } from "../core/research.ts";
 import { deserializeWorld, serializeWorld } from "../core/save.ts";
 import { ActionPlan, GameWorld, type WorldOptions } from "../core/world.ts";
-import { resolveWorldTreeClimb } from "../core/world-tree.ts";
+import { ensureWorldTree, WORLD_TREE_POS } from "../core/world-tree.ts";
+import { chooseDream, dreamOptions } from "../core/tree-dream.ts";
 import { makeWorld } from "../data/init-world.ts";
 import { resourceItem } from "../data/items.ts";
 import { RESOURCE_NODES } from "../data/uplands.ts";
@@ -48,9 +49,9 @@ async function complete(world: GameWorld, action: Action) {
   world.schedule({ type: "action_done", bot: "bot_1", at: action.until, action });
   await finishQueued(world, action.until);
 }
-function exploreAction(world: GameWorld, tower: boolean, floor: number): Action {
+function exploreAction(world: GameWorld, floor: number): Action {
   return new ActionPlan(world.time).push({
-    type: "mine", minutes: 30, args: { floor, ...(tower ? { tower: "world_tree" } : {}) },
+    type: "mine", minutes: 30, args: { floor },
   });
 }
 function countItems(items: readonly Item[]) {
@@ -310,97 +311,122 @@ test("逐项战利品交付混合入包/寄存，一次行动一封邮件并保�
   assert.deepEqual(restoredBot.bag, [{ ...outputs[1]!, count: 99 }, { ...outputs[1]!, count: 1 }, outputs[2]!]);
 });
 
-for (const tower of [false, true]) {
-  test(`${tower ? "树塔" : "矿洞"}胜利满包产物全部寄存，可存档领取且稀有种子不重复`, async () => {
-    const world = freshWorld();
-    const bot = world.bots.get("bot_1")!;
-    const floor = tower ? 1 : 12;
-    bot.gear = { weaponLevel: 6, armorLevel: 6 };
-    bot.maxMineFloor = 11;
-    if (tower) world.townProjects.worldTree = { planted: true, stage: 2, totalNurtures: 0 };
-    const action = exploreAction(world, tower, floor);
-    bot.bag = fillers(16); // 已安排探索后背包才填满
-    const expected = tower
-      ? resolveWorldTreeClimb(structuredClone(bot), floor, world.day, action.until, 2)
-      : resolveMineDelve(structuredClone(bot), floor, world.day, action.until, false);
-    assert.equal(expected.report.victory, true);
-    await complete(world, action);
-    assert.deepEqual(bot.bag, fillers(16));
-    assert.equal(world.mailbox.length, 1);
-    assert.deepEqual(world.mailbox[0]!.items, expected.lootItems);
-    assert.deepEqual(bot.lastMineReport!.gained, expected.lootItems.map((it) => `${label(it)}（农舍邮箱待领）`));
-    assert.equal(bot.lastMineReport!.playback.at(-1)!.kind, "exit");
-    assert.equal(bot.hp, expected.report.hpAfter);
-    assert.match(action.desc!, /背包已满.*已寄存农舍邮箱，整理后领取/);
-    assert.equal(bot.lastMineReport!.summary, action.desc);
-    assert.equal(tower ? bot.maxTreeFloor : bot.maxMineFloor, floor);
-
-    const restored = roundTrip(world);
-    const restoredBot = restored.bots.get(bot.id)!;
-    if (!tower) {
-      restoredBot.hp = 100;
-      await complete(restored, exploreAction(restored, false, floor));
-      assert.equal(restored.mailbox.length, 2);
-      assert.equal(restored.mailbox.flatMap((mail) => mail.items ?? []).filter((it) => it.id === "strange_seed").length, 1);
-      assert.ok(!restoredBot.lastMineReport!.gained.some((gain) => gain.includes(item("strange_seed").name)));
+for (const outcome of ["撤离","复苏","战败"]) {
+  test("年轮之梦满包读档领取："+outcome,()=>{
+    const world=freshWorld(), bot=world.bots.get("bot_1")!;
+    Object.assign(ensureWorldTree(world),{planted:true,stage:4});
+    bot.position={...WORLD_TREE_POS};
+    bot.bag=outcome==="复苏"?[...fillers(15),item("lumen_revive_elixir",2)]:fillers(16);
+    assert.ok(chooseDream(world,bot,world.day+":enter"));
+    const run=ensureWorldTree(world).dream!.run!;
+    const p=run.players[bot.id]!;
+    p.locked={root_dew:4};
+    p.cargo={lumen_ore:8};
+    if(outcome!=="撤离"){
+      bot.hp=1;
+      bot.gear={weaponLevel:0,armorLevel:0};
+      run.paths[0]=[{name:"天穹之巅",enemy:"boss_canopy_spirit"}];
+      const fight=dreamOptions(world,bot).find(o=>o.key.endsWith(":skip:0"));
+      assert.ok(fight);
+      assert.ok(chooseDream(world,bot,fight.key));
+      if(outcome==="复苏"){
+        assert.equal(bot.hp,50);
+        assert.equal(bot.bag.at(-1)!.count,1);
+        assert.equal(world.mailbox.length,0);
+      }
     }
-    const pending = restored.mailbox.flatMap((mail) => mail.items ?? []);
-    restoredBot.bag = [];
-    const result = claimMailboxAttachments(restored, restoredBot);
-    assert.equal(result.claimedCount, tower ? 1 : 2);
-    assert.deepEqual(countItems(restoredBot.bag), countItems(pending));
-    assert.equal(claimMailboxAttachments(restored, restoredBot).claimedCount, 0);
-  });
-
-  test(`${tower ? "树塔" : "矿洞"}被动复活撤离仍保存已击败敌人的满包掉落，不触发死亡罚金`, async () => {
-    const world = freshWorld();
-    const bot = world.bots.get("bot_1")!;
-    bot.hp = tower ? 70 : 50;
-    bot.gear = { weaponLevel: 0, armorLevel: 0 };
-    bot.maxMineFloor = tower ? 12 : 0;
-    bot.position = { map: "mountain", x: 30, y: 11 };
-    if (tower) world.townProjects.worldTree = { planted: true, stage: 2, totalNurtures: 0 };
-    bot.bag = [...fillers(15), item("lumen_revive_elixir", 2)];
-    const action = exploreAction(world, tower, 4);
-    const expected = tower
-      ? resolveWorldTreeClimb(structuredClone(bot), 4, world.day, action.until, 2)
-      : resolveMineDelve(structuredClone(bot), 4, world.day, action.until, false);
-    assert.equal(expected.report.victory, false);
-    assert.equal(expected.revivedByElixir, true);
-    assert.ok(expected.lootItems.length > 0);
-    const wallet = bot.wallet;
-    const position = { ...bot.position };
-    await complete(world, action);
-    assert.equal(bot.hp, 50);
-    assert.equal(bot.wallet, wallet);
-    assert.deepEqual(bot.position, position);
-    assert.equal(bot.bag.at(-1)!.count, 1);
-    assert.equal(world.mailbox.length, 1);
-    assert.deepEqual(world.mailbox[0]!.items, expected.lootItems);
-    assert.deepEqual(bot.lastMineReport!.gained, expected.lootItems.map((it) => `${label(it)}（农舍邮箱待领）`));
-    assert.equal(bot.lastMineReport!.playback.at(-1)!.kind, "exit");
-    assert.match(action.desc!, /复苏.*已寄存农舍邮箱/);
-    bot.bag = [];
-    assert.equal(claimMailboxAttachments(world, bot).claimedCount, 1);
-    assert.deepEqual(bot.bag, expected.lootItems);
-  });
-
-  test(`${tower ? "树塔" : "矿洞"}无复活剂死亡仍按原契约救治，不能寄出未获得的产物`, async () => {
-    const world = freshWorld();
-    const bot = world.bots.get("bot_1")!;
-    bot.hp = 1;
-    bot.bag = fillers(16);
-    const wallet = bot.wallet;
-    await complete(world, exploreAction(world, tower, 4));
-    assert.equal(bot.hp, 15);
-    assert.equal(bot.wallet, wallet - 50);
-    assert.equal(bot.position.map, "farm");
-    assert.deepEqual(bot.bag, fillers(16));
-    assert.deepEqual(bot.lastMineReport!.gained, []);
-    assert.equal(world.mailbox.length, 1);
-    assert.equal(world.mailbox[0]!.items, undefined, "仅有原急救便条");
+    if(outcome!=="战败") assert.ok(chooseDream(world,bot,dreamOptions(world,bot).find(o=>o.key.endsWith(":leave"))!.key));
+    const saved=roundTrip(world), resident=saved.bots.get(bot.id)!;
+    assert.equal(saved.mailbox.length,1);
+    resident.bag=[];
+    assert.equal(claimMailboxAttachments(saved,resident).claimedCount,1);
+    assert.deepEqual(countItems(resident.bag),{root_dew:4,lumen_ore:outcome==="战败"?6:8});
+    assert.equal(claimMailboxAttachments(saved,resident).claimedCount,0);
   });
 }
+test(`矿洞胜利满包产物全部寄存，可存档领取且稀有种子不重复`, async () => {
+  const world = freshWorld();
+  const bot = world.bots.get("bot_1")!;
+  const floor = 12;
+  bot.gear = { weaponLevel: 6, armorLevel: 6 };
+  bot.maxMineFloor = 11;
+  const action = exploreAction(world, floor);
+  bot.bag = fillers(16); // 已安排探索后背包才填满
+  const expected = resolveMineDelve(structuredClone(bot), floor, world.day, action.until, false);
+  assert.equal(expected.report.victory, true);
+  await complete(world, action);
+  assert.deepEqual(bot.bag, fillers(16));
+  assert.equal(world.mailbox.length, 1);
+  assert.deepEqual(world.mailbox[0]!.items, expected.lootItems);
+  assert.deepEqual(bot.lastMineReport!.gained, expected.lootItems.map((it) => `${label(it)}（农舍邮箱待领）`));
+  assert.equal(bot.lastMineReport!.playback.at(-1)!.kind, "exit");
+  assert.equal(bot.hp, expected.report.hpAfter);
+  assert.match(action.desc!, /背包已满.*已寄存农舍邮箱，整理后领取/);
+  assert.equal(bot.lastMineReport!.summary, action.desc);
+  assert.equal(bot.maxMineFloor, floor);
+
+  const restored = roundTrip(world);
+  const restoredBot = restored.bots.get(bot.id)!;
+  {
+    restoredBot.hp = 100;
+    await complete(restored, exploreAction(restored, floor));
+    assert.equal(restored.mailbox.length, 2);
+    assert.equal(restored.mailbox.flatMap((mail) => mail.items ?? []).filter((it) => it.id === "strange_seed").length, 1);
+    assert.ok(!restoredBot.lastMineReport!.gained.some((gain) => gain.includes(item("strange_seed").name)));
+  }
+  const pending = restored.mailbox.flatMap((mail) => mail.items ?? []);
+  restoredBot.bag = [];
+  const result = claimMailboxAttachments(restored, restoredBot);
+  assert.equal(result.claimedCount, 2);
+  assert.deepEqual(countItems(restoredBot.bag), countItems(pending));
+  assert.equal(claimMailboxAttachments(restored, restoredBot).claimedCount, 0);
+});
+
+test(`矿洞被动复活撤离仍保存已击败敌人的满包掉落，不触发死亡罚金`, async () => {
+  const world = freshWorld();
+  const bot = world.bots.get("bot_1")!;
+  bot.hp = 50;
+  bot.gear = { weaponLevel: 0, armorLevel: 0 };
+  bot.maxMineFloor = 0;
+  bot.position = { map: "mountain", x: 30, y: 11 };
+  bot.bag = [...fillers(15), item("lumen_revive_elixir", 2)];
+  const action = exploreAction(world, 4);
+  const expected = resolveMineDelve(structuredClone(bot), 4, world.day, action.until, false);
+  assert.equal(expected.report.victory, false);
+  assert.equal(expected.revivedByElixir, true);
+  assert.ok(expected.lootItems.length > 0);
+  const wallet = bot.wallet;
+  const position = { ...bot.position };
+  await complete(world, action);
+  assert.equal(bot.hp, 50);
+  assert.equal(bot.wallet, wallet);
+  assert.deepEqual(bot.position, position);
+  assert.equal(bot.bag.at(-1)!.count, 1);
+  assert.equal(world.mailbox.length, 1);
+  assert.deepEqual(world.mailbox[0]!.items, expected.lootItems);
+  assert.deepEqual(bot.lastMineReport!.gained, expected.lootItems.map((it) => `${label(it)}（农舍邮箱待领）`));
+  assert.equal(bot.lastMineReport!.playback.at(-1)!.kind, "exit");
+  assert.match(action.desc!, /复苏.*已寄存农舍邮箱/);
+  bot.bag = [];
+  assert.equal(claimMailboxAttachments(world, bot).claimedCount, 1);
+  assert.deepEqual(bot.bag, expected.lootItems);
+});
+
+test(`矿洞无复活剂死亡仍按原契约救治，不能寄出未获得的产物`, async () => {
+  const world = freshWorld();
+  const bot = world.bots.get("bot_1")!;
+  bot.hp = 1;
+  bot.bag = fillers(16);
+  const wallet = bot.wallet;
+  await complete(world, exploreAction(world, 4));
+  assert.equal(bot.hp, 15);
+  assert.equal(bot.wallet, wallet - 50);
+  assert.equal(bot.position.map, "farm");
+  assert.deepEqual(bot.bag, fillers(16));
+  assert.deepEqual(bot.lastMineReport!.gained, []);
+  assert.equal(world.mailbox.length, 1);
+  assert.equal(world.mailbox[0]!.items, undefined, "仅有原急救便条");
+});
 
 test("生日满包回礼寄存后才记发放日，存档后再赠礼也仅发一次，评分/次数不变", () => {
   let world = freshWorld();

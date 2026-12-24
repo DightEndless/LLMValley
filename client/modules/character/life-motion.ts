@@ -37,6 +37,7 @@ export type RestSpot = { bed: boolean; roll?: boolean; x: number; z: number; hei
 
 export function lifeKind(activity: string, step?: RenderActionStep): LifeKind | undefined {
   const label = step?.type ?? activity;
+  if (step?.target === "nap") return "sit";
   if ((step?.target==="television" && step.type!=="eat") || (!step && activity==="看电视"))return "sit";
   if (/^(sleep|睡觉|睡着)$|入睡|睡小?懒觉|昏睡|睡到|睡过头|睡下|睡午觉|赖床/.test(label)) return "sleep";
   if (label === "eat" || /吃|用餐|喝|午饭|进餐/.test(label)) {
@@ -49,9 +50,10 @@ export function lifeKind(activity: string, step?: RenderActionStep): LifeKind | 
 }
 
 // Presentation anchors only. Navigation and action range stay on the walkable tile.
-export function roomSpots(furniture: readonly InteriorFurniture[], sharedHouse = false): RestSpot[] {
+export function roomSpots(furniture: readonly InteriorFurniture[], sharedHouse = false, upgraded=false): RestSpot[] {
   const spots: RestSpot[] = [];
-  for (const f of furniture) {
+  for (const piece of furniture) {
+    const f=piece;
     const x = f.x + f.w/2, z = f.y + f.h/2;
     if (f.type === "bed" || f.type === "clinic_bed") {
       const clinic = f.type === "clinic_bed";
@@ -67,7 +69,7 @@ export function roomSpots(furniture: readonly InteriorFurniture[], sharedHouse =
   }
   // Shared arrival tiles include a bathroom. Use the hearth rug for the
   // two extra sleeping bags, after the permanent pillow slots.
-  const rug = sharedHouse && furniture.find(f => f.type === "rug" && f.w >= 3 && f.h >= 2);
+  const rug = sharedHouse && !upgraded && furniture.find(f => f.type === "rug" && f.w >= 3 && f.h >= 2);
   if (rug) for (const dx of [.23,-.23]) {
     spots.push({ bed:true, roll:true, x:rug.x+rug.w*(.5+dx), z:rug.y+rug.h/2, height:.19, yaw:0 });
   }

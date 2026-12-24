@@ -5,11 +5,23 @@ import * as THREE from "../../vendor/three.module.min.js";
 import { VoxelBuilder } from "../../engine/voxel-builder.ts";
 import { AtmosphereSystem } from "../../engine/lighting.ts";
 import { createBuilding } from "../buildings/registry.ts";
+import { CropFieldSystem } from "../crops.ts";
 import { fieldPlants, plant } from "./field-plants.ts";
 import { FarmFacilitiesSystem, type RenderMachineState } from "./farm-facilities.ts";
 import { createTown } from "../../../src/core/new-town.ts";
 import { GameWorld } from "../../../src/core/world.ts";
 import { toRenderWorld } from "../../../src/render/export-state.ts";
+
+test("北方新田按本地浇水者的位置依次起波",()=>{
+  const field=new CropFieldSystem("north_annex");
+  const plots=[1,2,3].map(x=>({id:String(x),map:"north_annex",area:"A",x,y:1,tilled:true,watered:false}));
+  field.sync(plots);
+  field.sync(plots.map(p=>({...p,watered:true})),[
+    {map:"farm",x:1,y:1,activity:"浇水"},{map:"north_annex",x:4,y:1,activity:"浇水"}
+  ]);
+  const fx=field.group.getObjectByName("module:crops-fx:north_annex")!;
+  assert.equal(fx.children[0]!.position.x,3.5);
+});
 
 test("all crop stages stay inside a tile and harvest glints clear the canopy", () => {
   const crops: { id: string }[] = JSON.parse(readFileSync(new URL("../../../data/crops.json", import.meta.url), "utf8"));

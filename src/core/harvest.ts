@@ -1,3 +1,4 @@
+import { cropExtra } from "./talent-effects.ts";
 import { activeBotBuffs } from "./culinary.ts";
 import type { Bot, Item, Plot } from "../types.ts";
 import { cropById, type CropDef } from "../data/game-data.ts";
@@ -28,9 +29,9 @@ export function prepareHarvest(world: GameWorld, bot: Bot, plots: Plot[], target
     const star = Math.min(5, cropQuality + plotQualityBonus(plot, world.day) + greenhouseStar + extraStar);
     const item: Item = isHay
       ? { id: "hay", name: catalogItem("hay")!.name, kind: "material", count: FODDER_GRASS_DEF.harvestCount }
-      : { id: crop!.id, name: crop!.name, kind: "crop", count: crop!.harvestQuantity.min };
+      : { id: crop!.id, name: crop!.name, kind: "crop", count: crop!.harvestQuantity.min + cropExtra(world) };
     if (star > 0) item.quality = star;
-    if (addItemStack(bag, item, bagCapacity(bot))) entries.push({ plot, item, crop });
+    if (addItemStack(bag, item, bagCapacity(bot), bot.materialPouch)) entries.push({ plot, item, crop });
   }
   return { bag, entries, remaining: plots.length - entries.length };
 }

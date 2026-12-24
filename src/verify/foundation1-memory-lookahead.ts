@@ -131,6 +131,161 @@ test("旧存档补齐记忆字段；日记回调在收工使用，完整归档�
   assert.deepEqual(toRenderWorld(world).bots[0]!.diary.map((entry) => entry.day), [27, 28, 29, 30, 31]);
 });
 
+test("正式唤醒保留同批剩余调用，含出行和收尾，不额外问模型",async()=>{
+  let requests=0;
+  const agent=makeAgentRunner({llm:async()=>{
+    assert.equal(++requests,1);
+    return {content:null,toolCalls:[response("see"),response("go",{place:"town"}),response("done",{next_wake_in:17})]
+      .map((r,i)=>({...r.toolCalls[0]!,id:String(i)}))};
+  }});
+  const world=new GameWorld(fresh(),{agent});
+  const copy=world.decisionView(), bot=world.bots.get("bot_1")!;
+  const intent=await agent.draft!(copy.bots.get(bot.id)!,copy,new ActionPlan(world.time,240),{},()=>false);
+  assert.ok(intent);
+  assert.equal(bot.position.map,"farm");
+  const plan=new ActionPlan(world.time,240);
+  assert.equal((await intent(world,bot,plan)).nextWakeIn,17);
+  assert.equal(bot.position.map,"town");
+  assert.equal(requests,1);
+});
+
+test("草稿采购预算不足仍按原意出行，余额充足只扣一次",async()=>{
+  for(const funds of [0,500]){
+    const calls=[response("shop",{action:"buy",item:"面包",count:1}),response("go",{place:"town"}),response("done")];
+    const agent=makeAgentRunner({llm:async()=>calls.shift()!});
+    const world=new GameWorld(fresh(),{agent});
+    const bot=world.bots.get("bot_1")!;
+    const copy=world.decisionView();
+    const intent=await agent.draft!(copy.bots.get(bot.id)!,copy,new ActionPlan(world.time,240),{},()=>false);
+    assert.ok(intent);
+    assert.equal(copy.bots.get(bot.id)!.wallet,bot.wallet-20);
+    bot.wallet=funds;
+    const plan=new ActionPlan(world.time,240);
+    const result=await intent(world,bot,plan);
+    await intent(world,bot,plan);
+    assert.equal(bot.position.map,"town");
+    assert.equal(!!result.recovery,!funds);
+    assert.equal(bot.wallet,funds?480:0);
+    assert.equal(plan.actions.filter(a=>a.type==="shop").length,funds?1:0);
+  }
+});
+
+test("投料草稿锁定预演那台炉，队友抢先投料不换炉",async()=>{
+  const raw=fresh();
+  const bot=raw.bots.get("bot_1")!;
+  bot.position={map:"farm",x:22,y:12};
+  bot.bag=[{id:"copper_ore",name:"铜矿石",kind:"mineral",count:60},
+    {id:"stone",name:"石头",kind:"material",count:60},{id:"coal",name:"煤炭",kind:"material",count:30}];
+  const load={action:"load",target:"熔炉",item:"铜矿石"};
+  let calls=0;
+  const agent=makeAgentRunner({llm:async()=>++calls===1?response("craft",load):response("done")});
+  const world=new GameWorld(raw,{agent});
+  const plan=new ActionPlan(world.time,480);
+  for(let i=0;i<2;i++){
+    const made=executeTool({world,bot,plan},"craft",{action:"make",item:"熔炉"});
+    assert.ok(made.ok,String(made.error));
+  }
+  const copy=world.decisionView();
+  const intent=await agent.draft!(copy.bots.get(bot.id)!,copy,new ActionPlan(world.time,240),{},()=>false);
+  assert.ok(intent);
+  assert.ok(executeTool({world,bot,plan},"craft",load).ok);
+  const bag=structuredClone(bot.bag);
+  const outcome=await intent(world,bot,new ActionPlan(world.time,240));
+  assert.equal(outcome.recovery,true);
+  assert.deepEqual(bot.bag,bag);
+  assert.equal(world.farm.machines!.filter(m=>m.job).length,1);
+});
+
+test("行动草稿只补原格，重复提交、切档与跨日均不二次结算",async()=>{
+  for(const mode of ["partial","cancel","day","batch"]){
+    const raw=fresh();
+    raw.bots.set("other",makeBot({id:"other",persona:{...persona,name:"阿梨"}}));
+    const bot=raw.bots.get("bot_1")!;
+    bot.position={map:"farm",x:22,y:12};
+    bot.bag=[{id:"parsnip",name:"防风草种子",count:3,kind:"seed"}];
+    raw.farm.plots=Array.from({length:3},(_,i)=>({id:"p"+i,x:20+i,y:12,area:"north_field",tilled:true,wateredToday:false}));
+    let calls=0,cancel=false;
+    const sow={area:"north_field",seed:"防风草种子",count:2};
+    const agent=makeAgentRunner({llm:async()=>++calls===1?(mode==="batch"?response("farm",{steps:[{action:"plant",...sow}]}):response("plant",sow)):response("done")});
+    const w=new GameWorld(raw,{agent});
+    const copy=w.decisionView();
+    const intent=await agent.draft!(copy.bots.get(bot.id)!,copy,new ActionPlan(w.time,240),{},()=>cancel);
+    assert.ok(intent);
+    assert.equal(bot.bag[0]!.count,3);
+    assert.equal(w.farm.plots.filter(p=>p.crop).length,0);
+    const chosen=copy.farm.plots.filter(p=>p.crop);
+    assert.equal(chosen.length,2);
+    w.farm.plots.find(p=>p.id===chosen[0]!.id)!.crop={...chosen[0]!.crop!,id:"potato"};
+    w.farm.publicTreasury=321;
+    if(mode==="cancel")cancel=true;
+    if(mode==="day")w.day++;
+    await intent(w,bot,new ActionPlan(w.time,240));
+    const saved=JSON.stringify(serializeWorld(w).world);
+    await intent(w,bot,new ActionPlan(w.time,240));
+    assert.equal(JSON.stringify(serializeWorld(w).world),saved);
+    assert.equal(w.farm.publicTreasury,321);
+    const committed=mode==="partial"||mode==="batch";
+    assert.equal(bot.bag[0]!.count,committed?2:3);
+    assert.deepEqual(w.farm.plots.filter(p=>p.crop?.id==="parsnip").map(p=>p.id),committed?[chosen[1]!.id]:[]);
+  }
+});
+
+test("明确取消的旧任务不阻塞正式唤醒，迟交不清新任务状态",async()=>{
+  const raw=fresh();
+  raw.queue=[{type:"wakeup",bot:"bot_1",at:400}];
+  const old=Promise.withResolvers<string>(),live=Promise.withResolvers<void>();
+  let started=false;
+  const agent:AgentRunner=async (bot,w)=>{
+    started=true;
+    w.thinkingBots.add(bot.id);
+    await live.promise;
+    w.thinkingBots.delete(bot.id);
+    return {nextWakeIn:20};
+  };
+  agent.prepare=async()=>old.promise;
+  agent.draft=async()=>{await old.promise;return undefined;};
+  const w=new GameWorld(raw,{agent,lookaheadMinutes:20});
+  await w.step();
+  const turn=w.step();
+  await flush();
+  w.discardPrefetch("bot_1");
+  await flush();
+  assert.ok(started);
+  old.resolve("late");
+  await flush();
+  assert.ok(w.thinkingBots.has("bot_1"));
+  live.resolve();
+  await turn;
+  assert.equal(w.time,400);
+});
+
+test("双人空闲同时预想，迟交停表，按人仅执行一次",async()=>{
+  const raw=fresh();
+  raw.bots.set("bot_2",makeBot({id:"bot_2",persona:{...persona,name:"阿梨"}}));
+  raw.queue=[...raw.bots.keys()].map(bot=>({type:"wakeup" as const,bot,at:400}));
+  const gate=Promise.withResolvers<void>();
+  const started:string[]=[],used:string[]=[];
+  const agent:AgentRunner=async(bot,w,p,ctx)=>{
+    assert.equal(ctx.prepared,bot.id);
+    used.push(bot.id);
+    return {nextWakeIn:90};
+  };
+  agent.prepare=async bot=>{started.push(bot.id);await gate.promise;return bot.id};
+  const w=new GameWorld(raw,{agent,lookaheadMinutes:20});
+  await w.step();
+  await flush();
+  assert.equal(w.time,380);
+  assert.deepEqual(started.sort(),["bot_1","bot_2"]);
+  const step=w.step();
+  await flush();
+  assert.equal(w.time,400);
+  assert.deepEqual(used,[]);
+  gate.resolve();
+  await step;
+  assert.deepEqual(used.sort(),started);
+  assert.equal(w.time,400);
+});
+
 for (const timing of ["ready", "late", "interrupted"] as const) {
   test(`15 分钟预想：${timing}，行动与模型并行，唤醒串行应用`, async () => {
     const raw = fresh();
@@ -223,7 +378,7 @@ test("Live Web 按配置节奏推进已提交动作，超时才在唤醒点冻�
     const active = await seek((state) => state.thinkingBots.length > 0 && state.time < 395);
     assert.equal(active.speed, 20);
     assert.equal(active.bots[0]!.activity, "浇水");
-    assert.equal(prefetchAt, 370); // Web 的 30 分钟预想窗口：400 - 30。
+    assert.equal(prefetchAt, 360); // 20 倍速提前 120 分钟，最早从首轮排完动作开始。
     assert.ok(active.time >= prefetchAt);
     const deadline = await seek((state) => state.time === 400);
     assert.deepEqual(deadline.thinkingBots, ["bot_1"]);

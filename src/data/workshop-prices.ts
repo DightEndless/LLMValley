@@ -1,7 +1,7 @@
 export const UPGRADE_RECIPES = [
   { from: 1, to: 2, material: "铜制", price: 1000, oreId: "copper_bar", ore: "铜锭", count: 3 },
-  { from: 2, to: 3, material: "铁制", price: 5000, oreId: "iron_bar", ore: "铁锭", count: 5 },
-  { from: 3, to: 4, material: "金制", price: 10000, oreId: "gold_bar", ore: "金锭", count: 5 },
+  { from: 2, to: 3, material: "铁制", price: 3000, oreId: "iron_bar", ore: "铁锭", count: 5 },
+  { from: 3, to: 4, material: "金制", price: 7000, oreId: "gold_bar", ore: "金锭", count: 5 },
   { from: 4, to: 5, material: "高压铜", price: 20000, oreId: "pressurized_copper_bar", ore: "高压铜锭", count: 5 },
   { from: 5, to: 6, material: "黑曜合金", price: 40000, oreId: "obsidian_alloy", ore: "黑曜合金", count: 5 },
   { from: 6, to: 7, material: "辉金", price: 80000, oreId: "lumen_gold_bar", ore: "辉金锭", count: 5 },

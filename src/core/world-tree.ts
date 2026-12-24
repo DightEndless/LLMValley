@@ -1,26 +1,10 @@
-import { catalogItem, resourceItem } from "../data/items.ts";
 import type {
-  Bot,
-  Item,
-  MineCombatReport,
-  MineMonsterEncounter,
-  MinePlaybackStep,
   Position,
   TownProjectsState,
   World,
   WorldTreeState,
 } from "../types.ts";
-import { botCombatStats, botGear, simulateTowerBattle, type MineDelveResolution } from "./mine.ts";
-import { miningYieldMultiplier } from "./research.ts";
-import { tryConsumeReviveElixir } from "./culinary.ts";
-
-// ============================================================
-// 森林世界树中空塔终局 DLC：
-// - 奇异种子经图书馆鉴定后，于森林中心种植「世界树」
-// - 在巡林员叶琳（森林木屋）以石英/木材/金币换取魔法培育素材「树灵培育剂」
-// - 0 → 1 → 2 → 3 → 4 → 5+ 无限培育拔高，线性增幅战斗属性并阶段性解锁战斗技能
-// - 2 阶起开放贯通海陆空的三层中空树塔（浅层浸水根窟 / 中层古木树心 / 深层云端树冠 + F13+ 无限穹顶）
-// ============================================================
+// 二阶开启树内，四阶开放云冠。梦境路线与结算由 tree-dream 管理。
 
 export const WORLD_TREE_POS: Position = { map: "forest", x: 35, y: 29 };
 export const YELIN_NPC_ID = "npc_16";
@@ -31,18 +15,6 @@ export const CATALYST_EXCHANGE_COST = {
 };
 
 export type WorldTreeZone = "世界树·浸水根窟" | "世界树·古木树心" | "世界树·云端树冠";
-
-export interface WorldTreeFloorDef {
-  floor: number;
-  name: string;
-  zone: WorldTreeZone;
-  danger: number;
-  minPickaxe: 4 | 5 | 6;
-  minutes: number;
-  energy: number;
-  bossId?: string;
-  loot: ReadonlyArray<{ id: string; count: number }>;
-}
 
 export interface WorldTreeMonsterDef {
   id: string;
@@ -61,6 +33,12 @@ export interface WorldTreeMonsterDef {
 }
 
 export const WORLD_TREE_MONSTERS: readonly WorldTreeMonsterDef[] = [
+  {id:"lantern_cap",name:"灯笼菌团",zone:"世界树·浸水根窟",isBoss:false,hp:78,atk:27,def:8,agi:10,damageType:"elemental",skillName:"孢雾",skillDesc:"每轮首次受击后散出孢子，下一击增强",dropId:"root_dew",dropCount:2},
+  {id:"twig_mantis",name:"枯枝螳螂",zone:"世界树·古木树心",isBoss:false,hp:87,atk:37,def:6,agi:28,damageType:"physical",skillName:"折枝快斩",skillDesc:"高敏捷，薄甲，擅长抢先出刀",dropId:"world_tree_resin",dropCount:1},
+  {id:"cloud_wool",name:"云绵兽",zone:"世界树·云端树冠",isBoss:false,hp:158,atk:37,def:12,agi:10,damageType:"physical",skillName:"绵云推挤",skillDesc:"动作慢，绵厚的云层能撑过多轮攻击",dropId:"lumen_feather",dropCount:1},
+  {id:"prism_butterfly",name:"折光蝶",zone:"世界树·云端树冠",isBoss:false,hp:98,atk:44,def:12,agi:20,damageType:"elemental",skillName:"折光",skillDesc:"奇数回合首次受击时抵消至多12伤害",dropId:"lumen_feather",dropCount:1},
+  {id:"hollow_doll",name:"空心木偶",zone:"世界树·古木树心",isBoss:false,hp:106,atk:38,def:14,agi:15,damageType:"physical",skillName:"空壳",skillDesc:"木壳吸收20伤害，破裂后下一击承受额外伤害",dropId:"world_tree_resin",dropCount:1},
+  {id:"sun_hawk",name:"逐日白隼",zone:"世界树·云端树冠",isBoss:false,hp:135,atk:46,def:16,agi:23,damageType:"physical",skillName:"追日",skillDesc:"首轮抢先俯冲，之后按敏捷行动",dropId:"lumen_feather",dropCount:2},
   {
     id: "root_serpent",
     name: "根须水蛇",
@@ -198,52 +176,6 @@ export const WORLD_TREE_MONSTERS: readonly WorldTreeMonsterDef[] = [
   },
 ];
 
-const BASE_FLOORS: readonly WorldTreeFloorDef[] = [
-  { floor: 1, name: "浸水根窟·浅滩", zone: "世界树·浸水根窟", danger: 13, minPickaxe: 4, minutes: 55, energy: 22, loot: [{ id: "deep_sea_ore", count: 2 }, { id: "gold_ore", count: 2 }, { id: "quartz", count: 2 }] },
-  { floor: 2, name: "浸水根窟·盘根水廊", zone: "世界树·浸水根窟", danger: 14, minPickaxe: 4, minutes: 58, energy: 24, loot: [{ id: "deep_sea_ore", count: 3 }, { id: "gold_ore", count: 2 }, { id: "quartz", count: 3 }] },
-  { floor: 3, name: "浸水根窟·潜流泉池", zone: "世界树·浸水根窟", danger: 15, minPickaxe: 4, minutes: 60, energy: 25, loot: [{ id: "deep_sea_ore", count: 3 }, { id: "gold_ore", count: 3 }, { id: "quartz", count: 3 }] },
-  { floor: 4, name: "浸水根窟·潮根王庭", zone: "世界树·浸水根窟", danger: 16, minPickaxe: 4, minutes: 64, energy: 27, bossId: "boss_tide_root", loot: [{ id: "deep_sea_ore", count: 4 }, { id: "gold_ore", count: 3 }, { id: "quartz", count: 4 }] },
-  { floor: 5, name: "古木树心·琥珀石壁", zone: "世界树·古木树心", danger: 17, minPickaxe: 5, minutes: 66, energy: 28, loot: [{ id: "obsidian_ore", count: 2 }, { id: "iron_ore", count: 4 }, { id: "quartz", count: 3 }] },
-  { floor: 6, name: "古木树心·黑曜年轮", zone: "世界树·古木树心", danger: 18, minPickaxe: 5, minutes: 68, energy: 29, loot: [{ id: "obsidian_ore", count: 3 }, { id: "iron_ore", count: 4 }, { id: "quartz", count: 4 }] },
-  { floor: 7, name: "古木树心·林脉石廊", zone: "世界树·古木树心", danger: 19, minPickaxe: 5, minutes: 70, energy: 30, loot: [{ id: "obsidian_ore", count: 3 }, { id: "iron_ore", count: 5 }, { id: "quartz", count: 4 }] },
-  { floor: 8, name: "古木树心·古鹿圣坛", zone: "世界树·古木树心", danger: 20, minPickaxe: 5, minutes: 72, energy: 32, bossId: "boss_ancient_stag", loot: [{ id: "obsidian_ore", count: 4 }, { id: "iron_ore", count: 5 }, { id: "gold_ore", count: 3 }] },
-  { floor: 9, name: "云端树冠·高枝风道", zone: "世界树·云端树冠", danger: 21, minPickaxe: 6, minutes: 74, energy: 33, loot: [{ id: "lumen_ore", count: 2 }, { id: "obsidian_ore", count: 2 }, { id: "gold_ore", count: 3 }] },
-  { floor: 10, name: "云端树冠·辉光叶海", zone: "世界树·云端树冠", danger: 22, minPickaxe: 6, minutes: 76, energy: 34, loot: [{ id: "lumen_ore", count: 3 }, { id: "obsidian_ore", count: 2 }, { id: "gold_ore", count: 4 }] },
-  { floor: 11, name: "云端树冠·星露云阶", zone: "世界树·云端树冠", danger: 23, minPickaxe: 6, minutes: 78, energy: 35, loot: [{ id: "lumen_ore", count: 3 }, { id: "obsidian_ore", count: 3 }, { id: "gold_ore", count: 4 }] },
-  { floor: 12, name: "云端树冠·辉灵神座", zone: "世界树·云端树冠", danger: 24, minPickaxe: 6, minutes: 80, energy: 36, bossId: "boss_canopy_spirit", loot: [{ id: "lumen_ore", count: 4 }, { id: "obsidian_ore", count: 3 }, { id: "gold_ore", count: 5 }] },
-];
-
-export function worldTreeMaxFloorForStage(stage: number): number {
-  const s = Math.max(0, Math.floor(stage));
-  if (s < 2) return 0;
-  if (s === 2) return 4;
-  if (s === 3) return 8;
-  if (s === 4) return 12;
-  return 12 + (s - 4) * 3;
-}
-
-export function worldTreeFloorDef(floor: number): WorldTreeFloorDef | undefined {
-  if (!Number.isInteger(floor) || floor < 1) return undefined;
-  if (floor <= BASE_FLOORS.length) return BASE_FLOORS[floor - 1];
-  const extra = floor - 12;
-  const isBoss = floor % 3 === 0;
-  return {
-    floor,
-    name: `云端树冠·第 ${floor} 层穹顶`,
-    zone: "世界树·云端树冠",
-    danger: 24 + extra,
-    minPickaxe: 6,
-    minutes: Math.min(95, 80 + Math.floor(extra / 2) * 2),
-    energy: Math.min(48, 36 + Math.floor(extra / 2)),
-    ...(isBoss ? { bossId: "boss_canopy_spirit" } : {}),
-    loot: [
-      { id: "lumen_ore", count: 4 + Math.floor(extra / 2) },
-      { id: "obsidian_ore", count: 3 + Math.floor(extra / 3) },
-      { id: "gold_ore", count: 5 + Math.floor(extra / 3) },
-    ],
-  };
-}
-
 export function defaultWorldTreeState(): WorldTreeState {
   return {
     planted: false,
@@ -262,6 +194,17 @@ export function normalizeWorldTreeState(raw: unknown): WorldTreeState {
   return {
     planted,
     stage: planted ? stage : 0,
+    ...(planted && r.dream ? { dream: r.dream } : {}),
+    ...(r.dreamLogs && typeof r.dreamLogs === "object" ? { dreamLogs: r.dreamLogs } : {}),
+    ...(r.dreamLetters && typeof r.dreamLetters === "object" ? { dreamLetters:r.dreamLetters } : {}),
+    ...(r.dreamJournals && typeof r.dreamJournals === "object" ? { dreamJournals: r.dreamJournals } : {}),
+    ...(r.dreamFacts && typeof r.dreamFacts === "object" ? { dreamFacts: r.dreamFacts } : {}),
+    ...(r.dreamFauna && typeof r.dreamFauna === "object" ? { dreamFauna:r.dreamFauna } : {}),
+    ...(typeof r.dreamSeed === "number" ? {dreamSeed:r.dreamSeed} : {}),
+    ...(r.meteor ? {meteor:{...r.meteor}} : {}),
+    ...(r.canopyVictory ? {canopyVictory:{...r.canopyVictory}} : {}),
+    ...(typeof r.nutrientCredit === "number" && Number.isFinite(r.nutrientCredit) && r.nutrientCredit > 0
+      ? { nutrientCredit: Math.floor(r.nutrientCredit) } : {}),
     ...(typeof r.plantedDay === "number" ? { plantedDay: r.plantedDay } : {}),
     totalNurtures,
   };
@@ -292,241 +235,30 @@ export interface WorldTreeNurtureCost {
   nextStage: number;
   title: string;
   gold: number;
+  nutrientValue: number;
   materials: Readonly<Record<string, number>>;
 }
 
 export function worldTreeNurtureCost(currentStage: number): WorldTreeNurtureCost {
   const stage = Math.max(0, Math.floor(currentStage));
-  if (stage === 0) {
-    return {
-      nextStage: 1,
-      title: "初生灵木（世界树破土成形）",
-      gold: 2000,
-      materials: { world_tree_catalyst: 1, wood: 30 },
-    };
-  }
-  if (stage === 1) {
-    return {
-      nextStage: 2,
-      title: "成型古木（开启浅层·浸水根窟 F1–4 + 技能「根系汲取」）",
-      gold: 5000,
-      materials: { world_tree_catalyst: 2, pressurized_copper_bar: 2, red_brick: 20 },
-    };
-  }
-  if (stage === 2) {
-    return {
-      nextStage: 3,
-      title: "参天世界树（开启中层·古木树心 F5–8）",
-      gold: 10000,
-      materials: { world_tree_catalyst: 3, pressurized_copper_bar: 3, root_dew: 4 },
-    };
-  }
-  if (stage === 3) {
-    return {
-      nextStage: 4,
-      title: "云端通天（开启深层·云端树冠 F9–12 + 技能「树心重击」）",
-      gold: 20000,
-      materials: { world_tree_catalyst: 4, obsidian_alloy: 3, world_tree_resin: 4 },
-    };
-  }
-  const k = stage - 3;
+  const fixed: WorldTreeNurtureCost[] = [
+    { nextStage:1, title:"初生灵木（世界树破土成形）", gold:2000, nutrientValue:0, materials:{world_tree_catalyst:1,wood:30} },
+    { nextStage:2, title:"成型古木（开启树内年轮之梦 + 技能「根系汲取」）", gold:5000, nutrientValue:0, materials:{world_tree_catalyst:2,pressurized_copper_bar:2,red_brick:20} },
+    { nextStage:3, title:"参天世界树（强化树内路线与稀有节点）", gold:10000, nutrientValue:0, materials:{world_tree_catalyst:3,pressurized_copper_bar:3,root_dew:4} },
+    { nextStage:4, title:"云端通天（开启云冠浮岛 + 技能「树心重击」）", gold:20000, nutrientValue:0, materials:{world_tree_catalyst:4,obsidian_alloy:3,world_tree_resin:4} },
+    { nextStage:5, title:"繁叶之阶（扩展云冠路线）", gold:30000, nutrientValue:0, materials:{world_tree_catalyst:4,lumen_gold_bar:2,lumen_feather:3} },
+    { nextStage:6, title:"星冠之阶（解锁技能「穹顶辉佑」）", gold:40000, nutrientValue:0, materials:{world_tree_catalyst:5,lumen_gold_bar:2,lumen_feather:4} },
+    { nextStage:7, title:"完全成熟（全部成长内容解锁）", gold:50000, nutrientValue:0, materials:{world_tree_catalyst:6,lumen_gold_bar:2,lumen_feather:5} },
+  ];
+  if (stage < fixed.length) return fixed[stage]!;
   const nextStage = stage + 1;
+  const k = nextStage - 8;
   return {
     nextStage,
-    title: `无限穹顶·第 ${nextStage} 阶（开放至第 ${worldTreeMaxFloorForStage(nextStage)} 层${nextStage === 6 ? " + 技能「穹顶辉佑」" : ""}）`,
-    gold: 20000 + k * 10000,
-    materials: {
-      world_tree_catalyst: 3 + k,
-      lumen_gold_bar: 2,
-      lumen_feather: 2 + k,
-    },
-  };
-}
-
-function hashSeed(input: string): number {
-  let h = 2166136261;
-  for (let i = 0; i < input.length; i++) {
-    h ^= input.charCodeAt(i);
-    h = Math.imul(h, 16777619);
-  }
-  return h >>> 0;
-}
-
-function scaleMonster(base: WorldTreeMonsterDef, floor: number): WorldTreeMonsterDef {
-  if (floor <= 12) return base;
-  const extra = floor - 12;
-  return {
-    ...base,
-    hp: base.hp + extra * (base.isBoss ? 18 : 10),
-    atk: base.atk + extra * 2,
-    def: base.def + Math.floor(extra * 0.8),
-    agi: base.agi + Math.floor(extra * 0.6),
-  };
-}
-
-export function rollWorldTreeMonsters(floor: number, day: number, botId: string): WorldTreeMonsterDef[] {
-  const def = worldTreeFloorDef(floor)!;
-  const pool = WORLD_TREE_MONSTERS.filter((m) => m.zone === def.zone && !m.isBoss);
-  const h = hashSeed(`wt:${botId}:${day}:${floor}`);
-  const count = floor >= 7 ? 3 : 2;
-  const result: WorldTreeMonsterDef[] = [];
-  for (let i = 0; i < count; i++) {
-    result.push(scaleMonster(pool[(h + i) % pool.length]!, floor));
-  }
-  if (def.bossId) {
-    const boss = WORLD_TREE_MONSTERS.find((m) => m.id === def.bossId);
-    if (boss) result.push(scaleMonster(boss, floor));
-  }
-  return result;
-}
-
-export function resolveWorldTreeClimb(
-  bot: Pick<Bot, "id" | "gear" | "maxMineFloor" | "combatBuff" | "hp" | "research"> & Partial<Pick<Bot, "bag" | "foodBuff" | "drinkBuff" | "medicineBuff">>,
-  floor: number,
-  day: number,
-  time: number,
-  worldTreeStage: number,
-  allowPassiveRevive = true,
-): MineDelveResolution {
-  const def = worldTreeFloorDef(floor)!;
-  const gear = botGear(bot);
-  const stats = botCombatStats(bot, day, worldTreeStage);
-  const monsters = rollWorldTreeMonsters(floor, day, bot.id);
-
-  const hpBefore = Math.round(bot.hp);
-  let curHp = hpBefore;
-  const encounters: MineMonsterEncounter[] = [];
-  const playback: MinePlaybackStep[] = [
-    { kind: "enter", label: `踏入世界树·${def.name}`, detail: `${def.zone}（危险度 ${def.danger}）` },
-  ];
-  const dropCounts = new Map<string, number>();
-
-  for (const mon of monsters) {
-    if (curHp <= 0) break;
-    const res = simulateTowerBattle(stats, curHp, mon);
-    curHp = res.hpAfter;
-    const dropLabel = res.won ? `${catalogItem(mon.dropId)?.name ?? mon.dropId}×${mon.dropCount}` : undefined;
-    if (res.won) {
-      dropCounts.set(mon.dropId, (dropCounts.get(mon.dropId) ?? 0) + mon.dropCount);
-    }
-    encounters.push({
-      id: mon.id,
-      name: mon.name,
-      isBoss: mon.isBoss,
-      hp: mon.hp,
-      atk: mon.atk,
-      def: mon.def,
-      agi: mon.agi,
-      damageType: mon.damageType,
-      skillName: mon.skillName,
-      rounds: res.rounds,
-      hpLost: res.hpLost,
-      won: res.won,
-      skillsTriggered: res.skillsTriggered,
-      ...(dropLabel ? { drop: dropLabel } : {}),
-    });
-    playback.push({
-      kind: mon.isBoss ? "boss" : "combat",
-      label: `${res.won ? "击败" : "不敌"}${mon.isBoss ? "守层首领 " : ""}${mon.name}`,
-      detail: `${res.rounds} 回合${res.skillsTriggered.length ? ` · 触发${res.skillsTriggered.join("、")}` : ""} · 损血 ${res.hpLost}`,
-      hpDelta: -res.hpLost,
-    });
-  }
-
-  if (curHp > 0) {
-    const hazard = Math.max(2, Math.floor(def.danger / 2) + 1 - gear.armorLevel);
-    const hazardLoss = Math.min(curHp, Math.max(1, hazard));
-    curHp = Math.max(0, curHp - hazardLoss);
-    const envLabel = def.zone === "世界树·浸水根窟" ? "采集根窟伴生深海原矿" : def.zone === "世界树·古木树心" ? "开采树心黑曜石矿脉" : "开采云端辉石晶簇";
-    playback.push({
-      kind: "mine",
-      label: envLabel,
-      detail: `树塔灵压消耗 ${hazardLoss} 点生命`,
-      hpDelta: -hazardLoss,
-    });
-  }
-
-  let revivedByElixir = false;
-  if (curHp <= 0 && allowPassiveRevive && bot.bag && tryConsumeReviveElixir({ bag: bot.bag })) {
-    revivedByElixir = true;
-    curHp = 50;
-    playback.push({
-      kind: "loot",
-      label: "辉羽复苏剂自动生效",
-      detail: "濒死免晕，恢复 50 点生命并安全撤离",
-      hpDelta: 50,
-    });
-  }
-
-  const victory = curHp > 0 && encounters.every((e) => e.won);
-  const lootItems: Item[] = [];
-
-  if (victory) {
-    const yieldMult = miningYieldMultiplier(bot);
-    for (const entry of def.loot) {
-      const count = yieldMult > 1 ? Math.ceil(entry.count * yieldMult) : entry.count;
-      lootItems.push(resourceItem(entry.id, count).item);
-    }
-    for (const [id, count] of dropCounts) {
-      lootItems.push(resourceItem(id, count).item);
-    }
-    playback.push({ kind: "loot", label: "世界树战利品", detail: lootItems.map((i) => `${i.name}×${i.count}`).join("、") });
-    playback.push({ kind: "exit", label: `安然撤离中空塔第 ${floor} 层` });
-  } else if (revivedByElixir) {
-    for (const [id, count] of dropCounts) {
-      lootItems.push(resourceItem(id, count).item);
-    }
-    playback.push({ kind: "exit", label: `凭辉羽复苏剂免晕撤离中空塔第 ${floor} 层（剩余 50 HP）` });
-  } else {
-    playback.push({ kind: "faint", label: "在树塔中力竭昏迷，被巡林员护送回农舍" });
-  }
-
-  const totalHpLost = Math.max(0, hpBefore - curHp);
-  const monsterText = encounters.map((e) => `${e.name}(${e.won ? `胜/-${e.hpLost}HP` : "败"})`).join("、");
-  const gained = (victory || revivedByElixir) ? lootItems.map((i) => `${i.name}×${i.count}`) : [];
-  const summary = victory
-    ? `通关世界树中空塔第 ${floor} 层（${def.name}）：遭遇 ${monsterText}，共损血 ${totalHpLost}（剩余 ${curHp} HP），带回 ${gained.join("、")}`
-    : revivedByElixir
-      ? `在世界树中空塔第 ${floor} 层（${def.name}）濒死时触发辉羽复苏剂免晕撤离（剩余 50 HP）`
-      : `在世界树中空塔第 ${floor} 层（${def.name}）遭遇 ${monsterText} 时重伤昏迷`;
-
-  return {
-    report: {
-      day,
-      time,
-      floor,
-      floorName: def.name,
-      zone: def.zone,
-      victory,
-      hpBefore,
-      hpAfter: curHp,
-      totalHpLost,
-      encounters,
-      gained,
-      summary,
-      playback,
-    },
-    lootItems,
-    droppedStrangeSeed: false,
-    ...(revivedByElixir ? { revivedByElixir } : {}),
-  };
-}
-
-export function previewWorldTreeFloor(
-  bot: Pick<Bot, "id" | "gear" | "maxMineFloor" | "combatBuff" | "hp" | "research"> & Partial<Pick<Bot, "foodBuff" | "drinkBuff" | "medicineBuff">>,
-  floor: number,
-  day: number,
-  worldTreeStage: number,
-) {
-  const stats = botCombatStats(bot, day, worldTreeStage);
-  const resolved = resolveWorldTreeClimb(bot, floor, day, 0, worldTreeStage, false);
-  return {
-    stats,
-    monsters: rollWorldTreeMonsters(floor, day, bot.id),
-    predictedHpLoss: resolved.report.totalHpLost,
-    predictedHpAfter: resolved.report.hpAfter,
-    predictedVictory: resolved.report.victory,
-    encounters: resolved.report.encounters,
+    title: `高枝培育·第 ${nextStage} 阶（年轮之梦战斗数值成长）`,
+    gold: 20000 + 5000 * k,
+    nutrientValue: 40000 + 5000 * k,
+    materials: {},
   };
 }
 
@@ -536,6 +268,19 @@ export function worldTreeSkillsForStage(stage: number): string[] {
   if (stage >= 4) skills.push("树心重击（每 3 回合额外造成 50% 攻击穿透伤害）");
   if (stage >= 6) skills.push("穹顶辉佑（首回合壁垒减伤翻倍，胜利额外回复 +6 HP）");
   return skills;
+}
+
+export function worldTreeCombatBonuses(stage: number) {
+  const s = Math.max(0, Math.floor(stage));
+  const base = Math.min(7, s);
+  const infinite = Math.max(0, s - 7);
+  return {
+    atk: base * 3 + infinite * 2,
+    def: base * 2 + infinite,
+    agi: base,
+    res: base * 3,
+    temporaryHp: infinite * 5,
+  };
 }
 
 export function worldTreeSummary(world: Pick<World, "townProjects">) {
@@ -554,14 +299,16 @@ export function worldTreeSummary(world: Pick<World, "townProjects">) {
     stage: wt.stage,
     ...(wt.plantedDay !== undefined ? { plantedDay: wt.plantedDay } : {}),
     totalNurtures: wt.totalNurtures,
-    maxTowerFloor: worldTreeMaxFloorForStage(wt.stage),
-    bonuses: {
-      atk: wt.stage * 3,
-      def: wt.stage * 2,
-      agi: wt.stage * 1,
-      res: wt.stage * 3,
-      skills: worldTreeSkillsForStage(wt.stage),
-    },
+    ...(wt.nutrientCredit ? { nutrientCredit: wt.nutrientCredit } : {}),
+    canopyVictory: wt.canopyVictory,
+    bonuses: { ...worldTreeCombatBonuses(wt.stage), skills: worldTreeSkillsForStage(wt.stage) },
     nextNurture,
+    dream: wt.dream ? {
+      day: wt.dream.day,
+      active: Boolean(wt.dream.run && Object.keys(wt.dream.run.players).length),
+      entered: wt.dream.entered.length,
+      cleared: wt.dream.run?.cleared ?? [],
+      stage: wt.dream.run?.stage ?? wt.stage,
+    } : undefined,
   };
 }

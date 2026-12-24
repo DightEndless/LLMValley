@@ -1,5 +1,6 @@
 import { extractWardrobeKeys } from "../character/wardrobe-catalog.ts";
 import { randomUUID } from "node:crypto";
+import { addPantrySeasoning } from "./culinary.ts";
 import { FISH } from "../data/fish.ts";
 import { crops, matchesItemName } from "../data/game-data.ts";
 import { catalogItem, itemStack } from "../data/items.ts";
@@ -27,7 +28,7 @@ export function enqueueMail(
   const mail: MailItem = {
     id: `mail_${randomUUID().slice(0, 8)}`,
     read: false,
-    claimed: !draft.designId && !draft.gold && (!draft.items || draft.items.length === 0),
+    claimed: !draft.saltPortions && !draft.recipeId && !draft.designId && !draft.gold && (!draft.items || draft.items.length === 0),
     ...draft,
   };
   list.push(mail);
@@ -49,12 +50,12 @@ export function unreadMailCount(world: Pick<GameWorld, "mailbox" | "day">, recip
 }
 
 export function unclaimedMailCount(world: Pick<GameWorld, "mailbox" | "day">, recipient?: string): number {
-  return availableMail(world, recipient).filter((m) => !m.claimed && (!!m.designId || Boolean(m.gold) || Boolean(m.items?.length))).length;
+  return availableMail(world, recipient).filter((m) => !m.claimed && (!!m.recipeId || !!m.saltPortions || !!m.designId || Boolean(m.gold) || Boolean(m.items?.length))).length;
 }
 
 export function mailPreview(world: GameWorld, recipient: string) {
   return availableMail(world, recipient).filter(m => !m.read).slice(0, 8).map(m => {
-    const extras = [m.gold && "金币", m.items?.length && "物品", m.recipeId && "食谱", m.designId && "衣物"].filter(Boolean);
+    const extras = [m.saltPortions && "盐×"+m.saltPortions, m.gold && "金币", m.items?.length && "物品", m.recipeId && "食谱", m.designId && "衣物"].filter(Boolean);
     return m.fromName + "《" + m.subject + "》" + (extras.length ? "附" + extras.join("、") : "");
   });
 }
@@ -63,8 +64,27 @@ export function readMailbox(world: GameWorld, recipient?: string, limit = Infini
   const list = availableMail(world, recipient);
   const unread = list.filter(m => !m.read);
   const page = limit === Infinity ? list : unread.length ? unread.slice(0, limit) : list.slice(-limit);
-  for (const m of page) m.read = true;
+  const bot = recipient ? world.bots.get(recipient) : undefined;
+  for (const m of page) {
+    m.read = true;
+    // Only the cooking letter delivers on opening. Physical parcels still require collection.
+    if (bot && m.recipient === bot.id && m.saltPortions && !m.claimed) {
+      deliverKitchenGift(world, bot, m);
+      m.claimed = true;
+    }
+  }
   return page;
+}
+
+function deliverKitchenGift(world: GameWorld, bot: Bot, mail: MailItem, items: string[] = []) {
+  if (mail.saltPortions) {
+    addPantrySeasoning(world.farm, "salt", mail.saltPortions);
+    items.push("盐×" + mail.saltPortions + "（已入共用调料槽）");
+  }
+  if (mail.recipeId && !bot.learnedRecipes?.includes(mail.recipeId)) {
+    (bot.learnedRecipes ??= []).push(mail.recipeId);
+    items.push("学会食谱：" + catalogItem(mail.recipeId)!.name);
+  }
 }
 
 export function claimMailboxAttachments(world: GameWorld, bot: Bot): {
@@ -96,10 +116,7 @@ export function claimMailboxAttachments(world: GameWorld, bot: Bot): {
     for (const it of attachments) {
       items.push(`${it.name}×${it.count}`);
     }
-    if (mail.recipeId && !bot.learnedRecipes?.includes(mail.recipeId)) {
-      (bot.learnedRecipes ??= []).push(mail.recipeId);
-      items.push("学会食谱：" + catalogItem(mail.recipeId)!.name);
-    }
+    deliverKitchenGift(world, bot, mail, items);
     if (mail.gold && mail.gold > 0) {
       bot.wallet += mail.gold;
       gold += mail.gold;

@@ -1,3 +1,4 @@
+import { faunaIds } from "./modules/mine/fauna-models.ts";
 import {mountTelevision} from "./modules/ui/television.ts";
 import { showJournal } from "./modules/ui/plan-journal.ts";
 import { mountWorkshopItems, toggleAccessory } from "./modules/ui/wardrobe-controls.ts";
@@ -140,6 +141,7 @@ interface ApiCommunityBoard {
 }
 
 interface ApiDialogueEntry {
+  threadId?:string;
   remote?: boolean;
   toIds?: string[];
   at: number;
@@ -185,7 +187,13 @@ interface ApiBot {
   speech?: ApiBotSpeech;
   bag: Array<{ id?: string; name: string; count: number; kind?: string; quality?: number }>;
   bagCapacity?: number;
+  bagSlots?: number;
   minePlayback?: ApiMineCombatReport;
+  dreamRoute?:ApiMineCombatReport["route"];
+  mineRescue?:{time:number;helper:string};
+  mineLog?:{day:number;time:number;summary:string;note?:string;rounds?:string[]}[];
+  dreamLog?: {day:number;text:string}[];
+  dreamNotes?: {day:number;text:string;position?:string;companions:string[];blessings?:string[];relics?:string[];drinks?:string[];result?:string;bookmarked?:boolean}[];
   liveMine?: { startedAt: number; until: number; report: ApiMineCombatReport };
   /** 角色外观（后端存档里的） */
   appearance?: Record<string, unknown>;
@@ -257,6 +265,10 @@ interface DaySettlementPayload {
 }
 
 interface ApiState extends WorldRenderSnapshot {
+  meteor?:{day:number;time:number};
+  mineRooms?:import("./modules/mine/scene.ts").MineRoom[];
+  dreamRooms?:import("./modules/mine/scene.ts").MineRoom[];
+  dreamBattles?:import("../src/core/tree-dream.ts").DreamBattle[];
   callAllowance?: number | null;
   chatMode?: LlmMode;
   externalResidents?: string[];
@@ -489,7 +501,12 @@ function bootstrap(): void {
   };
   followButton.textContent = "🎥";
   followButton.addEventListener("click", () => setFollow(!followEnabled));
-  renderer.cameraCtrl.onManualPan = () => setFollow(false);
+  renderer.cameraCtrl.onManualPan = () => {
+    if(renderer.getViewMode()==="mine"&&watchMine){
+      renderer.cameraCtrl.expeditionBounds=renderer.mineScene.parkCamera();
+      freeViewing=true;
+    }else setFollow(false);
+  };
   // 暴露到 window，方便社区开发者或调试台替换 2D 纸片精灵表
   (window as unknown as Record<string, unknown>).AI_TOWN_RENDERER = renderer;
 
@@ -634,7 +651,7 @@ function bootstrap(): void {
   const elSettingAutoPlanNextDay = document.getElementById("setting-auto-plan-next-day") as HTMLInputElement | null;
   const dayMenus = document.querySelectorAll<HTMLSelectElement>(".day-run select");
 
-  const AUTO_PLAN_STORAGE_KEY = "ai-town:auto-plan-next-day";
+  const confirmedRun = {autoPlanNextDay:false, autoContinueDay:false, remainingDays:undefined as number|undefined};
   let currentDaySettlement: DaySettlementPayload | null = null;
   let lastRenderedSettlementKey = "";
 
@@ -1146,11 +1163,10 @@ function bootstrap(): void {
   }
 
   async function pushSettlementSettings(patch: { autoPlanNextDay?: boolean; autoContinueDay?: boolean; remainingDays?:number }): Promise<void> {
-    try {
-      if (typeof patch.autoPlanNextDay === "boolean") {
-        localStorage.setItem(AUTO_PLAN_STORAGE_KEY, patch.autoPlanNextDay ? "1" : "0");
-      }
-    } catch {}
+    const controls = [elSettlementAutoPlan, elSettingAutoPlanNextDay, ...Array.from(dayMenus)];
+    for (const control of controls) if (control) control.disabled = true;
+    syncSettlementCheckboxes(patch.autoContinueDay && !confirmedRun.autoContinueDay
+      ? {...patch, autoPlanNextDay:true} : patch);
     try {
       const resp = await fetch("/api/day-settlement/settings", {
         method: "POST",
@@ -1170,15 +1186,12 @@ function bootstrap(): void {
         }
       }
     } catch {
+      syncSettlementCheckboxes(confirmedRun);
       window.alert("未能更新结算设置，请检查连接。");
+    } finally {
+      for (const control of controls) if (control) control.disabled = false;
     }
   }
-
-  try {
-    const savedPlan = localStorage.getItem(AUTO_PLAN_STORAGE_KEY) === "1";
-    syncSettlementCheckboxes({ autoPlanNextDay: savedPlan, autoContinueDay: false });
-    if (savedPlan) void pushSettlementSettings({ autoPlanNextDay: savedPlan });
-  } catch {}
 
   elSettlementAutoPlan?.addEventListener("change", () => {
     void pushSettlementSettings({ autoPlanNextDay: Boolean(elSettlementAutoPlan.checked) });
@@ -1195,10 +1208,8 @@ function bootstrap(): void {
     menu.after(input,apply);
     const submit = async (value:string) => {
       input.hidden=apply.hidden=true;
-      dayMenus.forEach(m=>{ m.disabled=true; });
       await pushSettlementSettings({autoContinueDay:value!=="off",
         ...(/^[0-9]+$/.test(value) ? {remainingDays:Number(value)} : {})});
-      dayMenus.forEach(m=>{ m.disabled=false; });
     };
     apply.onclick=()=>{
       if (input.reportValidity() && Number.isSafeInteger(input.valueAsNumber)) void submit(String(input.valueAsNumber));
@@ -1439,10 +1450,12 @@ function bootstrap(): void {
     autoPlan?: boolean,
     remainingDays?:number,
   ): void {
-    syncSettlementCheckboxes({
-      ...(typeof autoPlan === "boolean" ? { autoPlanNextDay: autoPlan } : {}),
-      ...(typeof autoContinue === "boolean" ? { autoContinueDay: autoContinue, remainingDays } : {}),
-    });
+    if (typeof autoPlan === "boolean") confirmedRun.autoPlanNextDay = autoPlan;
+    if (typeof autoContinue === "boolean") {
+      confirmedRun.autoContinueDay = autoContinue;
+      confirmedRun.remainingDays = remainingDays;
+    }
+    syncSettlementCheckboxes(confirmedRun);
     if (!elDaySettlementModal) return;
     const wasSettlementOpen = document.body.classList.contains("settlement-open");
     currentDaySettlement = settlement ?? null;
@@ -1563,7 +1576,10 @@ function bootstrap(): void {
   }
 
   let liveThinkingBots: string[] = [];
-  const POLL_MS = 400;
+  const quickView=pairedView && location.hostname.endsWith(".trycloudflare.com");
+  let revision=0, snapshot:Record<string,unknown>={};
+  const POLL_MS = quickView?500:400;
+  let clockReceived=0;
 
   // ---------- HUD DOM 引用 ----------
   const elHudTopLeft = document.querySelector(".hud-top-left") as HTMLElement | null;
@@ -1867,6 +1883,7 @@ function bootstrap(): void {
     const next = btn.dataset.dlgChannel;
     if (next !== "all" && next !== "team" && next !== "npc") return;
     dialogueChannelFilter = next;
+    elDialogueList.scrollTop = 0;
     elDlgChannelTabs.querySelectorAll<HTMLButtonElement>("[data-dlg-channel]").forEach((el) => {
       el.classList.toggle("active", el.dataset.dlgChannel === next);
     });
@@ -2535,6 +2552,7 @@ function bootstrap(): void {
   }
 
   function connectTimelineSse(): void {
+    if(quickView)return;
     if (typeof EventSource === "undefined") return;
     if (connectionStatus === "unauthorized") return;
     if (timelineSse) return;
@@ -2734,14 +2752,27 @@ function bootstrap(): void {
   const elItemShowcase2d = document.getElementById("item-showcase-2d");
   const elItemShowcaseName = document.getElementById("item-showcase-name");
   const elItemShowcaseMeta = document.getElementById("item-showcase-meta");
+  const noteEl=document.getElementById("item-notes");
+  let notes:Promise<Record<string,string>>|undefined;
+  let inspection=0;
   const item3dShowcase = elItemShowcaseCanvas ? new Item3DShowcase(elItemShowcaseCanvas) : null;
 
   function openItemShowcase(opts: { id?: string; name: string } & (
     | { collected: true }
-    | { collected?: false; count: number; kind?: string; quality?: number; subtotal?: number; source?: string }
+    | { collected?: false; count: number; kind?: string; quality?: number; subtotal?: number; nonSellable?:boolean; source?: string }
   )): void {
     if (!elItemShowcaseModal) return;
     const held = opts.collected ? undefined : opts;
+    const version=++inspection;
+    if(noteEl){
+      noteEl.textContent="正在查阅物品志…";
+      notes??=apiFetch("/api/item-notes").then(r=>{if(!r.ok)throw Error();return r.json();});
+      void notes!.then(all=>{
+        if(version!==inspection)return;
+        const id=opts.id??"";
+        noteEl.textContent=(held?.kind==="seed"?all["seed:"+id]:undefined)||all[id]||"尚无详细记录。";
+      }).catch(()=>{notes=undefined;if(version===inspection)noteEl.textContent="物品志暂时无法连接。";});
+    }
     const spec = resolveItemIconSpec(opts.id, held?.kind);
     if (elItemShowcaseName) {
       elItemShowcaseName.textContent = opts.name || opts.id || "物品详情";
@@ -2766,7 +2797,8 @@ function bootstrap(): void {
       if (held?.quality && held.quality > 0) {
         rows.push(`<div>品质：<span>★${held.quality}</span></div>`);
       }
-      if (held?.subtotal !== undefined && held.subtotal >= 0) {
+      if(held?.nonSellable)rows.push("<div>不可出售</div>");
+      else if (held?.subtotal !== undefined && held.subtotal >= 0) {
         rows.push(`<div>估值：<span>${held.subtotal} G</span></div>`);
       }
       if (held?.source) {
@@ -3140,7 +3172,11 @@ function bootstrap(): void {
   }
 
   // ---------- 轮询 /api/state ----------
+  let stateRequest: AbortController | undefined;
   async function pollState(): Promise<void> {
+    stateRequest?.abort();
+    const request = stateRequest = new AbortController();
+    const timeout = window.setTimeout(() => request.abort(), 15000);
     const myEpoch = connectionEpoch;
     if (connectionStatus !== "unauthorized") {
       for (const id of BLUEPRINT_IDS) {
@@ -3154,8 +3190,9 @@ function bootstrap(): void {
     }
     const reqEpoch = appearanceEpoch;
     try {
-      const res = await apiFetch("/api/state", { cache: "no-store" });
-      if (myEpoch !== connectionEpoch) return;
+      const res = await apiFetch("/api/state", { cache: "no-store", signal: request.signal,
+        headers:quickView?{"X-Valley-Revision":String(revision)}:undefined });
+      if (myEpoch !== connectionEpoch || request !== stateRequest) return;
       if (res.status === 401) {
         handleUnauthorized();
         return;
@@ -3165,8 +3202,16 @@ function bootstrap(): void {
         setConnectionStatus(consecutivePollFailures >= 3 ? "disconnected" : "reconnecting");
         return;
       }
-      const data = (await res.json()) as ApiState;
-      if (myEpoch !== connectionEpoch) return;
+      const payload=await res.json();
+      if (myEpoch !== connectionEpoch || request !== stateRequest) return;
+      if(quickView && payload.revision){
+        if(payload.base && payload.base!==revision){revision=0;return;}
+        snapshot={...(payload.base?snapshot:{}),...payload.changes};
+        for(const key of payload.removed)delete snapshot[key];
+        revision=payload.revision;
+      }
+      const data = (quickView && payload.revision?JSON.parse(JSON.stringify(snapshot)):payload) as ApiState;
+      if (myEpoch !== connectionEpoch || request !== stateRequest) return;
 
       const localUI = !pairedView && !document.documentElement.dataset.valleyAndroid && !/Android|iPhone|iPad|iPod/i.test(navigator.userAgent);
       setDesktopDrivers(localUI && data.desktopDrivers === true);
@@ -3214,7 +3259,31 @@ function bootstrap(): void {
         prefetching,
         thinkingBots,
       });
+      const previousWish=latestState?.meteor;
       latestState = data;
+      if(data.daySettlement)document.getElementById("sky-meteor")?.remove();
+      if(!data.daySettlement && data.meteor && (previousWish?.day!==data.meteor.day||previousWish.time!==data.meteor.time)
+        && ["farm","north_annex","town","beach","lake","forest","mountain"].includes(renderer.getViewMode())
+        && !matchMedia("(prefers-reduced-motion: reduce)").matches){
+        const rect=renderer.renderer.domElement.getBoundingClientRect();
+        const sky=document.createElement("div");
+        sky.id="sky-meteor";
+        sky.style.cssText="position:fixed;pointer-events:none;overflow:hidden;z-index:2;left:"+rect.left+"px;top:"+rect.top+"px;width:"+rect.width+"px;height:"+rect.height+"px";
+        document.body.append(sky);
+        for(const i of [-1,0,1]){
+          const star=document.createElement("div");
+          star.style.cssText="position:absolute;left:0;top:0;height:3px;width:12%;background:linear-gradient(90deg,#ffc56000,#ffe58e 85%,white);transform-origin:right center;filter:drop-shadow(0 0 4px #ffb155)";
+          sky.append(star);
+          star.animate([
+            {transform:"translate(0,4vh) rotate(19deg)",opacity:0},
+            {transform:"translate(10vw,8vh) rotate(19deg)",opacity:1,offset:.18},
+            {transform:"translate(43vw,19vh) rotate(19deg)",opacity:1,offset:.63},
+            {transform:"translate(70vw,"+(29+i*6)+"vh) rotate("+(19+i*13)+"deg) scale(.4)",opacity:0}
+          ],{duration:2550,fill:"forwards"});
+        }
+        window.setTimeout(()=>sky.remove(),2600);
+      }
+      if(watchMine)syncMineRoom(data);
       tvPlayer.update(data.television);
       syncDaySettlement(data.daySettlement ?? null, data.autoContinueDay, data.autoPlanNextDay,(data as {remainingDays?:number}).remainingDays);
       syncNightSettling(data.settlingNight ?? null);
@@ -3239,9 +3308,12 @@ function bootstrap(): void {
         renderer.setMapBlueprint("town", data.town);
       }
     } catch {
-      if (myEpoch !== connectionEpoch) return;
+      if (myEpoch !== connectionEpoch || request !== stateRequest) return;
       consecutivePollFailures += 1;
       setConnectionStatus(consecutivePollFailures >= 3 ? "disconnected" : "reconnecting");
+    } finally {
+      window.clearTimeout(timeout);
+      if (stateRequest === request) stateRequest = undefined;
     }
   }
 
@@ -3284,14 +3356,14 @@ function bootstrap(): void {
           : activeBagSubView === "shipping"
             ? "农场出货箱"
             : `${bot?.name?.trim() || "居民"}背包`;
-      const bagRenderKey = `${activeBagSubView}|${bot?.id ?? ""}|${bagItems.length}/${bagCap}|${chestItems.length}/${chestCap}|${shippingItems.length}|${activeItems
+      const bagRenderKey = `${activeBagSubView}|${bot?.id ?? ""}|${bot?.bagSlots??bagItems.length}/${bagCap}${bot?.bagSlots!==undefined?" · 含素材袋":""}|${chestItems.length}/${chestCap}|${shippingItems.length}|${activeItems
         .map((i) => `${i.id ?? i.name}:${i.count}:${i.quality ?? 0}:${(i as { subtotal?: number }).subtotal ?? ""}`)
         .join(",")}`;
       if (bagRenderKey === lastBagRenderKey) return;
       lastBagRenderKey = bagRenderKey;
 
       const subbar = `<div class="bag-subbar">
-        <button type="button" class="bag-sub-btn${activeBagSubView === "bag" ? " active" : ""}" data-bag-subview="bag">背包 ${bagItems.length}/${bagCap}</button>
+        <button type="button" class="bag-sub-btn${activeBagSubView === "bag" ? " active" : ""}" data-bag-subview="bag">背包 ${bot?.bagSlots??bagItems.length}/${bagCap}${bot?.bagSlots!==undefined?" · 含素材袋":""}</button>
         <button type="button" class="bag-sub-btn${activeBagSubView === "chest" ? " active" : ""}" data-bag-subview="chest">储物箱 ${chestItems.length}/${chestCap}</button>
         <button type="button" class="bag-sub-btn${activeBagSubView === "shipping" ? " active" : ""}" data-bag-subview="shipping">出货箱 ${shippingItems.length}</button>
       </div>`;
@@ -3507,8 +3579,8 @@ function bootstrap(): void {
       elDialogueList.innerHTML = `<li class="muted">居民们还没开始聊天…</li>`;
       if (elDialogueSummary) elDialogueSummary.textContent = "最近居民对话";
     } else {
-      const botNames = new Set((s.bots ?? []).map((b) => b.name));
-      const isTeamDialogue = (d: ApiDialogueEntry) => multiResident && botNames.has(d.fromName) && botNames.has(d.toName);
+      const botIds = new Set((s.bots ?? []).map((b) => b.id));
+      const isTeamDialogue = (d: ApiDialogueEntry) => multiResident && botIds.has(d.fromId) && botIds.has(d.toId);
       const filtered = dialogues.filter((d) =>
         effectiveFilter === "all"
           ? true
@@ -3516,19 +3588,29 @@ function bootstrap(): void {
             ? isTeamDialogue(d)
             : !isTeamDialogue(d),
       );
-      const latest = filtered.slice(-18).reverse();
+      const latest = filtered.reverse();
+      const order=new Map(dialogues.map((line,i)=>[line,i]));
       if (elDialogueSummary) {
-        const newest = dialogues[dialogues.length - 1]!;
-        elDialogueSummary.textContent = `最近居民对话（${dialogues.length}）· ${newest.fromName}→${newest.toName}`;
+        const newest = latest[0];
+        const title = effectiveFilter==="team"?"队友对话":effectiveFilter==="npc"?"镇民对话":"最近居民对话";
+        elDialogueSummary.textContent = newest
+          ? `${title}（${filtered.length}）· ${newest.fromName}→${newest.toName}` : title;
       }
       if (latest.length === 0) {
         elDialogueList.innerHTML = `<li class="muted">${effectiveFilter === "team" ? "暂时还没有队友之间的对话…" : "暂时还没有与镇民 NPC 的对话…"}</li>`;
       } else {
         const actors = [...s.bots ?? [], ...s.npcs ?? []];
+        const portraits=new Map(actors.map((a,i)=>[a.id,{actor:a,tone:i%5}]));
         const groups: ApiDialogueEntry[][] = [];
         for (const d of latest) {
           const last = groups.at(-1)?.[0];
-          if (last && last.fromId === d.fromId && last.toId === d.toId && last.at-d.at <= 5)
+          const pair=(line:ApiDialogueEntry)=>[line.fromId,...(line.toIds?.length?line.toIds:[line.toId])].sort().join("|");
+          if (last && pair(last)===pair(d) && last.threadId===d.threadId &&
+            // Older NPC exchanges recorded the two speakers on different maps at the same tick.
+            !!last.remote===!!d.remote && (last.remote || last.map===d.map ||
+              (last.at===d.at && !isTeamDialogue(d))) &&
+            order.get(last)===order.get(d)!+1 &&
+            Math.floor(last.at/1440)===Math.floor(d.at/1440) && last.at-d.at <= (d.threadId?60:10))
             groups.at(-1)!.unshift(d);
           else groups.push([d]);
         }
@@ -3545,18 +3627,51 @@ function bootstrap(): void {
             const lines = group.map(line => {
               const hint = (line as {hint?:string}).hint;
               const [note,system] = (hint ?? "").split("【系统提示】");
-              return `<div class="dlg-line">${escapeHtml(line.text)}</div>`+
+              const lineKey = escapeHtml(JSON.stringify([line.threadId,line.at,line.fromId,line.toId,line.text]));
+              const speaker=portraits.get(line.fromId);
+              const name=group.length>1
+                ? `<b class="dlg-name tone-${speaker?.tone??0}">${escapeHtml(line.fromName)}</b>` : "";
+              const portrait=group.length>1 && speaker?.actor.appearance
+                ? `<img alt="" class="dlg-face" data-speaker="${escapeHtml(line.fromId)}">` : "";
+              return `<div class="dlg-line" data-line="${lineKey}">${portrait}<div>${name}${escapeHtml(line.text)}</div></div>`+
                 (note ? `<div class="dlg-hint">${escapeHtml(note.replace(/[（(]\s*$/,""))}</div>` : "")+
                 (system ? `<div class="dlg-task">${escapeHtml(system.replace(/[）)]\s*$/,""))}</div>` : "");
             }).join("");
+            const end=group.at(-1)!;
+            const key=escapeHtml(JSON.stringify([d.threadId,d.at,d.fromId,d.toId,d.text]));
+            const content=group.length===1?lines:`<details data-conversation="${key}"><summary>${group.length} 条 · ${escapeHtml(end.fromName)}：${escapeHtml(end.text)}</summary>${lines}</details>`;
             return `<li class="${team ? "dlg-team" : "dlg-npc"}">
               ${head ? `<img class="dlg-head" alt="" src="${head}">` : ""}
               <div class="dlg-by"><span class="dlg-speaker">${escapeHtml(d.fromName)} → ${escapeHtml(d.toName)}</span>
-              ${badge}<span class="dlg-time">${formatClock(d.at)}</span></div>${lines}</li>`;
+              ${badge}<span class="dlg-time">${formatClock(d.at)}</span></div>${content}</li>`;
           })
           .join("");
         if (html !== previousDialogueHtml || !elDialogueList.querySelector(".dlg-by")) {
+          const open = new Set(Array.from(elDialogueList.querySelectorAll<HTMLElement>("details[open] [data-line]"), e=>e.dataset.line));
+          const scroll=elDialogueList.scrollTop;
+          const top = elDialogueList.getBoundingClientRect().top;
+          const anchor = scroll > 0 && Array.from(elDialogueList.querySelectorAll<HTMLElement>("[data-line]")).find(e=>{
+            const rect=e.getBoundingClientRect();
+            return rect.height && rect.bottom>top && rect.top<top+elDialogueList.clientHeight;
+          });
+          const before = anchor && anchor.getBoundingClientRect().top;
           elDialogueList.innerHTML = html;
+          const faces=new Map<string,string>();
+          elDialogueList.querySelectorAll<HTMLImageElement>("img[data-speaker]").forEach(img=>{
+            const id=img.dataset.speaker!;
+            const url=faces.get(id)??dialogueHead(id,portraits.get(id)?.actor.appearance);
+            faces.set(id,url);
+            if(url)img.src=url;
+            else img.remove();
+          });
+          elDialogueList.querySelectorAll<HTMLDetailsElement>("details").forEach(e=>{
+            e.open=Array.from(e.querySelectorAll<HTMLElement>("[data-line]")).some(line=>open.has(line.dataset.line));
+          });
+          elDialogueList.scrollTop=scroll;
+          if (anchor && typeof before==="number") {
+            const match=Array.from(elDialogueList.querySelectorAll<HTMLElement>("[data-line]")).find(e=>e.dataset.line===anchor.dataset.line);
+            if(match) elDialogueList.scrollTop+=match.getBoundingClientRect().top-before;
+          }
           previousDialogueHtml = html;
         }
       }
@@ -3594,6 +3709,7 @@ function bootstrap(): void {
     opts?: { running?: boolean; speed?: number; thinking?: boolean; prefetching?: boolean; thinkingBots?: string[] },
   ): void {
     targetServerTime = serverExactTime;
+    clockReceived=performance.now();
     if (typeof opts?.running === "boolean") liveRunning = opts.running;
     if (typeof opts?.speed === "number" && Number.isFinite(opts.speed) && opts.speed > 0) {
       liveSpeed = opts.speed;
@@ -3824,6 +3940,7 @@ function bootstrap(): void {
           continue;
         }
         if (!mp || prevKey === mKey) continue;
+        if(mp.floor===0&&!mp.encounters.length&&!mp.leviathan)continue;
         seenMineKeys.set(b.id, mKey);
         if (mp.expeditionId) {
           if (notifiedExpeditions.has(mp.expeditionId)) continue;
@@ -3836,8 +3953,8 @@ function bootstrap(): void {
           mineNotifyPending = { botId: b.id, botName: partyNames ?? b.name, report: mp, appearance: b.appearance };
           if (elMineNotifyPill && elMineNotifyText) {
             elMineNotifyText.textContent = partyNames
-              ? `⛏ ${partyNames} 结伴完成第 ${mp.floor} 层${mp.floorName}探险 · 观看 3D 播片`
-              : `⛏ ${b.name} 完成第 ${mp.floor} 层${mp.floorName}探险 · 观看 3D 播片`;
+              ? `⛏ ${partyNames} 结伴完成第 ${mp.floor} 层${mp.floorName}探险 · 探险记录`
+              : mp.floor===0 ? `⛏ ${b.name} · ${mp.floorName} · 探险记录` : `⛏ ${b.name} 完成第 ${mp.floor} 层${mp.floorName}探险 · 探险记录`;
             elMineNotifyPill.style.display = "inline-flex";
           }
         }
@@ -3921,6 +4038,11 @@ function bootstrap(): void {
     }
   }
 
+  const dreamIcons = ["新芽","荆棘","疾风","雷鸣","繁花","星辉","新芽·含露","荆棘·木甲","疾风·轻羽","雷鸣·引雷","繁花·花环","星辉·聚光","梦露","昨日的倒影","逆生树枝","空白地图","松针茶"];
+  function dreamMarkup(value:string, compact=false){
+    return escapeHtml(value).replace(/新芽·含露|荆棘·木甲|疾风·轻羽|雷鸣·引雷|繁花·花环|星辉·聚光|新芽|荆棘|疾风|雷鸣|繁花|星辉|梦露|昨日的倒影|逆生树枝|空白地图|松针茶/g,
+      name=>'<span style="display:inline-block;white-space:nowrap"><img width="22" height="22" style="vertical-align:middle" src="/assets/ui/dream_'+dreamIcons.indexOf(name)+'.png" title="'+name+'" alt="'+(compact?name:"")+'">'+(compact?"":name)+'</span>');
+  }
   function escapeHtml(str: string): string {
     return str
       .replace(/&/g, "&amp;")
@@ -3943,10 +4065,408 @@ function bootstrap(): void {
   let seenMineSlot = "";
   let mineNotifyPending: { botId: string; botName: string; report: ApiMineCombatReport; appearance: unknown; live?: boolean } | null = null;
   let liveMineBotId: string | null = null;
+  let watchMine:{bot?:string;site?:string}|undefined;
+  let watchedReports=new Map<string,number>();
+  let dreamSeq:number|undefined;
+  let withdrawing=0;
+  const atlas=document.createElement("details");
+  let freeViewing=false;
+  atlas.style.cssText="position:fixed;right:12px;top:76px;z-index:120;max-width:min(320px,90vw);max-height:40vh;overflow:auto;padding:9px;background:#192b32f5;color:#fff3ce;border:1px solid #bda273;border-radius:6px;font-size:14px;pointer-events:auto";
+  atlas.hidden=true;
+  const compactAtlas=matchMedia("(max-width: 760px), (max-height: 520px)");
+  atlas.open=!compactAtlas.matches;
+  compactAtlas.addEventListener("change",()=>{atlas.open=!compactAtlas.matches;});
+  document.body.append(atlas);
+  const insight=document.createElement("details");
+  insight.className="mine-insight";
+  insight.hidden=true;
+  const heading=document.createElement("summary");
+  const facts=document.createElement("div");
+  let decisionPhase="";
+  insight.append(heading,facts);
+  document.body.append(insight);
+  insight.open=!compactAtlas.matches;
+  let decisionStart=0;
+  let journeyTimer:number|undefined;
+  let dreamReplay=false;
+  function liftTransition(destination:string){
+    const direction=destination==="station"?1:-1;
+    renderer.mineScene.resumeCamera();
+    renderer.cameraCtrl.resetView();
+    if(!matchMedia("(prefers-reduced-motion: reduce)").matches)
+      renderer.renderer.domElement.animate([
+        {transform:"translateY("+direction*12+"%)",filter:"brightness(.08)"},
+        {transform:"translateY(0)",filter:"brightness(1)"}
+      ],{duration:850,easing:"ease-out"});
+  }
+  let scheduledStep:(()=>void)|undefined;
+  let dueAt=0;
+  function scheduleJourney(step:()=>void,ms:number){
+    scheduledStep=step;
+    dueAt=performance.now()+ms/mineSpeedMul;
+    journeyTimer=window.setTimeout(step,ms/mineSpeedMul);
+  }
+  let journeyClock:{at:number;duration:number;start:number;end:number}|undefined;
+  function stopWatching(){
+    renderer.mineScene.setSpeedMul(1);
+    dreamReplay=false;
+    renderer.mineScene.resumeCamera();
+    renderer.cameraCtrl.expeditionBounds=undefined;
+    scheduledStep=undefined;
+    if(freeViewing)renderer.cameraCtrl.resetView();
+    freeViewing=false;
+    journeyClock=undefined;
+    insight.hidden=true;
+    clearTimeout(journeyTimer);
+    journeyTimer=undefined;
+    clearTimeout(withdrawing);
+    withdrawing=0;
+    watchedReports.clear();
+    dreamSeq=undefined;
+    watchMine=undefined;
+    document.body.classList.remove("watching-expedition");
+    atlas.hidden=true;
+    for(const el of [elBtnMineReplay,elBtnMineSpeed,elMineHudProgress?.parentElement,elMineHudHpText?.parentElement])if(el)el.style.display="";
+  }
+  function syncMineRoom(state:ApiState){
+    if(!watchMine)return;
+    document.body.classList.add("watching-expedition");
+    if(withdrawing)return;
+    insight.hidden=true;
+    const dreaming=watchMine.site?.startsWith("dream:")??state.dreamRooms?.some(r=>r.people.some(p=>p.id===watchMine?.bot));
+    const rooms=(dreaming?state.dreamRooms:state.mineRooms)??[];
+    if(dreaming){
+      const battles=state.dreamBattles??[];
+      const cue=battles.find(b=>dreamSeq!==undefined&&b.seq>dreamSeq&&
+        (watchMine?.bot?b.members.some(m=>m.botId===watchMine?.bot):b.site===watchMine?.site));
+      dreamSeq=cue?.seq??battles.at(-1)?.seq??0;
+      if(cue){
+        const current=rooms.find(r=>r.site===cue.site);
+        const people=cue.members.map(m=>({id:m.botId,weapon:m.weapon,hp:m.hpBefore,label:"",choice:"",leaving:false}));
+        const spectators=current?.people.filter(p=>!people.some(m=>m.id===p.id))??[];
+        const currentField=current?.field??state.bots.flatMap(b=>b.dreamRoute?.at(-1)?.travel?.rooms??[]).find(r=>r.field.room.id===cue.site)?.field;
+        if(currentField){
+          const battleRoom={...current,field:currentField,site:cue.site,name:cue.name,act:cue.act,zone:"dream" as const,
+            links:current?.links??[],stage:0 as const,unknown:0,remaining:0,capacity:0,trapped:false,cleared:cue.won,people:[...people,...spectators]};
+          renderer.mineScene.observeDistrict(battleRoom,[...rooms.filter(r=>r.site!==cue.site).map(r=>({...r,people:r.people.filter(p=>!people.some(m=>m.id===p.id))})),battleRoom],state.bots,watchMine.bot);
+        }else renderer.mineScene.observe({site:cue.site,name:cue.name,act:cue.act,zone:"dream",links:[],
+          stage:0,unknown:0,remaining:0,capacity:0,trapped:false,cleared:cue.won,people:[...people,...spectators]},state.bots,watchMine.bot);
+        renderer.mineScene.surround(cue.enemy,cue.members,cue.won);
+        watchMine.site=cue.site;
+        const others=rooms.flatMap(r=>r.people).filter(p=>p.id!==watchMine?.bot);
+        delete atlas.dataset.content;
+        atlas.open=false;
+        atlas.hidden=!others.length;
+        atlas.innerHTML='<summary style="cursor:pointer">切换跟随</summary>'+others.map(p=>{
+          const label=state.bots.find(b=>b.id===p.id)?.name??p.id;
+          return '<button class="hud-btn" data-follow="'+escapeHtml(p.id)+'">跟随 '+escapeHtml(label)+'</button>';
+        }).join("");
+        if(elMineHudTitle)elMineHudTitle.textContent="年轮之梦 · "+cue.name;
+        if(elMineHudStep)elMineHudStep.textContent=people.map(m=>state.bots.find(b=>b.id===m.id)?.name??m.id).join("、");
+        if(elMineHudDetail)elMineHudDetail.textContent=people.map(m=>m.weapon).join(" · ");
+        withdrawing=window.setTimeout(()=>{
+          withdrawing=0;
+          if(latestState&&watchMine)syncMineRoom(latestState);
+        },5200);
+        return;
+      }
+    }
+    const room=rooms.find(r=>watchMine?.bot?r.people.some(x=>x.id===watchMine?.bot):r.site===watchMine?.site);
+    const fresh=dreaming?undefined:state.bots.find(b=>{
+      const mp=b.minePlayback;
+      return mp?.floor===0&&mp.encounters.length&&watchedReports.has(b.id)&&watchedReports.get(b.id)!==mp.time&&
+        (watchMine?.bot?b.id===watchMine.bot:room?.name===mp.floorName);
+    });
+    const cues=dreaming?[]:state.bots.filter(b=>b.minePlayback&&watchedReports.has(b.id)&&watchedReports.get(b.id)!==b.minePlayback.time&&room?.people.some(p=>p.id===b.id));
+    watchedReports=new Map(state.bots.map(b=>[b.id,b.minePlayback?.time??-1]));
+    if(!room&&fresh?.minePlayback&&watchMine.bot){
+      const report=fresh.minePlayback;
+      const site=report.lake?.site??report.thermal?.site??report.passage?.site??report.shallowScene?.kind??(report.ford?"ford":undefined);
+      const stage=rooms.find(r=>r.site===site);
+      if(stage){
+        const party=report.partyMembers??[{botId:fresh.id,weapon:report.weapon,hpBefore:report.hpBefore,totalHpLost:report.totalHpLost,fainted:true}];
+        const ghosts=party.filter(m=>!stage.people.some(p=>p.id===m.botId)).map(m=>({id:m.botId,weapon:m.weapon,hp:m.hpBefore,choice:"",label:"",leaving:false}));
+        const battleRoom={...stage,people:[...ghosts,...stage.people]};
+        if(stage.field)renderer.mineScene.observeDistrict(battleRoom,rooms.map(r=>r===stage?battleRoom:r),state.bots,fresh.id);
+        else renderer.mineScene.observe(battleRoom,state.bots,fresh.id);
+        const enemy=report.encounters[0]!.id;
+        if(report.partyMembers||report.encounters[0]!.isBoss||report.leviathan)renderer.mineScene.surround(enemy,party,report.victory);
+        else renderer.mineScene.incident(fresh.id,enemy,"lose");
+        if(elMineHudDetail)elMineHudDetail.textContent=report.summary;
+        if(elMineHudTitle)elMineHudTitle.textContent=report.floorName+" · 负伤撤离";
+        withdrawing=window.setTimeout(()=>{stopWatching();switchViewMode(lastNonMineView||"farm")},5100);
+        return;
+      }
+    }
+    if(!room){
+      const home=state.bots.find(b=>b.id===watchMine?.bot)?.minePlayback?.route?.at(-1);
+      if(home?.action==="exit"&&watchMine.site&&!dreaming){
+        if(elMineHudTitle)elMineHudTitle.textContent="已返回矿口";
+        if(elMineHudStep)elMineHudStep.textContent=formatClock(home.time)+" · 本趟结束";
+        if(elMineHudDetail)elMineHudDetail.textContent=home.detail;
+        withdrawing=window.setTimeout(()=>{stopWatching();switchViewMode(lastNonMineView||"farm")},4500);
+        return;
+      }
+      stopWatching();
+      switchViewMode(lastNonMineView||"farm");
+      return;
+    }
+    if(watchMine.site&&watchMine.site!==room.site){
+      const canvas=renderer.renderer.domElement;
+      if(dreaming&&watchMine.bot&&watchMine.site.endsWith(":古鹿圣坛")&&room.name==="初晴台"){
+        if(!matchMedia("(prefers-reduced-motion: reduce)").matches)canvas.animate([
+          {clipPath:"circle(5% at 50% 24%)",filter:"brightness(1.65) saturate(.5)"},
+          {clipPath:"circle(43% at 50% 32%)",filter:"brightness(1.12)",offset:.55},
+          {clipPath:"circle(115% at 50% 40%)",filter:"brightness(1)"}
+        ],{duration:850,easing:"ease-in-out"});
+      }else if(!dreaming&&rooms.find(r=>r.site===watchMine?.site)?.zone!==room.zone)liftTransition(room.site);
+      else if(!dreaming&&!room.field)canvas.animate([{filter:"brightness(.22)"},{filter:"brightness(1)"}],{duration:430});
+    }
+    watchMine.site=room.site;
+    const absent=fresh?.minePlayback?.partyMembers?.filter(m=>m.fainted&&!room.people.some(p=>p.id===m.botId))??[];
+    const staged=absent.length?{...room,people:[...room.people,...absent.map(m=>({id:m.botId,weapon:m.weapon,hp:m.hpBefore,choice:"",label:"",leaving:false}))]}:room;
+    const preview=(room.people.find(p=>p.id===watchMine?.bot)??room.people[0])?.preview;
+    if(preview){
+      insight.hidden=false;
+      const info=preview as typeof preview & {phase?:string;summary?:string};
+      decisionPhase=info.phase??"正在决策";
+      if(decisionStart!==preview.started){
+        decisionStart=preview.started;
+        facts.replaceChildren(...preview.lines.map(line=>{
+          const row=document.createElement("div");
+          row.textContent=line;
+          return row;
+        }));
+        facts.scrollTop=0;
+      }
+      if(info.summary){
+        let note=facts.querySelector<HTMLElement>("[data-summary]");
+        if(!note){note=document.createElement("div");note.dataset.summary="";facts.prepend(note);}
+        note.textContent="决策摘要 · "+info.summary;
+      }else facts.querySelector("[data-summary]")?.remove();
+    }
+    const gallery=rooms.filter(r=>r.layout);
+    if(room.field)renderer.mineScene.observeDistrict(staged,rooms.map(r=>r===room?staged:r),state.bots,watchMine.bot);
+    else renderer.mineScene.observe(room.layout&&!absent.length?{...room,
+      counts:["fork","copper"].map(site=>gallery.find(r=>r.site===site)?.remaining??-1),
+      deposits:["fork","copper"].map(site=>gallery.find(r=>r.site===site)?.nodes??[]),
+      people:gallery.flatMap(r=>r.people)
+    }:staged,state.bots,watchMine.bot);
+    for(const b of cues){
+      const report=b.minePlayback!;
+      if(report.hazard)renderer.mineScene.hazard(b.id,report.hazard);
+      if(report.leviathan&&!report.encounters.length)renderer.mineScene.dragon(false);
+    }
+    if(fresh?.minePlayback){
+      const mp=fresh.minePlayback;
+      const helper=fresh.mineRescue?.time===mp.time?fresh.mineRescue.helper:undefined;
+      const enemy=mp.encounters[0]!;
+      if(mp.partyMembers||enemy.isBoss||mp.leviathan){
+        renderer.mineScene.surround(enemy.id,mp.partyMembers??[{botId:fresh.id,totalHpLost:mp.totalHpLost}],mp.victory);
+        if(absent.length&&!room.field)renderer.mineScene.observe(room,state.bots,watchMine.bot);
+      }else if(room.people.some(p=>p.id===fresh.id))renderer.mineScene.incident(fresh.id,enemy.id,mp.victory?"win":helper?"save":"revive",helper);
+    }
+    const name=(id:string)=>escapeHtml(state.bots.find(b=>b.id===id)?.name??id);
+    const positions:Record<string,number[]>={station:[34,24],fork:[125,24],copper:[222,24],camp:[222,73],bend:[222,122],ford:[125,73],west:[125,122],nest:[34,122],pool:[34,173],cart:[125,173],moss:[222,173],post:[34,220],wind:[125,220]};
+    const zone=dreaming?(room.act==="树冠"?"云冠浮岛":"年轮之梦"):room.zone==="blue"?"幽蓝矿渊区":room.zone==="vent"?"海底热泉区":"浅岩铜脉区";
+    const visible=rooms.filter(r=>r.zone===room.zone);
+    if(room.zone)visible.forEach((r,i)=>{
+      const row=Math.floor(i/3);
+      const col=dreaming&&row%2?2-i%3:i%3;
+      positions[r.site]=[42+88*col,24+54*row];
+    });
+    const coords=visible.flatMap(r=>r.field?[r.field.room]:[]);
+    if(coords.length===visible.length){
+      const left=Math.min(...coords.map(c=>c.x)),top=Math.min(...coords.map(c=>c.z));
+      for(const c of coords)positions[c.id]=[40+Math.round((c.x-left)*4),24+Math.round((c.z-top)*3.7)];
+    }
+    const links=visible.flatMap(r=>r.links.filter(k=>k<r.site&&visible.some(v=>v.site===k)).map(k=>{
+      const [x,y]=positions[r.site]!,[a,b]=positions[k]!;
+      return '<line x1="'+x+'" y1="'+y+'" x2="'+a+'" y2="'+b+'" '+(r.shortcut===k?'stroke="#ffcf70" stroke-dasharray="5 3"':'stroke="#a8b7a3"')+' stroke-width="2"/>';
+    })).join("");
+    const nodes=visible.map(r=>{
+      const [x,y]=positions[r.site]!;
+      return '<g data-site="'+r.site+'" style="cursor:pointer"><rect x="'+(x!-34)+'" y="'+(y!-15)+'" width="68" height="30" rx="4" fill="'+(r===room?"#8a4929":"#29494b")+'" stroke="'+(r.people.length?"#ffce76":"#70978f")+'"/><text x="'+x+'" y="'+(y!+4)+'" fill="white" text-anchor="middle" font-size="12">'+escapeHtml(r.name)+'</text><text x="'+x+'" y="'+(y!+27)+'" fill="#ffe292" font-size="11" text-anchor="middle">'+(r.sack?"矿袋 ":r.trapped?"受困 ":r.site==="ford"&&r.stage===2?"通桥 ":"")+r.people.map(p=>name(p.id)).join("·")+(r.unknown?" ?":"")+'</text></g>';
+    }).join("");
+    const html='<summary style="cursor:pointer">'+zone+' · '+escapeHtml(room.name)+(watchMine.bot?" · 跟随 "+name(watchMine.bot):" · 定点")+'</summary><svg width="264" viewBox="-2 0 264 '+(Math.max(...visible.map(r=>positions[r.site]![1]!))+32)+'" style="display:block;max-width:100%">'+links+nodes+'</svg>'+(visible.some(r=>r.shortcut)?'<div>金色虚线 · 共享近路</div>':'')+visible.map(r=>r.surveyNote?'<div>'+escapeHtml(r.surveyNote)+'</div>':'').join('')+rooms.flatMap(r=>r.people.map(p=>'<button class="hud-btn" data-follow="'+escapeHtml(p.id)+'">跟随 '+name(p.id)+'</button>')).join("");
+    const width=Math.max(264,...visible.map(r=>positions[r.site]![0]!+40));
+    const overview=html.replace('width="264" viewBox="-2 0 264 ', 'width="'+width+'" viewBox="-2 0 '+width+' ')
+      .replace('display:block;max-width:100%','display:block;max-width:none')
+      .replace('<svg ', '<div style="overflow:auto;max-height:26dvh"><svg ').replace('</svg>','</svg></div>');
+    const content=freeViewing?overview.replace(/ · 跟随 [^<]+<\/summary>/," · 自由观察</summary>"):overview;
+    if(atlas.dataset.content!==content){atlas.innerHTML=content;atlas.dataset.content=content;}
+    atlas.hidden=false;
+    for(const el of [elBtnMineReplay,elBtnMineSpeed,elMineHudProgress?.parentElement,elMineHudHpText?.parentElement,elMineDemoZones])if(el)el.style.display="none";
+    if(elMineHudTitle)elMineHudTitle.textContent=zone+" · "+room.name;
+    if(elMineHudZone)elMineHudZone.textContent="实时围观";
+    if(elMineHudStep)elMineHudStep.textContent=room.people.map(p=>(state.bots.find(b=>b.id===p.id)?.name??p.id)+" "+p.hp+" HP").join(" · ")||"无人";
+    if(elMineHudDetail){
+      if(dreaming)elMineHudDetail.innerHTML=room.people.map(p=>{
+        const [name,...rest]=p.label.split(" · ");
+        return escapeHtml(name??"")+"　"+dreamMarkup(rest.join("  ").replaceAll("、",""),true);
+      }).join("<br>");
+      else {
+        const person=room.people.find(p=>p.id===watchMine?.bot);
+        const route=state.bots.find(b=>b.id===person?.id)?.minePlayback?.route;
+        const last=route?.at(-1);
+        const previous=route?.findLast(step=>step.site!==room.site);
+        if(person && elMineHudStep)elMineHudStep.textContent=name(person.id)+" · "+person.label+" · "+person.hp+" HP";
+        if(person && elMineHudTitle)elMineHudTitle.textContent=(previous?previous.name+" → ":"")+room.name;
+        if(person?.journey?.lift&&elMineHudTitle){
+          const dest=person.journey.lift;
+          elMineHudTitle.textContent=room.name+" → "+(dest==="blue"?"幽蓝矿渊":dest==="vent"?"海底热泉":"浅岩铜脉")+" · 升降梯换乘";
+        }
+        elMineHudDetail.textContent=person && last ? formatClock(last.time)+" "+last.detail+
+          (room.capacity?" · 余矿 "+room.remaining:""):room.people.map(p=>p.label).join(" · ");
+      }
+    }
+  }
+  atlas.onclick=e=>{
+    const t=(e.target as Element).closest<HTMLElement>("[data-site],[data-follow]");
+    if(!t||!latestState)return;
+    stopWatching();
+    watchMine=t.dataset.site?{site:t.dataset.site}:{bot:t.dataset.follow};
+    syncMineRoom(latestState);
+    if(compactAtlas.matches)atlas.open=false;
+  };
   let lastNonMineView: Exclude<ViewMode, "mine"> = "farm";
   let mineSpeedMul: 1 | 2 = 1;
 
+  function replayJourney(bot:ApiBot,index:number,dream=false){
+    const route=dream?bot.dreamRoute!:bot.minePlayback!.route!;
+    const cur=renderer.getViewMode();
+    if(cur!=="mine")lastNonMineView=cur;
+    stopWatching();
+    closeBotDetailModal();
+    liveMineBotId=null;
+    renderer.mineScene.setLiveMode(false);
+    dreamReplay=dream;
+    renderer.mineScene.setSpeedMul(mineSpeedMul);
+    document.body.classList.add("watching-expedition");
+    switchViewMode("mine");
+    for(const el of [elBtnMineReplay,elMineHudHpText?.parentElement,elMineDemoZones])if(el)el.style.display="none";
+    if(elBtnMineSpeed){elBtnMineSpeed.style.display="";elBtnMineSpeed.textContent=mineSpeedMul+"× 速度";}
+    function play(){
+      const step=route[index];
+      if(step&&!step.travel&&!step.gallery){index++;scheduleJourney(play,0);return;}
+      if(!step){
+        stopWatching();
+        switchViewMode(lastNonMineView);
+        showJourney(bot,dream);
+        return;
+      }
+      const prev=route[index-1],next=route[index+1];
+      const record=step.travel?undefined:step.gallery;
+      const motion=step.travel??record;
+      const duration=step.enemy?5200:step.action==="dig"?3600:2700;
+      journeyClock=motion?{at:performance.now(),duration:duration/mineSpeedMul,start:motion.track.start,end:motion.track.end}:undefined;
+      const room:import("./modules/mine/scene.ts").MineRoom={
+        site:step.site,name:step.name,zone:dream?"dream":step.zone,act:step.travel?.rooms.at(-1)?.field.act,stage:step.stage,capacity:step.capacity,
+        remaining:step.before,links:prev?[prev.site]:[],unknown:0,cleared:false,trapped:false,
+        people:[{id:bot.id,hp:step.hp,label:step.detail,choice:step.action,leaving:step.action==="exit",
+          arrival:step.arrival,weapon:bot.minePlayback?.weapon}]
+      };
+      if(record){
+        room.layout=record.layout;
+        room.people[0]!.track=record.track;
+        room.deposits=record.before;
+        room.counts=record.before.map(row=>row.reduce((a,b)=>a+b,0));
+      }
+      const present=(done:boolean)=>{
+        const travel=step.travel;
+        if(!travel){
+          renderer.mineScene.observe({...room,remaining:done?step.remaining:step.before},[bot],bot.id);
+          return;
+        }
+        const focusSite=travel.arrival&&!done?travel.rooms[0]!.field.room.id:step.site;
+        const rooms=travel.rooms.map(({field,nodes,state})=>{
+          const site=field.room.id;
+          const journey=done?travel.arrival??{from:travel.track.to,to:travel.track.to,start:step.time,end:step.time,via:[],work:false}:travel.track;
+          const status=done&&site===step.site?travel.settled??state:state;
+          return {...room,...status,zone:status?status.zone:room.zone,site,field,act:field.act,nodes:done&&site===step.site?travel.after:nodes,
+            people:site===focusSite?[{...room.people[0]!,journey}]:[]};
+        });
+        if(done&&travel.arrival)liftTransition(step.site);
+        renderer.mineScene.observeDistrict(rooms.find(r=>r.site===focusSite)!,rooms,[bot],bot.id);
+      };
+      present(false);
+      const fight=()=>{
+        if(step.enemy)renderer.mineScene.incident(bot.id,step.enemy,step.won?"win":"lose");
+      };
+      if(!step.travel)fight();
+      if(elMineHudZone)elMineHudZone.textContent=bot.name+" · 探险回顾";
+      if(elMineHudTitle)elMineHudTitle.textContent=step.name;
+      if(elMineHudStep)elMineHudStep.textContent=formatClock(step.time)+" · "+(index+1)+" / "+route.length;
+      if(elMineHudDetail)elMineHudDetail.textContent=step.travel?.arrival?"升降梯换乘 · 前往"+step.name:step.action==="dig"?"正在开采":prev&&prev.site!==step.site?prev.name+" → "+step.name:"探索中";
+      if(elMineHudProgress)elMineHudProgress.style.width=(index+1)/route.length*100+"%";
+      scheduleJourney(()=>{
+        const actor=room.people[0]!;
+        actor.choice="";
+        if(record){
+          room.deposits=record.after;
+          room.counts=record.after.map(row=>row.reduce((a,b)=>a+b,0));
+          actor.track={...record.track,from:record.track.to,work:false};
+        }
+        present(true);
+        if(step.travel)fight();
+        index++;
+        const result=()=>{
+          if(elMineHudDetail)elMineHudDetail.textContent=step.detail;
+          scheduleJourney(play,1400);
+        };
+        if(step.enemy&&step.travel)scheduleJourney(result,5200);
+        else result();
+      },duration);
+    }
+    play();
+  }
+
+  function showJourney(bot:ApiBot,dream=false){
+    const report=bot.minePlayback!;
+    const log=document.createElement("dialog");
+    log.className="mine-journal";
+    const route=dream?bot.dreamRoute??[]:report.route??[];
+    if(!route.length&&!report)return;
+    log.innerHTML='<header><strong>'+escapeHtml(bot.name)+' · 探险记录</strong><form method="dialog"><button aria-label="关闭">×</button></form></header>';
+    const list=document.createElement("ol");
+    let previous="";
+    for(const step of route.length?route:[{day:report.day,time:report.time,name:report.floorName,detail:report.summary}]){
+      const row=document.createElement("li");
+      const clock=document.createElement("time");
+      clock.textContent=formatClock(step.time);
+      const body=document.createElement("div");
+      if(previous!==step.name){
+        const title=document.createElement("strong");
+        title.textContent="第"+step.day+"天 · "+step.name;
+        body.append(title);
+      }
+      previous=step.name;
+      body.append(step.detail);
+      const segment=route[list.childElementCount];
+      if(segment?.travel||segment?.gallery){
+        const start=list.childElementCount;
+        const button=document.createElement("button");
+        button.textContent="▶";
+        button.title=start?"从这里回顾":"回顾整趟探险";
+        button.setAttribute("aria-label",button.title);
+        button.onclick=()=>{log.close();replayJourney(bot,start,dream);};
+        body.prepend(button);
+      }
+      row.append(clock,body);
+      list.append(row);
+    }
+    log.append(list);
+    log.onclose=()=>log.remove();
+    document.body.append(log);
+    log.showModal();
+  }
+
   function openMinePlaybackForBot(targetBot?: ApiBot, forceDemoZone?: MineZoneKey, live = false): void {
+    if(targetBot?.minePlayback?.floor===0&&!forceDemoZone&&!live){
+      showJourney(targetBot);
+      return;
+    }
+    stopWatching();
     const cur = renderer.getViewMode();
     if (cur !== "mine") {
       lastNonMineView = cur;
@@ -3984,6 +4504,12 @@ function bootstrap(): void {
     if (!elMinePlaybackHud) return;
     const isMine = renderer.getViewMode() === "mine";
     elMinePlaybackHud.style.display = isMine ? "flex" : "none";
+    if(journeyTimer!==undefined){
+      if(!isMine)stopWatching();
+      return;
+    }
+    if(watchMine&&isMine)return;
+    if(watchMine&&!isMine)stopWatching();
     if (!isMine) return;
     const st = renderer.mineScene.getHudState();
     if (!st.report) return;
@@ -3991,8 +4517,8 @@ function bootstrap(): void {
     if (elMineHudTitle) {
       const icon = isWt ? "🌳" : "⛏";
       const partyTag = st.partyStatus && st.partyStatus.length > 1 ? ` · 结伴 ${st.partyStatus.length} 人` : "";
-      const tag = st.isDemo ? (isWt ? " · 世界树三段演示" : " · 三区演示") : partyTag;
-      elMineHudTitle.textContent = `${icon} 第 ${st.report.floor} 层 · ${st.report.floorName}${tag}`;
+      const tag = st.isDemo ? (isWt ? " · 年轮之梦场景预览" : " · 三区演示") : partyTag;
+      elMineHudTitle.textContent = `${icon} ${st.report.floor===0?st.report.zone:"第 "+st.report.floor+" 层"} · ${st.report.floorName}${tag}`;
     }
     if (elMineHudZone) {
       elMineHudZone.textContent = st.report.zone;
@@ -4032,7 +4558,7 @@ function bootstrap(): void {
       elBtnWorldTreeView.classList.toggle("active", isMine && isWt);
     }
     if (elBtnMineSpeed) {
-      elBtnMineSpeed.textContent = `${st.speedMul}× 播片`;
+      elBtnMineSpeed.textContent = `${st.speedMul}× 速度`;
     }
   }
 
@@ -4091,12 +4617,12 @@ function bootstrap(): void {
   function updateMapPillDisplay(mode: ViewMode): void {
     if (!elCurrentMapIcon || !elCurrentMapName) return;
     if (mode === "mine") {
-      const isWt = isWorldTreeZone(renderer.mineScene.getHudState().demoZone);
+      const isWt = watchMine?watchMine.site?.startsWith("dream:"):document.body.classList.contains("watching-expedition")?dreamReplay:isWorldTreeZone(renderer.mineScene.getHudState().demoZone);
       elCurrentMapIcon.textContent = isWt ? "🌳" : "⛏";
-      elCurrentMapName.textContent = isWt ? "世界树塔" : "矿洞播片";
+      elCurrentMapName.textContent = isWt ? "年轮之梦" : watchMine?"矿洞围观":"矿洞回顾";
     } else if (isInteriorMapId(mode)) {
       elCurrentMapIcon.textContent = "🏠";
-      elCurrentMapName.textContent = `${getInteriorDisplayName(mode)}（室内）`;
+      elCurrentMapName.textContent = pairedView ? getInteriorDisplayName(mode) : `${getInteriorDisplayName(mode)}（室内）`;
     } else {
       elCurrentMapIcon.textContent = MAP_ICONS[mode] ?? "🗺";
       elCurrentMapName.textContent = VIEW_LABELS[mode] ?? mode;
@@ -4219,6 +4745,7 @@ function bootstrap(): void {
         categories?: Record<string, { label: string; count: number; total: number }>;
         discovered?: string[];
         discoveredItems?: Array<{ id: string; name: string }>;
+        fauna?:Array<{id:string;名称:string;区域:string;类型:string;首见:[string,number];战胜:number;习性?:string;素材?:string;战力?:number[]}>;
       };
       mailbox?: {
         unread?: number;
@@ -4248,6 +4775,7 @@ function bootstrap(): void {
           xp: number;
           nextLevelXp?: number;
           spec?: { name: string; desc: string };
+          mastery?: { name: string; desc: string };
           unlockedTechs?: string[];
         }>;
         appraisals?: string[];
@@ -4492,6 +5020,21 @@ function bootstrap(): void {
 
       // 海湾镇重建工程：初始以「？？？」隐藏，AI 了解剧情线索或投入材料后显现真实标题与进度；不剧透奖励
       const tp = st.townProjects;
+      const expanded=new Set(Array.from(elHandbookBody.querySelectorAll<HTMLElement>("details[open][data-design]"),el=>el.dataset.design));
+      for(const [heading,ids] of [["农舍典藏 · 木木木匠铺",true],["万愿之泉 · 世界树旁的六个愿望",false]] as const){
+        const entries=tp?.heritage?.filter(e=>e.art===ids)??[];
+        if(!entries.length)continue;
+        const cards=entries.map(e=>{
+          const gift=e.dedication;
+          const label=e.day!==undefined?"第 "+e.day+" 天":"一次付清 "+(e.cost-e.paid).toLocaleString()+" G";
+          const lines=[...(e.wish?["「"+e.wish+"」"]:[]),e.story,...(gift?[gift.from+" 赠 "+gift.to,gift.text]:[]),
+            ...(e.day===undefined?[e.materials.filter(m=>m.need>m.have).map(m=>m.name+" × "+(m.need-m.have)).join(" · ")]:[]),
+            ...e.contributors.map(c=>c.name+" · "+c.gold.toLocaleString()+" G "+c.items.join("、"))];
+          return '<details data-design="'+escapeHtml(e.id)+'" '+(expanded.has(e.id)?'open ':'')+'class="hb-card" style="overflow-wrap:anywhere"><summary>'+escapeHtml(e.name)+" · "+label+
+            '</summary>'+lines.filter(Boolean).map(s=>'<div class="hb-card-sub" style="white-space:pre-wrap">'+escapeHtml(s)+'</div>').join("")+'</details>';
+        });
+        sections.push('<div class="hb-section"><div class="hb-sec-title">'+heading+' · '+entries.filter(e=>e.day!==undefined).length+'/'+entries.length+'</div><div class="hb-grid">'+cards.join("")+'</div></div>');
+      }
       const projList = (tp?.projects ?? []) as Array<{
         id: string;
         name?: string;
@@ -4561,7 +5104,7 @@ function bootstrap(): void {
         const readyTotal = (tp?.seaTrap?.readyCount ?? 0) + (tp?.lakeTrapDlc?.readyCount ?? 0);
         unlockedCards.push(`<div class="hb-card">
           <div class="hb-card-top"><span>海湾 / 湖区鱼笼</span><span class="hb-pill${readyTotal > 0 ? " done" : ""}">海 ${sLvl} 级 · 湖 ${lLvl} 级</span></div>
-          <div class="hb-card-sub">${readyTotal > 0 ? `当前待收取 ${readyTotal} 笼` : "持续捕捞中"}</div>
+          <div class="hb-card-sub">${readyTotal > 0 ? `待收 ${readyTotal} 条鱼` : "持续捕捞中"} · 升级可扩容，满笼后不再增加</div>
         </div>`);
       }
       const aqua = tp?.finnAquaculture;
@@ -4581,9 +5124,14 @@ function bootstrap(): void {
       const appraisals = activeBot?.research?.appraisals ?? tp?.libraryAppraisals ?? [];
       if (appraisals.includes("strange_seed") || tp?.worldTree?.planted || (tp?.worldTree?.stage ?? -1) >= 0) {
         const stg = tp?.worldTree?.stage ?? 0;
+        const wishes=tp?.heritage?.filter(e=>!e.art)??[];
+        const hint=stg<4?"":stg<7?"风停以后，树根底下还听得见水声。":
+          !wishes.length?"明早去世界树旁看看，万愿之泉即将涌出。":
+          wishes.every(e=>e.day!==undefined)?"万愿之泉的六片金叶都开花了。":"世界树旁的万愿之泉已开放。每个愿望须一次交齐金币和材料，没有报酬或期限。";
         unlockedCards.push(`<div class="hb-card">
           <div class="hb-card-top"><span>森林世界树</span><span class="hb-pill done">${stg > 0 ? `${stg} 阶` : tp?.worldTree?.planted?"已萌芽":"古种已鉴定"}</span></div>
-          <div class="hb-card-sub">可于森林中心培育并探索中空塔${tp?.worldTree?.planted?" · 古坛西侧溪水中的照影花可改貌":""}</div>
+          <div class="hb-card-sub">${!tp?.worldTree?.planted?"带古种去森林中心古坛":stg<2?"培育至二阶可入梦":stg<4?"年轮之梦已开放，四阶可前往云冠":"击败云冠首领可获金币"}${stg>=7?" · 养分偏好每五天轮换，偏好品抵双倍":""}${tp?.worldTree?.planted?" · 古坛西侧照影花可改貌":""}</div>
+          ${hint?'<div class="hb-card-sub">'+hint+'</div>':""}
         </div>`);
       }
       const gh = tp?.farmGreenhouse;
@@ -4617,16 +5165,13 @@ function bootstrap(): void {
             .map((d) => {
               const pct = d.nextLevelXp ? Math.min(100, Math.round((d.xp / Math.max(1, d.nextLevelXp)) * 100)) : 100;
               const sub = d.spec
-                ? `流派：${escapeHtml(d.spec.name)}`
-                : d.unlockedTechs?.length
-                  ? `已解锁：${escapeHtml(d.unlockedTechs.join("、"))}`
-                  : d.nextLevelXp
-                    ? `心得 ${d.xp} / ${d.nextLevelXp}`
-                    : "已满 3 阶";
+                ? `${escapeHtml(d.spec.name)} · ${escapeHtml(d.spec.desc)}${d.mastery ? `<br>${escapeHtml(d.mastery.name)} · ${escapeHtml(d.mastery.desc)}` : d.level === 5 ? "<br>可选大师能力" : ""}`
+                : d.level >= 3 ? "待选专精" : "";
               return `<div class="hb-card">
-                <div class="hb-card-top"><span>${escapeHtml(d.name)}</span><span class="hb-pill${d.level >= 3 ? " done" : ""}">${d.level} 阶</span></div>
+                <div class="hb-card-top"><span>${escapeHtml(d.name)}</span><span class="hb-pill${d.level >= 5 ? " done" : ""}">${d.level} 阶</span></div>
                 <div class="hb-progress-track"><div class="hb-progress-fill" style="width:${pct}%"></div></div>
-                <div class="hb-card-sub">${sub}</div>
+                <div class="hb-card-sub">${[d.nextLevelXp ? `心得 ${d.xp} / ${d.nextLevelXp}` : "", sub,
+                  d.unlockedTechs?.length ? "已解锁："+escapeHtml(d.unlockedTechs.join("、")) : ""].filter(Boolean).join("<br>")}</div>
               </div>`;
             })
             .join("")}</div>`
@@ -4665,6 +5210,12 @@ function bootstrap(): void {
           <div class="hb-sec-title"><span>山谷图鉴（小镇共享）</span><span class="hb-pill">${comp?.totalFound ?? 0} / ${comp?.totalAll ?? 0}</span></div>
           ${catHtml}
           ${discHtml}
+        </div>
+        <div class="hb-section">
+          <div class="hb-sec-title"><span>矿洞与世界树生物志</span><span class="hb-pill">${comp?.fauna?.length??0} / 36</span></div>
+          ${comp?.fauna?.map(f=>`<details style="padding:8px 0;overflow-wrap:anywhere"><summary style="cursor:pointer">${faunaIds.includes(f.id)?`<img width="52" height="52" style="vertical-align:middle" alt="" src="${apiUrl("/assets/fauna/"+f.id+".png")}">`:""}<b>${escapeHtml(f.名称)}</b> · ${escapeHtml(f.类型)} · ${escapeHtml(f.区域)}</summary>
+            <p>${escapeHtml(f.习性??"仅有目击记录")}</p>
+            <div class="hb-card-sub">第${f.首见[1]}天 · ${escapeHtml(f.首见[0])} 首见${f.素材?" · "+escapeHtml(f.素材):""}${f.战力?" · 生命/攻/防/敏 "+f.战力.join("/")+" · 战胜 "+f.战胜+" 次":""}</div></details>`).join("")||'<div class="hb-card-sub">尚未发现地下生物</div>'}
         </div>
       `;
     } else {
@@ -5103,12 +5654,47 @@ function bootstrap(): void {
       const mp = lm?.report ?? bot.minePlayback;
       const mineCardHtml = mp
         ? `<div class="hb-card" style="margin-bottom:10px;display:flex;align-items:center;justify-content:space-between;gap:10px">
-            <div><div class="hb-card-top"><span>${lm ? "🔴 实时探险" : "⛏"} 第 ${mp.floor} 层 · ${escapeHtml(mp.floorName || "矿洞探险")}</span></div><div class="hb-card-sub">${lm ? "正在井下探险，可实时进入围观" : `第 ${mp.day} 天 ${escapeHtml(formatClock(mp.time))} · ${mp.victory ? "探险胜利" : "负伤撤回"}`}</div></div>
-            <button type="button" class="hud-btn" data-open-mine-playback="${escapeHtml(bot.id)}" data-live-mine="${lm ? "1" : "0"}">${lm ? "实时围观" : "观看 3D 播片"}</button>
+            <div><div class="hb-card-top"><span>${lm ? "🔴 实时探险" : "⛏"} ${mp.floor===0?escapeHtml(mp.zone):"第 "+mp.floor+" 层"} · ${escapeHtml(mp.floorName || "矿洞探险")}</span></div><div class="hb-card-sub">${lm ? "正在井下探险，可实时进入围观" : `第 ${mp.day} 天 ${escapeHtml(formatClock(mp.time))} · ${mp.floor===0?"现场回顾":mp.victory ? "探险胜利" : "负伤撤回"}`}</div></div>
+            <button type="button" class="hud-btn" data-open-mine-playback="${escapeHtml(bot.id)}" data-live-mine="${lm ? "1" : "0"}">${lm ? "实时围观" : "探险记录"}</button>
           </div>`
         : "";
       const items = (st.recentActions ?? []).filter(a => a.botId === bot.id || (!a.botId && st.bots.length === 1)).slice(0, 16);
-      elBotDetailBody.innerHTML = mineCardHtml + (items.length
+      const openLogs=new Set(Array.from(elBotDetailBody.querySelectorAll("details[open][data-log]"),el=>el.getAttribute("data-log")));
+      const disclosure=(key:string)=>{
+        const id=escapeHtml(bot.id+":"+key);
+        return '<details data-log="'+id+'" '+(openLogs.has(bot.id+":"+key)?"open":"")+'>';
+      };
+      const journal=bot.mineLog?.length?disclosure("mine")+
+        '<summary class="hb-sec-title" style="cursor:pointer">矿洞日志 · '+bot.mineLog.length+' 条 ▾</summary><div class="bd-diary-list">'+
+        bot.mineLog.slice().reverse().map(row=>
+          '<article class="bd-diary-entry"><div class="bd-diary-day">第 '+row.day+' 天　'+formatClock(row.time)+'</div>'+
+          '<div class="bd-diary-text">'+escapeHtml(row.summary)+'</div>'+
+          (row.note?'<div class="bd-diary-text" style="margin-top:6px">'+escapeHtml(row.note)+'</div>':'')+
+          (row.rounds?.length?disclosure(String(row.time))+'<summary style="cursor:pointer">逐回合战报</summary><div class="bd-diary-text">'+row.rounds.map(s=>escapeHtml(s)).join("<br>")+'</div></details>':'')+
+          '</article>').join("")+'</div></details>':'';
+      const place=st.dreamRooms?.some(r=>r.people.some(p=>p.id===bot.id))?"世界树":st.mineRooms?.some(r=>r.people.some(p=>p.id===bot.id))?"矿洞":"";
+      const observe=place?'<button class="hud-btn" data-watch-room="'+escapeHtml(bot.id)+'">'+place+' · 实时围观</button>':"";
+      const dreamLog=bot.dreamLog?.length ? disclosure("dream")+
+        '<summary class="hb-sec-title" style="cursor:pointer">年轮之梦 · '+bot.dreamLog.length+' 条 ▾</summary><div class="bd-diary-list">'+
+        bot.dreamLog.slice().reverse().map((row,i)=>{
+          const start=row.text.search(/第\d+回合：/);
+          const text=start<0?row.text:row.text.slice(0,start);
+          const rounds=start<0?"":disclosure("dream:"+row.day+":"+(bot.dreamLog!.length-i))+
+            '<summary style="cursor:pointer">逐回合战报与结算</summary><div class="bd-diary-text">'+
+            escapeHtml(row.text.slice(start)).replace(/ (?=第\d+回合：)/g,"<br>")+'</div></details>';
+          return '<article class="bd-diary-entry"><div class="bd-diary-day">第 '+row.day+' 天</div><div class="bd-diary-text">'+(text.startsWith("换得「")?dreamMarkup(text):escapeHtml(text))+
+            '</div>'+rounds+'</article>';
+        }).join("")+'</div></details>':"";
+      const notes=bot.dreamNotes?.length?disclosure("dreamNotes")+
+        '<summary class="hb-sec-title" style="cursor:pointer">探索手记 ▾</summary><div class="bd-diary-list">'+
+        bot.dreamNotes.slice().reverse().map(row=>{
+          const heading=[row.bookmarked?"★":"", "第 "+row.day+" 天",row.position,...row.companions].filter(Boolean).join(" · ");
+          const build=[...row.blessings??[],...row.relics??[],...row.drinks??[]].join("、");
+          return '<article class="bd-diary-entry"><div class="bd-diary-day">'+escapeHtml(heading)+'</div><div class="bd-diary-text">'+
+            escapeHtml(row.text)+'</div><div class="hb-card-sub">'+dreamMarkup(build)+(build&&row.result?" · ":"")+escapeHtml(row.result??"")+'</div></article>';
+        }).join("")+'</div></details>':"";
+      const dreamButton=bot.dreamRoute?.length?'<button class="hud-btn" data-dream-replay="'+escapeHtml(bot.id)+'">世界树 · 探险回顾</button>':"";
+      elBotDetailBody.innerHTML = observe + dreamButton + mineCardHtml + journal + dreamLog + notes + (items.length
         ? `<div class="bd-timeline">${items
             .map(
               (a) => `<div class="bd-timeline-item">
@@ -5117,14 +5703,14 @@ function bootstrap(): void {
               </div>`,
             )
             .join("")}</div>`
-        : `<div class="hb-card-sub">等待新的农事与生活记录…</div>`);
+        : observe || mineCardHtml || journal || dreamLog || notes ? "" : `<div class="hb-card-sub">等待新的农事与生活记录…</div>`);
     } else if (activeBotDetailTab === "bag") {
       const shippingTotal = (st.shippingBin ?? []).reduce(
         (sum, item) => sum + ((item as { subtotal?: number }).subtotal ?? 0),
         0,
       );
       const containers = [
-        { title: "随身行囊", bag: bot.bag ?? [], cap: bot.bagCapacity ?? 16, pill: null as string | null },
+        { title: "随身行囊", bag: bot.bag ?? [], cap: bot.bagCapacity ?? 16, pill: bot.bagSlots===undefined?null:`${bot.bagSlots}/${bot.bagCapacity??16} 格 · 含素材袋` },
         { title: "共享储物箱", bag: st.chest ?? [], cap: st.chestCapacity ?? 36, pill: null as string | null },
         {
           title: "农场出货箱",
@@ -5141,7 +5727,9 @@ function bootstrap(): void {
               .map((item) => {
                 const q = (item as { quality?: number }).quality ?? 0;
                 const starTxt = q > 0 ? `${"★".repeat(Math.min(5, q))}` : "";
-                return `<button type="button" class="bd-bag-slot" data-bd-item-id="${escapeHtml(item.id ?? "")}" data-bd-item-name="${escapeHtml(item.name)}" data-bd-item-kind="${escapeHtml(item.kind ?? "item")}" data-bd-item-count="${item.count}">
+                const stack = item as { subtotal?: number; nonSellable?: boolean };
+                return `<button type="button" class="bd-bag-slot" data-bd-item-id="${escapeHtml(item.id ?? "")}" data-bd-item-name="${escapeHtml(item.name)}" data-bd-item-kind="${escapeHtml(item.kind ?? "item")}" data-bd-item-count="${item.count}"
+                  data-quality="${q}" data-subtotal="${stack.subtotal ?? -1}" data-restricted="${!!stack.nonSellable}">
                   ${starTxt ? `<span class="bd-bag-star">${starTxt}</span>` : ""}
                   <span class="bd-bag-qty">×${item.count}</span>
                   ${renderItemIconHtml({ id: item.id, kind: item.kind, name: item.name, size: 36 })}
@@ -5250,7 +5838,9 @@ function bootstrap(): void {
     const kind = slot.dataset.bdItemKind ?? "item";
     const count = Number(slot.dataset.bdItemCount ?? "1");
     if (id && typeof openItemShowcase === "function") {
-      openItemShowcase({ id, name, kind, count });
+      const subtotal = Number(slot.dataset.subtotal);
+      openItemShowcase({ id, name, kind, count, quality: Number(slot.dataset.quality),
+        nonSellable: slot.dataset.restricted === "true", ...(subtotal >= 0 ? { subtotal } : {}) });
     }
   });
 
@@ -5378,9 +5968,9 @@ function bootstrap(): void {
     if (!silent) {
       const label =
         mode === "mine"
-          ? isWorldTreeZone(renderer.mineScene.getHudState().demoZone)
-            ? "世界树中空塔 3D 自动播片"
-            : "矿洞 3D 自动播片"
+          ? watchMine?(watchMine.site?.startsWith("dream:")?"年轮之梦围观":"矿洞围观"):
+            document.body.classList.contains("watching-expedition")?(dreamReplay?"年轮之梦回顾":"探险回顾"):
+            isWorldTreeZone(renderer.mineScene.getHudState().demoZone)?"年轮之梦":"矿洞探险"
           : isInteriorMapId(mode)
             ? `${getInteriorDisplayName(mode)}（室内）`
             : VIEW_LABELS[mode];
@@ -5591,7 +6181,20 @@ function bootstrap(): void {
   });
 
   elBtnMineSpeed?.addEventListener("click", () => {
+    const previous=mineSpeedMul;
     mineSpeedMul = mineSpeedMul === 1 ? 2 : 1;
+    if(journeyTimer!==undefined&&scheduledStep){
+      const now=performance.now();
+      clearTimeout(journeyTimer);
+      if(journeyClock){
+        const elapsed=(now-journeyClock.at)/journeyClock.duration;
+        journeyClock.duration*=previous/mineSpeedMul;
+        journeyClock.at=now-elapsed*journeyClock.duration;
+      }
+      scheduleJourney(scheduledStep,Math.max(0,dueAt-now)*previous);
+      elBtnMineSpeed.textContent=mineSpeedMul+"× 速度";
+      return;
+    }
     renderer.mineScene.setSpeedMul(mineSpeedMul);
     updateMinePlaybackHud();
   });
@@ -5604,11 +6207,30 @@ function bootstrap(): void {
   });
 
   elBtnMineExit?.addEventListener("click", () => {
+    stopWatching();
     liveMineBotId = null;
     renderer.mineScene.setLiveMode(false);
     switchViewMode(lastNonMineView || "farm");
   });
   elBotDetailBody?.addEventListener("click", (e) => {
+    const dreamId=(e.target as Element).closest<HTMLElement>("[data-dream-replay]")?.dataset.dreamReplay;
+    if(dreamId){
+      const bot=latestState?.bots.find(b=>b.id===dreamId);
+      if(bot?.dreamRoute?.length)showJourney(bot,true);
+      return;
+    }
+    const id=(e.target as Element).closest<HTMLElement>("[data-watch-room]")?.dataset.watchRoom;
+    if(id&&latestState){
+      closeBotDetailModal();
+      liveMineBotId=null;
+      const cur=renderer.getViewMode();
+      if(cur!=="mine")lastNonMineView=cur;
+      stopWatching();
+      watchMine={bot:id};
+      syncMineRoom(latestState);
+      if(watchMine)switchViewMode("mine");
+      return;
+    }
     const btn = (e.target as HTMLElement | null)?.closest<HTMLButtonElement>("[data-open-mine-playback]");
     if (!btn) return;
     const targetId = btn.dataset.openMinePlayback;
@@ -5811,6 +6433,7 @@ function bootstrap(): void {
         count: Number.isFinite(count) ? count : 1,
         ...(quality > 0 ? { quality } : {}),
         ...(subtotalRaw >= 0 ? { subtotal: subtotalRaw } : {}),
+        nonSellable:inspectBtn.dataset.inspectRestricted==="true",
         ...(source ? { source } : {}),
       });
       return;
@@ -7241,6 +7864,7 @@ function bootstrap(): void {
       if (elLlmBaseUrl) elLlmBaseUrl.value = data.baseURL ?? "";
       if (elLlmModel) elLlmModel.value = data.model ?? "";
       const reasoningEffort = normalizeReasoningEffort(data.reasoningEffort);
+      fillNetwork((data as {network?:PublicLlmPreset["network"]}).network);
       if (elLlmReasoningEffort) elLlmReasoningEffort.value = reasoningEffort;
       const maxTokensVal =
         typeof data.maxTokens === "number" &&
@@ -7318,6 +7942,27 @@ function bootstrap(): void {
   }
 
   let activePresetIdForModels = "";
+  const field=(id:string)=>document.getElementById("net-"+id) as HTMLInputElement;
+  function syncNetwork(){
+    const enabled=field("mode").value==="proxy";
+    field("proxy").parentElement!.style.display=enabled?"":"none";
+    field("first").disabled=field("idle").disabled=field("stream").value==="off";
+  }
+  function fillNetwork(n?:PublicLlmPreset["network"]){
+    field("mode").value=n?.proxy?"proxy":"direct";
+    field("proxy").value=n?.proxy||"http://127.0.0.1:7897";
+    field("stream").value=n?.stream===false?"off":"on";
+    field("first").value=String(n?.first??20);
+    field("idle").value=String(n?.idle??15);
+    field("total").value=String(n?.total??45);
+    syncNetwork();
+  }
+  function readNetwork(){
+    return {proxy:field("mode").value==="proxy"?field("proxy").value.trim()||"invalid":"",
+      stream:field("stream").value==="on",first:Number(field("first").value),
+      idle:Number(field("idle").value),total:Number(field("total").value)};
+  }
+  for(const id of ["mode","stream"])field(id)?.addEventListener("change",syncNetwork);
   let activePresetHasApiKey = false;
   let modelFetchSeq = 0;
 
@@ -7392,6 +8037,7 @@ function bootstrap(): void {
           baseURL: elLlmBaseUrl?.value ?? "",
           apiKey: elLlmApiKey?.value ?? "",
           ...(activePresetIdForModels ? { presetId: activePresetIdForModels } : {}),
+          network:readNetwork(),
         }),
       });
       if (seq !== modelFetchSeq) return;
@@ -7472,6 +8118,7 @@ function bootstrap(): void {
             apiKey: elLlmApiKey?.value ?? "",
             model: elLlmModel?.value ?? "",
             reasoningEffort: normalizeReasoningEffort(elLlmReasoningEffort?.value),
+            network:readNetwork(),
             ...(Number.isSafeInteger(maxRaw) && maxRaw >= LLM_MAX_TOKENS_MIN && maxRaw <= LLM_MAX_TOKENS_MAX
               ? { maxTokens: maxRaw }
               : {}),
@@ -7479,6 +8126,7 @@ function bootstrap(): void {
         },
         onLoadPreset: (preset) => {
           activePresetIdForModels = preset.id;
+          fillNetwork(preset.network);
           activePresetHasApiKey = Boolean(preset.hasApiKey);
           if (elLlmProtocol) elLlmProtocol.value = preset.protocol;
           if (elLlmBaseUrl) elLlmBaseUrl.value = preset.baseURL;
@@ -8141,6 +8789,7 @@ function bootstrap(): void {
       npcLlm,
       reasoningEffort,
     };
+    Object.assign(payload,{network:readNetwork()});
     if (maxTokens !== undefined) payload.maxTokens = maxTokens;
     if (rawKey) payload.apiKey = rawKey;
     return { ok: true, payload };
@@ -8265,7 +8914,7 @@ function bootstrap(): void {
         method: "POST",
         headers: { "content-type": "application/json" },
         // 只对测试请求使用真实通道，不切换当前存档的运行模式。
-        body: JSON.stringify({ ...collected.payload, mode: "live" }),
+        body: JSON.stringify({ ...collected.payload, mode: "live",probePreset:activePresetIdForModels }),
       });
       if (res.status === 401) {
         handleUnauthorized();
@@ -8671,9 +9320,27 @@ function bootstrap(): void {
   // ---------- 启动多图蓝图加载、SSE 订阅、轮询（防堆积顺序轮询）与 60 FPS 主循环 ----------
   updateConnectionPill();
   connectTimelineSse();
+  let resumeRefreshTimer: number | undefined;
+  const refreshAfterResume = () => {
+    if (document.visibilityState !== "visible") return;
+    window.clearTimeout(resumeRefreshTimer);
+    resumeRefreshTimer = window.setTimeout(() => {
+      if (document.visibilityState !== "visible") return;
+      if (connectionStatus === "unauthorized") return;
+      disconnectTimelineSse();
+      sseBackoffMs = 1000;
+      connectTimelineSse();
+      void pollState();
+    }, 180);
+  };
+  document.addEventListener("visibilitychange", refreshAfterResume);
+  window.addEventListener("online", refreshAfterResume);
   window.addEventListener("beforeunload", () => {
     titleScreen.dispose();
     disconnectTimelineSse();
+    document.removeEventListener("visibilitychange", refreshAfterResume);
+    window.removeEventListener("online", refreshAfterResume);
+    window.clearTimeout(resumeRefreshTimer);
     revokeSnapshotObjectUrl();
   });
 
@@ -8682,8 +9349,13 @@ function bootstrap(): void {
   }
   void loadInteriors();
   const schedulePoll = () => {
-    void pollState().finally(() => {
+    if (stateRequest || (quickView && document.hidden)) {
       window.setTimeout(schedulePoll, POLL_MS);
+      return;
+    }
+    const started=performance.now();
+    void pollState().finally(() => {
+      window.setTimeout(schedulePoll,quickView?Math.max(80,POLL_MS-(performance.now()-started)):POLL_MS);
     });
   };
   schedulePoll();
@@ -8705,13 +9377,15 @@ function bootstrap(): void {
         smoothTime = targetServerTime;
       } else if (ticking) {
         smoothTime += dt * liveSpeed;
-        const drift = targetServerTime - smoothTime;
+        const projected=targetServerTime+(quickView?Math.min(5,Math.max(0,nowMs-clockReceived)/1000)*liveSpeed:0);
+        const drift = projected - smoothTime;
         if (Math.abs(drift) > 8) {
-          smoothTime = targetServerTime;
+          smoothTime = projected;
         } else {
-          smoothTime += drift * Math.min(1, dt * 3.5);
+          smoothTime += quickView?Math.max(-dt*liveSpeed,Math.min(dt*liveSpeed,drift*dt*2)):drift * Math.min(1, dt * 3.5);
         }
-        if (smoothTime > targetServerTime + 1.5) {
+        if(quickView)smoothTime=Math.min(smoothTime,targetServerTime+5*liveSpeed);
+        else if (smoothTime > targetServerTime + 1.5) {
           smoothTime = targetServerTime + 1.5;
         }
       } else {
@@ -8721,6 +9395,12 @@ function bootstrap(): void {
         }
       }
       renderer.syncState(latestState, smoothTime);
+      renderer.mineScene.worldMinute=journeyClock?journeyClock.start+(journeyClock.end-journeyClock.start)*
+        Math.min(1,(performance.now()-journeyClock.at)/journeyClock.duration):smoothTime;
+      if(!insight.hidden){
+        const label="探险实况 · "+decisionPhase+" "+Math.max(0,Math.floor((Date.now()-decisionStart)/1000))+" 秒";
+        if(heading.textContent!==label)heading.textContent=label;
+      }
       const curMin = Math.floor(smoothTime);
       if (
         curMin !== lastTraceCutoffMin &&

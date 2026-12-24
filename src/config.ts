@@ -35,6 +35,7 @@ export interface NpcLLMConfig {
 }
 
 export interface LlmProfilePreset {
+  network?:import("./model-network.ts").ModelNetwork;
   id: string;
   name: string;
   protocol: LLMProtocol;
@@ -53,6 +54,7 @@ export interface AppConfig {
     model: string;
     temperature: number;
     maxTokens: number;
+    network?:import("./model-network.ts").ModelNetwork;
     reasoningEffort: ReasoningEffort;
     mode: (typeof LLM_MODES)[number];
     vision?: boolean;
@@ -153,6 +155,7 @@ export function loadConfig(): AppConfig {
       maxTokens: typeof maxTokens === "number" && Number.isFinite(maxTokens)
         ? Math.max(MIN_LLM_TOKENS, Math.min(MAX_LLM_TOKENS, Math.trunc(maxTokens))) : DEFAULT_CONFIG.llm.maxTokens,
       reasoningEffort: isReasoningEffort(reasoningEffort) ? reasoningEffort : DEFAULT_CONFIG.llm.reasoningEffort,
+      network:file.llm?.network,
       mode: isLLMMode(file.llm?.mode) ? file.llm.mode : DEFAULT_CONFIG.llm.mode,
       vision: env.LLM_VISION !== undefined
         ? /^(1|true)$/i.test(env.LLM_VISION)
@@ -187,6 +190,7 @@ export function loadConfig(): AppConfig {
               apiKey: typeof p.apiKey === "string" ? p.apiKey : "",
               model: typeof p.model === "string" ? p.model.trim() : "",
               reasoningEffort: isReasoningEffort(p.reasoningEffort) ? p.reasoningEffort : "low",
+              network:p.network,
               maxTokens: typeof p.maxTokens === "number" && Number.isFinite(p.maxTokens)
                 ? Math.max(MIN_LLM_TOKENS, Math.min(MAX_LLM_TOKENS, Math.trunc(p.maxTokens)))
                 : DEFAULT_CONFIG.llm.maxTokens,

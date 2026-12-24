@@ -74,6 +74,7 @@ export function setupPhone() {
     window.clearTimeout(timer);
     button.disabled = true;
     try {
+      if(action==="start"&&network.value==="quick")note.textContent="正在建立临时隧道…";
       const response = await fetch("/api/desktop/phone", action ? {
         method:"POST", body:JSON.stringify({ action, address:network.value })
       } : {});
@@ -83,13 +84,23 @@ export function setupPhone() {
       const previous = network.value;
       network.replaceChildren(...data.choices.map((i: { name:string; address:string }) =>
         new Option(i.name + " · " + i.address, i.address, false, i.address === previous)));
+      network.add(new Option("公网 · Cloudflare 临时隧道","quick",false,previous==="quick"));
+      const remote=()=> (data.address||network.value)==="quick";
+      const warning=panel.querySelector("p")!;
+      const explain=()=>{
+        warning.textContent=(remote()?"流量经 Cloudflare 转发，临时地址断开后失效。":"只在可信家庭网络使用，局域网连接未加密。")+"仅限本人扫码，可控制游戏、查看记录和触发付费操作。";
+        if(!data.address&&data.active)note.textContent=remote()?"手机可用移动网络扫码":"选择与手机相同的网络";
+      };
+      network.onchange=explain;
       const sharing = Boolean(data.address);
       network.hidden = sharing || !data.active || !network.length;
       qr.hidden = !data.qr;
       if (data.qr && qr.src !== data.qr) qr.src = data.qr;
-      note.textContent = data.paired ? "手机已连接 · " + data.address :
-        sharing ? "用同一 Wi-Fi 下的手机扫码 · " + Math.max(0, Math.ceil((data.expires-Date.now())/1000)) + " 秒" :
+      note.textContent = data.paired ? "手机已连接 · " + (remote()?"公网":data.address) :
+        sharing&&!data.expires?"正在建立临时隧道…":
+        sharing ? (remote()?"打开山谷 APP 扫码 · ":"用同一 Wi-Fi 下的手机扫码 · ") + Math.max(0, Math.ceil((data.expires-Date.now())/1000)) + " 秒" :
         !data.active ? "进入本机小镇后即可配对" : !network.length ? "未找到家庭网络，请检查 Wi-Fi 连接" : "选择与手机相同的网络";
+      explain();
       button.textContent = sharing ? (data.paired ? "断开手机" : "取消配对") : "生成二维码";
       button.disabled = !sharing && (!data.active || !network.length);
       button.onclick = () => void update(sharing ? "stop" : "start");

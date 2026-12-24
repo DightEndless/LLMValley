@@ -17,8 +17,7 @@ import { recordActivityArrival, recordActivityOutcome, recordActivityWork } from
 import { clearActivityNotices, deliverActivityNotice } from "./resident-social.ts";
 import { cropById } from "../data/game-data.ts";
 import { FISHING_SPOTS } from "../data/waterfront.ts";
-import { MINE_ENTRANCE_POS, mineFloorDef } from "./mine.ts";
-import { WORLD_TREE_POS, worldTreeFloorDef } from "./world-tree.ts";
+import { MINE_ENTRANCE_POS } from "./mine.ts";
 import type { PartyExpeditionResolution } from "./party-expedition.ts";
 
 type Objective = SharedActivity["objectives"][number];
@@ -53,6 +52,31 @@ function freeAfter(world: GameWorld, id: string) {
     ? Math.max(t,e.at) : t,world.time);
 }
 
+function atMeeting(world: GameWorld, activity: SharedActivity, id: string) {
+  const bot = world.bots.get(id);
+  return !!bot && residentSocialMode(world, bot) !== "sleep" && residentAction(world, bot)?.type !== "go" &&
+    withinWalkingSteps(residentPosition(world, bot), activity.position, 3);
+}
+
+export function gatheredMealHint(world: GameWorld, id: string, peer: string, activityId?: string) {
+  for (const a of world.townLife.sharedActivities ?? []) {
+    if (a.kind !== "meal" || a.status !== "active" || !a.participants.includes(id) || !a.participants.includes(peer) ||
+        (activityId && a.id !== activityId)) continue;
+    if (a.participants.every(p => atMeeting(world, a, p))) return mealAtTable(world, a, id);
+  }
+}
+
+function mealAtTable(world: GameWorld, a: SharedActivity, id: string) {
+  if (a.kind !== "meal" || a.status !== "active" || !a.participants.includes(id) || !atMeeting(world, a, id)) return;
+  const missing = a.participants.filter(p => !atMeeting(world, a, p));
+  const present = missing.length ? "当前不在场：" + missing.map(p => world.bots.get(p)?.name ?? p).join("、") : "大家已到齐";
+  const needsFood = a.objectives.some(o => o.botId === id && o.action === "eat" && o.done < o.count);
+  const next = !needsFood ? "你的进食已记入，不必重复吃" :
+    missing.length && a.sharedMealAt == null ? "可联系对方或改期，不要反复寻人" :
+    "还需实际进食，用 eat(item=背包里的约定食物或合适的食物)，聊天不算进食";
+  return "你已在共餐地点，无需再赶路；" + present + "；" + next;
+}
+
 function guidance(world: GameWorld, a: SharedActivity, viewer?: string) {
   if (closed.has(a.status) || a.status === "declined") return;
   const bot = viewer && world.bots.get(viewer);
@@ -75,11 +99,17 @@ function guidance(world: GameWorld, a: SharedActivity, viewer?: string) {
       "可分头做，只计时段内开始且完成的动作；留意搭档份额，也可代劳");
   }
   if (bot && (field || a.kind !== "labor" && a.kind !== "handoff")) {
+    const meal = mealAtTable(world, a, bot.id);
+    if (meal) return [...parts, meal].join("；");
     const free = freeAfter(world, bot.id);
     if (free > world.time) parts.push("已安排动作到" + formatClock(free) + (free > (field ? a.endsAt : a.startsAt) ? "，时间冲突，可协商改期" : ""));
-    const path = route(residentPosition(world, bot), a.position);
+    const path = route(residentPosition(world, bot), a.position,{heritage:world.townProjects.heritage});
     if (path) {
       const walk = routeMinutes(path);
+      const arrival = Math.max(world.time, free) + walk;
+      parts.push("距结束还有" + Math.max(0,a.endsAt-world.time) + "分钟，按现有安排预计" + formatClock(arrival) + "到达");
+      if (arrival >= a.endsAt && (a.status === "proposed" || a.status === "accepted"))
+        parts.push("预计赶不上，可用 shared_activity(action=reschedule,id=" + a.id + ",revision=" + a.revision + ",when=新时间) 另约");
       const depart = a.startsAt - walk - 5;
       parts.push("从现在的位置步行约" + walk + "分钟，" + (depart > world.time ? "建议" + formatClock(depart) + "出发" : "已到建议出发时间"));
     } else parts.push("当前找不到路线，可协商改地点");
@@ -193,12 +223,20 @@ export function meetingDeparture(world: GameWorld, bot: Bot, at: number) {
     (a.kind !== "labor" || a.fieldWork !== undefined) && !(a.kind === "handoff" && a.objectives.every(o => ["store","take"].includes(o.action))))
     .sort((a,b) => a.startsAt - b.startsAt)[0];
   if (!meeting) return Infinity;
-  const path = route(bot.position, meeting.position);
+  const path = route(bot.position, meeting.position,{heritage:world.townProjects.heritage});
   return meeting.startsAt - (path ? routeMinutes(path) : 0) - 5;
 }
 
 function hasMeetObjective(activity: SharedActivity): boolean {
   return activity.kind === "gathering" || activity.objectives.some((o) => o.action === "meet");
+}
+
+// Allow a cast already in progress to finish after walking onto the pier.
+// Keep the promised time unchanged; no credit for new casts after closing.
+function finishingCast(activity: SharedActivity, id: string, a: Action) {
+  return activity.kind === "fishing" && activity.participants.includes(id) &&
+    a.type === "fish" && !a.interrupted && a.startedAt >= activity.startsAt &&
+    a.startedAt < activity.endsAt && a.until > activity.endsAt && a.until <= activity.endsAt + 5;
 }
 
 function scheduleActivity(world: GameWorld, activity: SharedActivity) {
@@ -218,10 +256,10 @@ export function restoreSharedActivities(world: GameWorld): void {
   for (const notice of world.townLife.activityInbox ?? []) world.residentSocial.schedule(notice.botId);
 }
 
-function place(value: unknown): Position | undefined {
+function place(world:GameWorld,value: unknown): Position | undefined {
   if (!value || typeof value !== "object") return;
   const p = value as Position;
-  if (typeof p.map !== "string" || !Number.isSafeInteger(p.x) || !Number.isSafeInteger(p.y) || !isWalkableCell(p)) return;
+  if (typeof p.map !== "string" || !Number.isSafeInteger(p.x) || !Number.isSafeInteger(p.y) || !isWalkableCell(p,{heritage:world.townProjects.heritage})) return;
   return { map: p.map, x: p.x, y: p.y };
 }
 
@@ -301,6 +339,12 @@ function objectives(
 
 export function commandSharedActivity(world: GameWorld, bot: Bot, args: Record<string, unknown>, deferred = false): { ok: boolean; error?: string; activities?: ReturnType<typeof sharedActivitiesFor> } {
   const fail = (error: string) => ({ ok: false, error });
+  if(args.action==="propose"&&args.kind==="expedition"){
+    if(args.site==="world_tree"||args.site==="世界树")return fail("世界树已改为共享的年轮之梦，请到树下入梦");
+    if(args.floor!==undefined)return fail("矿洞已改为入口集合，请省略 floor，碰面后用 mine(zone='shallow') 查看路线");
+    args={...args,kind:"gathering",position:{...MINE_ENTRANCE_POS},place:undefined,
+      title:args.title??"矿洞入口集合",objectives:undefined};
+  }
   const simple = deferred || args.when !== undefined || args.with !== undefined || args.place !== undefined ||
     (args.action === "propose" && args.starts_at === undefined);
   if (simple && (args.action === "propose" || args.action === "reschedule")) {
@@ -334,8 +378,7 @@ export function commandSharedActivity(world: GameWorld, bot: Bot, args: Record<s
         const matches = [...world.bots.values()].filter(b => b.name === key);
         return matches.length === 1 ? matches[0].id : undefined;
       });
-      if (args.kind !== "expedition") args.position ??= residentPosition(world, bot);
-      else args.floor ??= 1;
+      args.position ??= residentPosition(world, bot);
     }
   }
   if (args.action === "list") return { ok: true, activities: sharedActivitiesFor(world, bot.id) };
@@ -364,35 +407,11 @@ export function commandSharedActivity(world: GameWorld, bot: Bot, args: Record<s
     if (unreachable && (!simple || kind === "care")) {
       return fail(kind === "care" ? "提出关怀请基于现场观察，或对方今日曾向你求助/告知" : "请在参与者都能听见的现场提出邀请");
     }
-    let expeditionMeta: SharedActivity["expedition"];
     let rawPos = args.position;
     if(kind==="gathering"){
       rawPos ??= bot.position;
       const start = args.starts_at ?? world.time+30;
       args = {...args, starts_at:start, ends_at:args.ends_at ?? (typeof start==="number"?start+30:undefined)};
-    }
-    if (kind === "expedition") {
-      const rawSite = typeof args.site === "string" ? args.site.trim().toLowerCase() : "";
-      const posMap = rawPos && typeof rawPos === "object" ? (rawPos as Position).map : undefined;
-      const site: "mine" | "world_tree" | undefined =
-        rawSite === "mine" || rawSite === "矿洞"
-          ? "mine"
-          : rawSite === "world_tree" || rawSite === "世界树"
-            ? "world_tree"
-            : posMap === "mountain"
-              ? "mine"
-              : posMap === "forest"
-                ? "world_tree"
-                : undefined;
-      if (!site) return fail("结伴探险须指定 site（'mine' 或 'world_tree'）或入口坐标");
-      const floor = typeof args.floor === "number" ? args.floor : Number(args.floor);
-      if (!Number.isSafeInteger(floor) || floor < 1 || (site === "mine" ? !mineFloorDef(floor) : !worldTreeFloorDef(floor))) {
-        return fail(site === "mine" ? "矿洞探险楼层须为 1–12 的整数" : "世界树探险楼层须为正整数");
-      }
-      expeditionMeta = { site, floor };
-      if (rawPos === undefined) {
-        rawPos = site === "mine" ? { ...MINE_ENTRANCE_POS } : { ...WORLD_TREE_POS };
-      }
     }
     let fieldWork: Field | undefined;
     if (args.field !== undefined) {
@@ -418,16 +437,16 @@ export function commandSharedActivity(world: GameWorld, bot: Bot, args: Record<s
       rawPos = first.map === "farm_greenhouse" ? FARM_GREENHOUSE_POS : { map:first.map ?? "farm", x:first.x, y:first.y };
       if (title === "一起碰面") title = field.label + "一起" + verbs[fieldWork.task];
     } else if (kind === "labor" && args.task && !args.objectives) return fail("请指定 field 或逐人填写 objectives");
-    const position = place(rawPos);
+    const position = place(world,rawPos);
     if (!position) return fail("约定地点须是开放地图上的可行走整数坐标（map 用英文 ID 如 farm/town/beach/mountain/forest，或省略位置默认当前所在处）");
     if (!times(world, args.starts_at, args.ends_at)) return fail("开始不得早于现在，结束须在开始后 5–1440 分钟内，且只能预约未来 28 天");
-    const tasks = objectives(args.objectives, kind, participants, expeditionMeta);
+    const tasks = objectives(args.objectives, kind, participants);
     if (!tasks) return fail("每位参与者须有有效分工；共餐须每人含进食、结伴垂钓须每人含垂钓、探险须每人含下井、交接须配对");
     const activity: SharedActivity = { id: randomUUID(), revision: 1, title, kind, proposerId: bot.id, participants, autoSchedule: simple,
       responses: Object.fromEntries(participants.map((id) => [id, { status: id === bot.id ? "accepted" : "pending", ...(id === bot.id ? { at: world.time } : {}) }])),
       status: "proposed", position, startsAt: args.starts_at, endsAt: args.ends_at as number, arrivedAt: {}, objectives: tasks, history: [],
       ...(fieldWork ? { fieldWork } : {}),
-      ...(expeditionMeta ? { expedition: expeditionMeta } : {}) };
+    };
     if (simple && all.some(a => a.autoSchedule && a.status === "proposed" && a.proposerId === bot.id &&
         a.title === title && a.kind === kind && a.startsAt === activity.startsAt && a.endsAt === activity.endsAt &&
         a.position.map === position.map && a.position.x === position.x && a.position.y === position.y &&
@@ -477,7 +496,7 @@ export function commandSharedActivity(world: GameWorld, bot: Bot, args: Record<s
     transition(world, activity, "cancelled", bot.id, reason as string | undefined);
   } else if (args.action === "reschedule") {
     if (activity.status === "active") return fail("活动已经开始，请取消后另发邀请，不能把旧进度转进新约定");
-    const position = args.position === undefined ? activity.position : place(args.position);
+    const position = args.position === undefined ? activity.position : place(world,args.position);
     if (!position || !times(world, args.starts_at, args.ends_at)) return fail("新的时间地点无效");
     if (activity.fieldWork && (args.position !== undefined || args.field !== undefined || args.task !== undefined || args.count !== undefined || args.peer_count !== undefined)) return fail("换田请取消后重新约定分工，改时间只填 when");
     activity.revision++;
@@ -485,6 +504,7 @@ export function commandSharedActivity(world: GameWorld, bot: Bot, args: Record<s
     activity.endsAt = args.ends_at as number;
     activity.position = position;
     activity.arrivedAt = {};
+    delete activity.leisureSpans;
     activity.responses = Object.fromEntries(activity.participants.map((id) => [id,
       { status: id === bot.id ? "accepted" : "pending", ...(id === bot.id ? { at: world.time } : {}) }]));
     transition(world, activity, "proposed", bot.id, reason as string | undefined);
@@ -497,7 +517,7 @@ export function commandSharedActivity(world: GameWorld, bot: Bot, args: Record<s
       for (const id of activity.participants) {
         const member = world.bots.get(id)!;
         const free = freeAfter(world,id);
-        const path = route(member.position, activity.position);
+        const path = route(member.position, activity.position,{heritage:world.townProjects.heritage});
         if (!path || free + routeMinutes(path) > activity.startsAt) return fail(member.name + "按现有行动和路程无法准时到场，请改期");
       }
     }
@@ -550,10 +570,7 @@ function complete(world: GameWorld, activity: SharedActivity) {
 function arrival(world: GameWorld, activity: SharedActivity): boolean {
   let together = true;
   for (const id of activity.participants) {
-    const bot = world.bots.get(id);
-    const action = bot && residentAction(world, bot);
-    const here = !!bot && residentSocialMode(world, bot) !== "sleep" && action?.type !== "go" &&
-      withinWalkingSteps(residentPosition(world, bot), activity.position, 3);
+    const here = atMeeting(world, activity, id);
     if (here && activity.arrivedAt[id] === undefined) {
       activity.arrivedAt[id] = world.time;
       if (!activity.fieldWork) recordActivityArrival(world, activity, id);
@@ -587,6 +604,16 @@ export function advanceSharedActivity(world: GameWorld, event: Boundary): void {
     }
   }
   if (event.type === "shared_activity_end" && !closed.has(activity.status)) {
+    if (activity.status === "active" && activity.kind === "fishing") {
+      let finish = world.time;
+      for (const e of world.queue) {
+        if (e.type === "action_done" && finishingCast(activity, e.bot, e.action)) finish = Math.max(finish, e.at);
+      }
+      if (finish > world.time) {
+        world.schedule({ ...event, at: finish });
+        return;
+      }
+    }
     if (activity.status === "proposed") {
       activity.closeReason = "unconfirmed";
       transition(world, activity, "expired");
@@ -638,7 +665,53 @@ function recordOutcomeDetail(activity: SharedActivity, botId: string, at: number
   if (details.length > 32) details.splice(0, details.length - 32);
 }
 
+function recordSharedLeisure(world:GameWorld, bot:Bot, action:Action) {
+  const a=world.townLife.sharedActivities?.find(entry=>entry.id===action.args?.gatheringId);
+  if(!a || a.kind!=="gathering" || a.revision!==action.args?.revision ||
+    !a.participants.includes(bot.id) || !action.position || !withinWalkingSteps(action.position,a.position,3) ||
+    !["active","completed","missed"].includes(a.status)) return;
+  const start=Math.max(action.startedAt,a.startsAt);
+  const end=Math.min(world.time,action.until,a.endsAt);
+  const label=action.args?.label;
+  if(end<=start || typeof label!=="string")return;
+  const change=typeof action.args?.changedAt==="number"?Math.max(start,Math.min(end,action.args.changedAt)):end;
+  // 中断缩短同行时间，不改变已经走过的路段。
+  const walkUntil=typeof action.args?.walkMinutes==="number"?action.startedAt+action.args.walkMinutes:action.until;
+  const walk=action.path && {from:action.startedAt,until:walkUntil,path:action.path};
+  recordLeisureSpan(world,a,bot,action.position,label,start,change,walk);
+  if(change<end && action.target) recordLeisureSpan(world,a,bot,action.position,action.target,change,end);
+}
+
+type LeisureSpan=NonNullable<SharedActivity["leisureSpans"]>[number];
+
+function leisurePoint(s:LeisureSpan,t:number){
+  if(!s.walk)return s.position;
+  const {from,until,path}=s.walk;
+  return path[Math.floor((t-from)/(until-from)*(path.length-1))]??s.position;
+}
+
+function recordLeisureSpan(world:GameWorld,a:SharedActivity,bot:Bot,position:Position,activity:string,start:number,end:number,walk?:LeisureSpan["walk"]){
+  if(end<=start)return;
+  const spans=a.leisureSpans??=[];
+  if(spans.some(s=>s.botId===bot.id && s.start===start))return;
+  const span={botId:bot.id,start,end,activity,position,walk};
+  for(const other of spans){
+    if(other.botId===bot.id || other.activity!==activity)continue;
+    const partner=world.bots.get(other.botId);
+    if(!partner)continue;
+    const from=Math.max(start,other.start), until=Math.min(end,other.end);
+    let minutes=0;
+    for(let t=from;t<until;t++)
+      if(withinWalkingSteps(leisurePoint(span,t),leisurePoint(other,t),3))minutes++;
+    if(minutes<1)continue;
+    for(const [self,peer] of [[bot,partner],[partner,bot]] as const)
+      remember(self,world.time,"和"+peer.name+"一起"+activity+"，共"+minutes+"分钟。",6);
+  }
+  spans.push(span);
+}
+
 export function observeSharedActivityAction(world: GameWorld, bot: Bot, action: Action): void {
+  if(action.type==="leisure")recordSharedLeisure(world,bot,action);
   if (action.interrupted) return;
   const changes = (action.resourceChanges ?? []).filter((c) => c.committed && c.effectiveAt <= world.time);
   const key = JSON.stringify([bot.id, action.type, action.startedAt, action.until, action.target, changes.map((c) => c.order),
@@ -669,7 +742,7 @@ export function observeSharedActivityAction(world: GameWorld, bot: Bot, action: 
   const actionPos = action.position ?? residentPosition(world, bot);
 
   for (const activity of world.townLife.sharedActivities ?? []) {
-    if (activity.status !== "active" || action.until > activity.endsAt) continue;
+    if (activity.status !== "active" || (action.until > activity.endsAt && !finishingCast(activity, bot.id, action))) continue;
     if (activity.observed?.includes(key)) continue;
     (activity.observed ??= []).push(key);
     const together = arrival(world, activity);
@@ -797,7 +870,7 @@ export function observeSharedActivityAction(world: GameWorld, bot: Bot, action: 
           (spot !== undefined && withinWalkingSteps(spot, activity.position, 3));
         if (atAgreedSpot) {
           fishUnitsRemaining -= 1;
-          (activity.fishingSpans ??= []).push({botId: bot.id, start: Math.max(activity.startsAt, action.startedAt), end: action.until});
+          (activity.fishingSpans ??= []).push({botId: bot.id, start: Math.max(activity.startsAt, action.startedAt), end: Math.min(action.until, activity.endsAt)});
           credit(o, key, world.time, 1);
           const outcome = String(action.args?.fishingOutcome ?? "none");
           const landed = Boolean(action.args?.landed);

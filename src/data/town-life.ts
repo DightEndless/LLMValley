@@ -45,7 +45,7 @@ export const BOOKS = [
   { id: "valley-crafts-cuisine", title: "山谷百工与膳食考", excerpt:
     "同一锅汤，换成自榨的高星油，成色也不同。骨料和鹅脂可慢熬成高汤冻，菜酱却要用蔬菜。把副产物另记一栏，才知道一桌菜究竟花了多少。" },
   { id: "mine-and-ancient-tree", title: "后山矿脉与古树手札", excerpt:
-    "后山矿洞深达十二层，上层产铜铁石英，中层凝寒晶，至九层以下则入地底与海床交界之海底热泉，盘踞海沟热泉鳗，孕热泉矿核。" +
+    "浅岩的木桥横跨暗河，幽蓝的水轮牵动吊桥。海底热泉站旁有暖石汤池，穿过硫金花园，才到热泉鳗盘踞的海沟根室。" +
     "百年前山谷母树『拉拉米世界树』枯寂之时，曾有一枚母树灵种顺根脉沉入热泉眼保温休眠。" },
 ] as const;
 
@@ -76,8 +76,9 @@ export function botHousing(bot: Bot): Housing {
   return bot.housing ?? { kind: "shared", slot: 0 };
 }
 
-export function homePosition(bot: Bot): Position {
+export function homePosition(bot: Bot,expanded=false): Position {
   const home = botHousing(bot);
+  if(expanded && home.kind==="shared")return {map:"house",x:(home.slot<2?19:22)+home.slot%2,y:3};
   return home.kind === "shared" ? SHARED_BEDS[home.slot]! :
     COTTAGES.find((cottage) => cottage.buildingId === home.buildingId)!.position;
 }

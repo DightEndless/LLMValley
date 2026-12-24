@@ -349,6 +349,10 @@ export function buildTownFromBlueprint(
     const built = buildTownBuildingBlock(b, season, atmosphere);
     if (built.setClock) setClock = built.setClock;
     if(built.renovation)renovations.push(built.renovation);
+    if(b.id==="shop_clinic"){
+      built.group.userData.replacedBy="hospital";
+      renovations.push(built.group);
+    }
     group.add(built.group);
     if (built.update) {
       buildingUpdaters.push(built.update);

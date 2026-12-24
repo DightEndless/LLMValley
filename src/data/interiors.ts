@@ -32,6 +32,7 @@ export interface InteriorAccessGate {
 }
 
 export interface InteriorBlueprint {
+  expanded?: InteriorBlueprint;
   id: InteriorMapId;
   name: string;
   parentMap: Parent;
@@ -93,11 +94,32 @@ function room(id: InteriorMapId, parentMap: Parent, buildingId: string, layout: 
   return { ...result, semanticSpots: buildSemanticSpots(result) };
 }
 
+export const GREAT_HOUSE = room("house","farm","house",{
+  name:"农舍",theme:"farmhouse",floor:"wood",wallColor:"#ecd4ad",size:[26,18],door:point(10,17),guest:[10,7],
+  fixtures:[
+    ["tea_stove",1,1,1,1],["counter",2,1,3,1],["tv_wall",6,1,3,1],["sofa",6,4,3,1],
+    ["table",2,6,3,2],["chair",1,6,1,1],["chair",1,7,1,1],["chair",5,6,1,1],["chair",5,7,1,1],
+    ["rug",6,6,4,3],["wardrobe",13,1,2,1],["potted_plant",15,1,1,1],
+    ["fireplace",10,1,2,1],["sofa",11,5,3,1],["rug",10,3,5,2],["potted_plant",15,5,1,1],
+    ["partition",17,1,1,3],["partition",17,5,1,3],["partition",17,9,1,6],["partition",17,16,1,2],
+    ["partition",18,11,7,1],
+    ["bed",19,1,2,2],["bed",22,1,2,2],["crate",21,1,1,1],
+    ["rug",18,3,7,4],["potted_plant",18,1,1,1],["potted_plant",24,1,1,1],
+    ["bookshelf",18,7,2,1],["sofa",20,8,3,1],["desk",23,7,2,1],["chair",24,8,1,1],
+    ["washstand",18,12,1,1],["toilet",20,12,1,1],["shower",24,12,1,1],["counter",21,13,3,2],
+    ["rug",18,15,3,2],["potted_plant",24,16,1,1],
+    ["partition",1,9,7,1],["partition",12,9,5,1],
+    ["bookshelf",1,10,6,1],["bookshelf",12,10,5,1],["table",8,12,2,2],
+    ["rug",4,11,10,5],["sofa",2,14,3,1],["potted_plant",1,14,1,1],["potted_plant",15,14,1,1],
+    ["desk",13,14,2,1],["chair",14,15,1,1],["bookshelf",1,16,3,1],
+  ], stations:[[7,7],[10,4],[4,5],[19,3],[22,3],[10,13]]
+});
+
 export const INTERIORS: Readonly<Record<InteriorMapId, InteriorBlueprint>> = {
   // ============================================================
   // 1. 主角农舍（16×12：左上厨餐 + 中央壁炉沙发客厅 + 右上主卧 + 右下独立卫生间）
   // ============================================================
-  house: room("house", "farm", "house", {
+  house: {expanded:GREAT_HOUSE,...room("house", "farm", "house", {
     name: "农舍", theme: "farmhouse", floor: "wood", wallColor: "#e6cfa8", size: [16, 12], door: point(10, 11), guest: [10, 7],
     fixtures: [
       // 右上主卧隔断（门洞 x=10,y=5）
@@ -116,7 +138,7 @@ export const INTERIORS: Readonly<Record<InteriorMapId, InteriorBlueprint>> = {
       ["washstand", 12, 6, 1, 1], ["toilet", 13, 6, 1, 1], ["shower", 14, 6, 1, 1],
     ],
     stations: [[7, 7], [10, 4], [4, 5]],
-  }),
+  })},
 
   // ============================================================
   // 2. 麦金百货（1F 营业厅与烘焙后厨 + 内门通往麦金家二楼）

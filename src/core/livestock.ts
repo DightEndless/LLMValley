@@ -1,3 +1,4 @@
+import { trained, extra } from "./talent-effects.ts";
 import { randomUUID } from "node:crypto";
 import {
   FARM_BUILDINGS,
@@ -430,7 +431,7 @@ export function createFarmAnimal(kind: AnimalKind, existingOfKind: number, build
   };
 }
 
-export function tickLivestockAtDawn(world: Pick<World, "farm" | "farmUpgrades">): { produced: string[] } {
+export function tickLivestockAtDawn(world: Pick<World, "farm" | "farmUpgrades"> & Partial<Pick<World,"bots">>): { produced: string[] } {
   const animals = world.farm.animals ?? [];
   const produced: string[] = [];
   const allBuildings = livestockBuildingsOf(world);
@@ -455,8 +456,15 @@ export function tickLivestockAtDawn(world: Pick<World, "farm" | "farmUpgrades">)
       if (level >= 3) {
         hp = Math.min(MAX_ANIMAL_HEALTH, hp + 2);
       }
+      const gain = hp-animalHealth(animal);
+      if(gain>0 && trained(world,"farming_ranch","ranch_artisan"))hp=Math.min(MAX_ANIMAL_HEALTH,hp+Math.round(gain/4));
       animal.health = hp;
       animal.ageDays += 1;
+      if(animal.ageDays<adultDays && trained(world,"farming_ranch","ranch_artisan",4)){
+        const credit=(animal.growthCredit??0)+(trained(world,"farming_ranch","breeder")?5:2);
+        animal.ageDays+=Math.floor(credit/10);
+        animal.growthCredit=credit%10;
+      }
 
       if (animal.ageDays >= adultDays && !animal.readyProduce && (level !== 0 || (animal.ageDays - adultDays) % 2 === 0)) {
         const highQuality = level > 0 && hp >= LARGE_PRODUCE_HEALTH;
@@ -471,6 +479,7 @@ export function tickLivestockAtDawn(world: Pick<World, "farm" | "farmUpgrades">)
         const star = level === 0 ? 0 : Math.min(5, Math.max(healthToStar(hp), hayQuality));
         const produce = itemStack(entry, 1);
         if (star > 0) produce.quality = star;
+        if(trained(world,"farming_ranch","pasture"))produce.count+=extra(world.farm,"pasture:"+produce.id,produce.count,4);
         animal.readyProduce = produce;
         produced.push(`${animal.name}（${entry.name}${star > 0 ? `·${star}星` : ""}）`);
       }
@@ -519,7 +528,8 @@ export function slaughterAnimal(
     return { ok: false, error: `${animal.name}还未成年（${animal.ageDays}/${adultDays} 天），成年后才能出栏` };
   }
   const star = healthToStar(animalHealth(animal));
-  const drops = SLAUGHTER_YIELDS[animal.kind].map(({ id, count }) => {
+  const drops = SLAUGHTER_YIELDS[animal.kind].map(({ id, count },index) => {
+    if(index===0 && trained(world,"farming_ranch","breeder")) count=Math.round(count*1.2);
     const entry = catalogItem(id)!;
     const item: Item = itemStack(entry, count);
     if (star > 0) item.quality = star;

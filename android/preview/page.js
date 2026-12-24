@@ -65,6 +65,7 @@ window.addEventListener("valley:first-frame",async()=>{
 window.addEventListener("message",function attach(e){
   if(e.data!=="valley-documents"||e.ports.length!==1||e.source!=null)return;
   const port=e.ports[0];
+  window.valleyScan=()=>port.postMessage("scan");
   let pending;
   port.onmessage=({data})=>{
     if(!pending)return;

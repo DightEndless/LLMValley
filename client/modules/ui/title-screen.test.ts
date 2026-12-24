@@ -4,9 +4,20 @@ import { readFileSync } from "node:fs";
 import { enteredSlot, parseImport, parseSaves, readableSaveError, requestSaveApi, sortSaves, type TitleSave } from "./title-save-api.ts";
 import { TITLE_VERSION } from "./title-screen.ts";
 
+import { newerRelease } from "./release-check.ts";
 test("title version matches the actual package rather than a made-up release", () => {
   const pkg = JSON.parse(readFileSync(new URL("../../../package.json", import.meta.url), "utf8"));
   assert.equal(TITLE_VERSION, pkg.version);
+});
+
+test("检查更新只提示更高的正式版本",async()=>{
+  const check=(tag_name:string,prerelease=false)=>newerRelease("0.1.9",async()=>Response.json({tag_name,prerelease}));
+  assert.equal(await check("v0.1.10"),"0.1.10");
+  assert.equal(await check("0.1.9"),"");
+  assert.equal(await check("v0.1.8"),"");
+  assert.equal(await check("v0.2.0",true),"");
+  await assert.rejects(check("invalid"));
+  await assert.rejects(newerRelease("0.1.1",async()=>new Response(null,{status:403})),/403/);
 });
 test("latest save sorting is stable, non-mutating and backward compatible without residents", () => {
   const rows: TitleSave[] = [

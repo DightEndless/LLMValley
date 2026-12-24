@@ -123,6 +123,7 @@ const BLUEPRINT_MAP_IDS: readonly BlueprintMapId[] = [
   "mountain",
 ];
 
+import {wildlife} from "./modules/wildlife.ts";
 export interface WorldRenderSnapshot {
   television?:import("./modules/ui/television.ts").Broadcast;
   time: number;
@@ -167,6 +168,7 @@ export class VoxelFarmRenderer {
   private readonly farmObstacles = new FarmObstacleSystem();
   private readonly livestockAuto = new FarmLivestockAndAutoSystem();
   private readonly worldDynamics = new WorldDynamicsSystem();
+  private readonly fauna=new Map<string,ReturnType<typeof wildlife>>();
   readonly weather: WeatherAndParticles;
   readonly characters: VoxelCharacterSystem;
   readonly mineScene = new MinePlaybackScene();
@@ -193,6 +195,8 @@ export class VoxelFarmRenderer {
   private interiorHandles = new Map<string, InteriorSceneHandle>();
   private builtBuildingIds = new Set<string>();
   private lastFarmBuildings: BuildingSpec[] = [];
+  private exhibits:string[]=[];
+  private expandedHouse=false;
 
   private pondModule: PondModule | null = null;
   private treeSystem: TreeSystem | null = null;
@@ -393,7 +397,7 @@ export class VoxelFarmRenderer {
     if (!bp) return null;
     const handle = buildInteriorScene(bp);
     handle.broadcast?.(this.currentShow);
-    handle.setHouseLevel?.(this.lastFarmBuildings.find(b => b.type === "house")?.level ?? 1);
+    handle.setHouseLevel?.(this.expandedHouse?2:1,this.exhibits);
     handle.group.visible = false;
     this.interiorHandles.set(id, handle);
     this.interiorRoot.add(handle.group);
@@ -401,10 +405,15 @@ export class VoxelFarmRenderer {
   }
 
   /** 注册或更新室内蓝图（支持按需延迟构建，若当前正处于该室内则立即刷新） */
+  private houseBase?: InteriorBlueprint;
   applyInteriorBlueprint(id: string, bp: InteriorBlueprint): void {
+    if(id==="house"){
+      this.houseBase=bp;
+      if(this.expandedHouse && bp.expanded) bp=bp.expanded;
+    }
     const normalized: InteriorBlueprint = { ...bp, id: bp.id || id };
     this.interiorBlueprints.set(id, normalized);
-    this.characters.setRoomFurniture(id, normalized.furniture);
+    this.characters.setRoomFurniture(id, normalized.furniture,this.expandedHouse);
     const old = this.interiorHandles.get(id);
     if (old) {
       this.interiorRoot.remove(old.group);
@@ -556,7 +565,7 @@ export class VoxelFarmRenderer {
     this.characters.setViewMode(mode);
 
     if (isMine) {
-      this.cameraCtrl.setSceneFrame(7.0, 4.85, 0.437, 14, 10);
+      this.cameraCtrl.setSceneFrame(7.0, 4.85, "mine", 14, 10);
       return;
     }
 
@@ -682,7 +691,13 @@ export class VoxelFarmRenderer {
     this.currentShow=snap.television;
     this.interiorHandles.get("house")?.broadcast?.(snap.television);
     this.lastFarmBuildings = visibleBuildings.filter(b=>b.map!=="north_annex");
-    this.interiorHandles.get("house")?.setHouseLevel?.(visibleBuildings.find(b => b.type === "house")?.level ?? 1);
+    const level=visibleBuildings.find(b=>b.type==="house")?.level??1;
+    if(this.expandedHouse!==(level>=2)){
+      this.expandedHouse=level>=2;
+      if(this.houseBase)this.applyInteriorBlueprint("house",this.houseBase);
+    }
+    this.exhibits=snap.townProjects?.heritage?.filter(h=>h.dedication).map(h=>h.id)??[];
+    this.interiorHandles.get("house")?.setHouseLevel?.(level,this.exhibits);
     this.syncBuildings(visibleBuildings, snap.season);
 
     // 同步农田作物、连垄田埂、120ms 涟漪与洒水器（主农场与北方新田分图渲染）
@@ -700,6 +715,7 @@ export class VoxelFarmRenderer {
         }
       }
     }
+    for(const group of this.fauna.values())group.sync(snap.bots);
     this.crops.sync(farmPlots, snap.bots, snap.sprinklers);
     this.annexCrops.sync(annexPlots, snap.bots);
 
@@ -1191,6 +1207,7 @@ export class VoxelFarmRenderer {
     const viewMode = this.viewMode;
     if (viewMode === "mine") {
       this.mineScene.update(dt, elapsedSec);
+      this.scene.background=this.mineScene.getBackgroundColor();
     } else if (isInteriorMapId(viewMode)) {
       this.interiorHandles.get(this.viewMode)?.update?.(elapsedSec);
     } else {
@@ -1199,7 +1216,8 @@ export class VoxelFarmRenderer {
       if (viewMode === "north_annex") this.updateMill?.(elapsedSec);
       this.facilities.update(elapsedSec);
       this.livestockAuto.update(elapsedSec);
-      this.worldDynamics.update(elapsedSec);
+      this.worldDynamics.update(elapsedSec,this.atmosphere.nightGlow);
+      this.fauna.get(viewMode)?.update(elapsedSec);
       this.pondModule?.update(elapsedSec);
       this.treeSystem?.update(elapsedSec);
       this.cliffModule?.update(elapsedSec);
@@ -1233,6 +1251,13 @@ export class VoxelFarmRenderer {
 
   private rebuildBlueprintScene(mapId: BlueprintMapId, season: string): void {
     const root = this.mapRoots[mapId];
+    for(const old of [this.mapHandles[mapId]?.group,this.fauna.get(mapId)?.root]){
+      old?.traverse(node=>{
+        if(!(node instanceof THREE.Mesh))return;
+        node.geometry.dispose();
+        for(const material of [node.material].flat())material.dispose();
+      });
+    }
     this.clearGroup(root);
     const handle = buildTownFromBlueprint(this.mapBlueprints[mapId], season, this.atmosphere);
     this.mapHandles[mapId] = handle;
@@ -1240,10 +1265,16 @@ export class VoxelFarmRenderer {
     handle.setClock?.(this.displayTime);
     this.worldDynamics.bindProjects(mapId,handle.renovations,handle.pier);
     root.add(handle.group);
+    if(mapId==="beach"||mapId==="mountain"){
+      const animals=wildlife(mapId);
+      this.fauna.set(mapId,animals);
+      root.add(animals.root);
+    }
     if (mapId === "town") root.add(this.worldDynamics.townGroup);
     else if (mapId === "beach") root.add(this.worldDynamics.beachGroup);
     else if (mapId === "lake") root.add(this.worldDynamics.lakeGroup);
     else if (mapId === "forest") root.add(this.worldDynamics.forestGroup);
+    else if (mapId === "mountain") root.add(this.worldDynamics.mountainGroup);
   }
 
   private rebuildAnnexTerrain(season: string, northShift: number): void {

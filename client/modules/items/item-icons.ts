@@ -5,6 +5,24 @@
 import { apiUrl } from "../api-client.ts";
 
 export const ITEM_ICON_ALIAS: Record<string, string> = {
+  坚硬甲壳: "hard_carapace",
+  魔物薄翼: "monster_wing",
+  发光腺体: "glow_gland",
+  魔物精华: "monster_essence",
+  岩甲胸针: "shell_brooch",
+  风羽吊坠: "wind_pendant",
+  萤光坠饰: "glow_pendant",
+  矿工徽章: "miner_badge",
+  温泉护符: "spring_charm",
+  守望者徽记: "sentinel_emblem",
+  旧矿灯: "old_mine_lamp",
+  萤光矿灯: "glow_mine_lamp",
+  攀岩绳: "climbing_rope",
+  探矿罗盘: "ore_compass",
+  破岩包: "rock_breaker_pack",
+  回程绳: "return_rope",
+  驱兽香: "repellent_incense",
+  轻身药剂: "agility_tonic",
   milk: "milk_bottle",
   fruit_jam: "berry_jam",
   artisan_cheese: "cheese_wheel",
@@ -97,14 +115,15 @@ export function renderItemSlotHtml(
     kind?: string;
     quality?: number;
     subtotal?: number;
+    nonSellable?:boolean;
   },
   opts?: { source?: string },
 ): string {
   const kindText = item.kind ? (ITEM_KIND_LABEL[item.kind] ?? item.kind) : "";
   const qualityText = item.quality && item.quality > 0 ? ` · ${item.quality}星` : "";
-  const subtotalText = item.subtotal !== undefined ? ` · 估值 ${item.subtotal} G` : "";
+  const subtotalText = item.nonSellable?" · 不可出售":item.subtotal !== undefined ? ` · 估值 ${item.subtotal} G` : "";
   const title = `${item.name} ×${item.count}${kindText ? ` (${kindText})` : ""}${qualityText}${subtotalText} · 点击查看 3D 展示`;
-  return `<button type="button" class="item-slot" data-inspect-id="${escapeAttr(item.id ?? "")}" data-inspect-kind="${escapeAttr(item.kind ?? "")}" data-inspect-name="${escapeAttr(item.name)}" data-inspect-count="${item.count}" data-inspect-quality="${item.quality ?? 0}" data-inspect-subtotal="${item.subtotal ?? -1}" data-inspect-source="${escapeAttr(opts?.source ?? "")}" title="${escapeAttr(title)}">${renderItemIconHtml(
+  return `<button type="button" class="item-slot" data-inspect-id="${escapeAttr(item.id ?? "")}" data-inspect-kind="${escapeAttr(item.kind ?? "")}" data-inspect-name="${escapeAttr(item.name)}" data-inspect-count="${item.count}" data-inspect-quality="${item.quality ?? 0}" data-inspect-restricted="${!!item.nonSellable}" data-inspect-subtotal="${item.subtotal ?? -1}" data-inspect-source="${escapeAttr(opts?.source ?? "")}" title="${escapeAttr(title)}">${renderItemIconHtml(
     {
       id: item.id,
       kind: item.kind,

@@ -310,6 +310,13 @@ sealed partial class Valley : Form
                 StandardOutputEncoding = System.Text.Encoding.UTF8, RedirectStandardInput = true, RedirectStandardOutput = true, RedirectStandardError = true
             };
             info.EnvironmentVariables["LLM_VALLEY_PROFILE"] = profile;
+            var endpoint = new Uri("https://api.trycloudflare.com/tunnel");
+            var proxy = System.Net.WebRequest.DefaultWebProxy;
+            if (proxy != null && !proxy.IsBypassed(endpoint)) {
+                var via = proxy.GetProxy(endpoint);
+                if (via != null && via != endpoint && (via.Scheme == "http" || via.Scheme == "https"))
+                    info.EnvironmentVariables["VALLEY_TUNNEL_PROXY"] = via.GetLeftPart(UriPartial.Authority);
+            }
             info.EnvironmentVariables["LLM_VALLEY_SESSION"] = token;
             info.EnvironmentVariables.Remove("NODE_OPTIONS");
             info.EnvironmentVariables.Remove("NODE_PATH");
@@ -500,7 +507,11 @@ sealed partial class Valley : Form
             core.ProcessFailed += (s,a) => LogEvent("webview " + a.ProcessFailedKind);
             core.Settings.AreDefaultContextMenusEnabled = false;
             core.Settings.AreDevToolsEnabled = false;
-            core.NavigationStarting += (s, a) => { a.Cancel = !a.Uri.StartsWith(origin, StringComparison.Ordinal); };
+            core.NavigationStarting += (s, a) => {
+                a.Cancel = !a.Uri.StartsWith(origin, StringComparison.Ordinal);
+                if (a.IsUserInitiated && a.Uri == "https://github.com/DightEndless/LLMValley/releases/latest")
+                    try { Process.Start(a.Uri); } catch (Exception ex) { LogEvent(ex.Message); }
+            };
             core.NewWindowRequested += (s, a) => { a.Handled = true; };
             core.AddWebResourceRequestedFilter(origin + "*", CoreWebView2WebResourceContext.All);
             core.WebResourceRequested += (s, a) => {

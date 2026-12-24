@@ -220,7 +220,9 @@ export class CropFieldSystem {
       g.setAttribute("position", new THREE.Float32BufferAttribute(sparkleCoords, 3));
       const m = new THREE.PointsMaterial({
         color: 0xffe885,
-        size: 0.32,
+        size: 4,
+        sizeAttenuation: false,
+        depthWrite: false,
         transparent: true,
         opacity: 0.85,
       });
@@ -291,7 +293,7 @@ export class CropFieldSystem {
     let oz = 0;
     const worker = bots?.find(
       (b) =>
-        (!b.map || b.map === "farm") &&
+        (b.map ?? "farm") === this.targetMap &&
         ((kind === "till" && b.activity === "开垦") || (kind === "water" && b.activity === "浇水")),
     );
     if (worker) {

@@ -71,6 +71,41 @@ function fixture(names:string[]) {
   return new GameWorld(town.world,{agent:async () => assert.fail("internal fallback")});
 }
 
+test("三人同醒：旧驱动迟交不得执行，断线和超时只停止当事人，重接恢复",async()=>{
+  for(const fault of ["客户端响应超时","客户端已退出","迟交"]){
+    const world=fixture(["小深","小言","小星"]);
+    const state={world,currentSlot:"test",started:true,running:true} as ServerState;
+    const gate=Promise.withResolvers<void>();
+    let stale=0,fresh=0;
+    const id="bot_1";
+    const replace=()=>world.setResidentDriver(id,async()=>()=>{fresh++;return {nextWakeIn:120}});
+    for(const peer of ["bot_2","bot_3"])world.setResidentDriver(peer,async()=>{
+      gate.resolve();
+      return ()=>({nextWakeIn:60,pocketNote:"照常出门"});
+    });
+    if(fault==="迟交")world.setResidentDriver(id,async()=>{
+      await gate.promise;
+      replace();
+      return ()=>{stale++;return {nextWakeIn:60}};
+    });
+    else await delegateResident(state,id,"mock","http://127.0.0.1",false,async()=>{
+      await gate.promise;
+      throw Error(fault);
+    });
+    for(let n=0;n<30&&!world.bots.get("bot_3")!.pocketNote;n++)await world.step();
+    if(fault!=="迟交"){
+      assert.equal(state.delegates?.get(id)?.status,fault);
+      assert.equal(state.turnEndpoints?.size,0);
+      replace();
+    }
+    for(let n=0;n<100&&!fresh;n++)await world.step();
+    assert.equal(stale,0);
+    assert.equal(fresh,1);
+    for(const peer of ["bot_2","bot_3"])assert.equal(world.bots.get(peer)?.pocketNote,"照常出门");
+    stopDelegates(state);
+  }
+});
+
 test("自动居民的报价、视觉和主动回信：演练不落档，提交不重复请求", async t => {
   const world = fixture(["小深"]);
   const bot = world.bots.get("bot_1")!;
@@ -145,6 +180,103 @@ test("预想在唤醒时复用，不提前提交；撤销丢弃在途结果",asy
     assert.equal(bot.pocketNote,cancel ? undefined : "去海边");
     assert.equal(calls,2);
   }
+});
+
+for(const mode of ["same","different","partial","watered","picked","halfPicked","machine"]) test(mode==="machine"?"同轮造炉后用预演编号投料":"提交时队友已操作田块："+mode,async t=>{
+  const harvest=mode==="picked"||mode==="halfPicked";
+  const same=mode!=="different", partial=mode==="partial", count=partial?2:4;
+  const town = createTown({driverMode:"fake",initialFields:"tilled",initialSeason:"spring",
+    residents:["小深"].map(name=>({name,assistantDriver:"agy"}))});
+  if (!town.ok) throw Error(town.error);
+  const world = new GameWorld(town.world,{agent:async()=>assert.fail("internal fallback")});
+  const s = {world,currentSlot:"test",started:true,running:true} as ServerState;
+  const server = createServer((req,res) => {
+    const endpoint = s.turnEndpoints?.get(req.headers.authorization!);
+    if (!endpoint) return res.writeHead(403).end();
+    void endpoint.handle(req,res);
+  });
+  await new Promise<void>(ok => server.listen(0,"127.0.0.1",ok));
+  t.after(()=>{stopDelegates(s); server.close();});
+  const addr = server.address();
+  if (!addr || typeof addr==="string") throw Error();
+  const url = "http://127.0.0.1:"+addr.port+"/mcp";
+  const bot=world.bots.get("bot_1")!;
+  const before=structuredClone(bot.bag);
+  const {resolveFieldPlots}=await import("../core/farm-patches.ts");
+  const field=resolveFieldPlots(world,bot,"1号田")!.plots;
+  if(harvest)for(const p of field)p.crop={id:"parsnip",stage:4,daysWatered:4,plantedAt:0};
+  if(mode==="machine")bot.bag=[
+    {id:"copper_ore",name:"铜矿石",kind:"mineral",count:20},
+    {id:"stone",name:"石头",kind:"material",count:20},
+    {id:"coal",name:"煤炭",kind:"material",count:10}
+  ];
+  let ready=false;
+  await delegateResident(s,bot.id,"mock",url,true,async(_,url,key)=>{
+    const c=new Client({name:"fixture",version:"1"});
+    try{
+      await c.connect(new StreamableHTTPClientTransport(new URL(url),{requestInit:{headers:{Authorization:"Bearer "+key}}}));
+      const call=async(name:string,args:Record<string,unknown>={})=>{
+        const r=await c.callTool({name:"valley_"+name,arguments:args});
+        assert.ok(!r.isError,JSON.stringify(r.content));
+        return JSON.stringify(r.content);
+      };
+      await call("begin");
+      if(mode==="machine"){
+        const made=await call("craft",{action:"make",item:"熔炉"});
+        const target=made.match(/machine_[a-f0-9]{6}/)?.[0];
+        assert.ok(target,made);
+        await call("craft",{action:"load",target,item:"铜矿石"});
+        await call("done");
+        ready=true;
+        return;
+      }
+      if(harvest){
+        await call("farm",{steps:[{action:"harvest",area:"1号田",count:2}]});
+        if(mode==="picked"){
+          await call("ship",{item:"防风草",count:1});
+          await call("farm",{steps:[{action:"water",area:"1号田",count:1}]});
+        }
+        await call("done");
+        for(const p of field.slice(0,mode==="picked"?2:1))delete p.crop;
+        ready=true;
+        return;
+      }
+      await call("farm",{steps:[{action:"plant",area:"1号田",count,seed:"防风草种子"},
+        {action:"water",area:"1号田",count}]});
+      await call("done");
+      const {resolveFieldPlots}=await import("../core/farm-patches.ts");
+      const target=resolveFieldPlots(world,bot,"1号田")!.plots.slice().sort((a,b)=>a.y-b.y||a.x-b.x);
+      for(const plot of target.slice(0,partial?1:4)){
+        plot.crop={id:same?"parsnip":"potato",stage:0,daysWatered:0,plantedAt:world.time};
+        plot.wateredToday=partial||mode==="watered";
+      }
+      ready=true;
+    }finally{await c.close()}
+  });
+  await world.step();
+  assert.ok(ready,s.delegates?.get(bot.id)?.status);
+  if(mode==="machine"){
+    assert.equal(world.farm.machines?.length,1);
+    assert.match(JSON.stringify(world.farm.machines),/copper/);
+    return;
+  }
+  if(harvest){
+    assert.ok(field.slice(2).every(p=>p.crop?.stage===4));
+    assert.equal(field.filter(p=>!p.crop).length,2);
+    if(mode==="picked"){
+      assert.deepEqual(bot.bag,before);
+      assert.match(bot.todayLog?.join("")??"",/跳过了这次出货/);
+      assert.ok(field.slice(2).some(p=>p.wateredToday));
+    }
+    assert.equal(s.delegates?.get(bot.id)?.status.startsWith("计划未执行"),false);
+    return;
+  }
+  if (!partial) assert.deepEqual(bot.bag,before);
+  assert.equal(world.farm.plots.filter(p=>p.crop).length,count);
+  assert.equal(world.farm.plots.filter(p=>p.wateredToday).length,same?count:0);
+  const work=world.queue.flatMap(e=>e.type==="action_done"&&["plant","water"].includes(e.action.type)?[e.action.args?.count]:[]);
+  assert.deepEqual(work,partial?[1,1]:mode==="same"?[4]:[]);
+  assert.equal(s.delegates?.get(bot.id)?.status.startsWith("计划未执行"),!same);
 });
 
 test("外部暂停聊天只确认读到的消息，停止后保留未读",async t=>{
@@ -280,4 +412,160 @@ test("两个独立 HTTP MCP 会话跨日写日记，客户端退出不自动重�
   assert.ok(world.userChats.some(m=>m.role==="aside" && m.text==="明天去湖边看看。"));
   assert.ok(world.bots.get("bot_1")!.memory.some(m=>m.text.includes("防风草")));
   assert.equal(s.turnEndpoints?.size,0);
+});
+
+test("矿区行动尚未结算时不预读旧路线",async()=>{
+  const world=fixture(["甲","乙","丙"]);
+  const bot=world.bots.get("bot_3")!;
+  world.queue=[];
+  const calls:boolean[]=[];
+  world.setResidentDriver(bot.id,async (_,signal,ahead)=>{
+    calls.push(ahead);
+    return ()=>({nextWakeIn:50});
+  });
+  const plan=world.decisionPlan();
+  const meal=plan.push({type:"eat",minutes:5});
+  const action=plan.push({type:"mine",target:"shallow_trip",minutes:15});
+  bot.currentAction=meal;
+  world.schedule({type:"action_done",at:meal.until,action:meal,bot:bot.id});
+  world.schedule({type:"action_done",at:action.until,action,bot:bot.id});
+  bot.nextWakeAt=action.until+1;
+  world.schedule({type:"wakeup",at:bot.nextWakeAt,bot:bot.id});
+  assert.equal(world.nextStepAt,meal.until);
+  world.queue=world.queue.filter(e=>e.type!=="action_done"||e.action!==meal);
+  bot.currentAction=action;
+  assert.equal(world.nextStepAt,action.until);
+  assert.deepEqual(calls,[]);
+});
+
+for (const changed of [false,true]) test("三居民：旧传话不阻塞预想，新传话废弃旧方案 "+changed, async()=>{
+  const world=fixture(["甲","乙","丙"]);
+  const bot=world.bots.get("bot_3")!;
+  const start=world.time;
+  world.queue=[];
+  world.townLife.threads.push({id:"old",participants:["bot_1",bot.id],turns:[
+    {at:start,speakerId:"bot_1",text:"早",tone:"friendly",map:"farm"}
+  ]});
+  world.townLife.socialInbox=[{threadId:"old",botId:bot.id,heardTurns:[0],at:start}];
+  const calls:boolean[]=[];
+  world.setResidentDriver(bot.id,async (_,signal,ahead)=>{
+    calls.push(ahead);
+    return ()=>({pocketNote:ahead?"预想":"新方案",nextWakeIn:50});
+  });
+  const action=world.decisionPlan().push({type:"idle",minutes:40});
+  world.schedule({type:"action_done",at:action.until,action,bot:bot.id});
+  bot.currentAction=action;
+  bot.nextWakeAt=start+45;
+  world.schedule({type:"wakeup",at:bot.nextWakeAt,bot:bot.id});
+  await world.step();
+  assert.deepEqual(calls,[true]);
+  if(changed) {
+    world.townLife.threads.at(-1)!.turns.push({at:start,speakerId:"bot_1",text:"回家",tone:"friendly",map:"farm"});
+    world.townLife.socialInbox[0]!.heardTurns.push(1);
+  }
+  for(let i=0;i<15 && world.time<start+45;i++)await world.step();
+  assert.deepEqual(calls,changed?[true,false]:[true]);
+  assert.equal(bot.pocketNote,changed?"新方案":"预想");
+});
+
+test("连续来信合并补算，补算再次失效仍按时醒来",async()=>{
+  const world=fixture(["小双"]),id="bot_1",calls:boolean[]=[];
+  world.queue=[];
+  world.setResidentDriver(id,async(_w,_s,ahead)=>{
+    calls.push(ahead);
+    return ()=>({nextWakeIn:30});
+  });
+  world.schedule({type:"wakeup",at:world.time+45,bot:id});
+  await world.step();
+  await new Promise(r=>setImmediate(r));
+  world.socialUpdate(id);
+  const start=world.time;
+  world.time++;
+  world.socialUpdate(id);
+  await world.step();
+  assert.equal(world.time,start+4);
+  assert.deepEqual(calls,[true,true]);
+  await new Promise(r=>setImmediate(r));
+  world.socialUpdate(id);
+  await world.step();
+  assert.deepEqual(calls,[true,true,false]);
+  assert.equal(world.time,start+45);
+});
+
+for(const mode of ["电视","逐步下矿","批量下矿","AGY分段"])test("HTTP MCP 收尾："+mode,async t=>{
+  const mine=mode!=="电视";
+  const world=fixture(["小双"]);
+  const bot=world.bots.get("bot_1")!;
+  bot.position=mine?{...(await import("../core/mine.ts")).MINE_ENTRANCE_POS}:{map:"house",x:7,y:3};
+  const draft: import("../server/resident-mcp.ts").DraftTurn={ahead:false,compact:mode!=="批量下矿",report:()=>{}};
+  let updated=false,submitted=false;
+  if(mode==="AGY分段"){
+    draft.agy=true;
+    draft.context={watchMessages:()=>()=>{const changed=updated;updated=false;return changed;}};
+    draft.onCommitted=()=>{submitted=true;};
+  }
+  const ep=residentEndpoint({world,currentSlot:"test",running:true,started:true},"test",bot.id,"fixture",draft);
+  const host=createServer((req,res)=>void ep.handle(req,res));
+  await new Promise<void>(ok=>host.listen(0,"127.0.0.1",ok));
+  const addr=host.address();
+  if(!addr || typeof addr==="string") throw Error();
+  const c=new Client({name:"test",version:"1"});
+  t.after(async()=>{await c.close(); ep.close(); host.close()});
+  await c.connect(new StreamableHTTPClientTransport(new URL("http://127.0.0.1:"+addr.port+"/mcp"),
+    {requestInit:{headers:{Authorization:"Bearer fixture"}}}));
+  const call=async(name:string,args:Record<string,unknown>={},fail=false)=>{
+    const r=await c.callTool({name:"valley_"+name,arguments:args});
+    assert.equal(!!r.isError,fail,JSON.stringify(r.content).slice(0,200));
+    if(name==="see") assert.equal((r.content as {type:string}[])[1]?.type,"image");
+    return fail ? null : JSON.parse((r.content as {text:string}[])[0]!.text);
+  };
+
+  if(mode==="AGY分段"){
+    await call("begin");
+    updated=true;
+    assert.deepEqual((await call("done")).new_calls,[]);
+    assert.equal(submitted,false);
+    const result=await call("plan",{steps:[{action:"go",args:{place:"小镇"}}],commit:true});
+    assert.ok(result.committed,JSON.stringify(result));
+    assert.ok(submitted);
+    await call("done",{},true);
+    const plan=world.decisionPlan();
+    await draft.intent!(world,bot,plan);
+    assert.ok(plan.elapsed>0);
+    return;
+  }
+  if(mode==="批量下矿"){
+    const {ticket,mine:route}=await call("observe");
+    const {zone,cycle,revision}=route;
+    const enter={action:"mine",zone,cycle,revision,choice:route.choices.find((x:{id:string})=>x.id==="enter").id};
+    await call("plan",{ticket,steps:[enter,{action:"sleep"}]},true);
+    assert.equal(typeof draft.intent,"undefined");
+    await call("plan",{ticket,steps:[enter]});
+    const plan=world.decisionPlan();
+    await draft.intent!(world,bot,plan);
+    assert.equal(plan.actions.filter(a=>a.target==="shallow_trip").length,1);
+    return;
+  }
+  await call("begin");
+  const view=mine?await call("mine",{zone:"shallow"}):undefined;
+  assert.ok(!view?.end_turn);
+  const result=mine?await call("mine",{zone:"shallow",choice:"enter",cycle:view.cycle,revision:view.revision}):await call("watch_tv",{channel:"weather"});
+  assert.equal(result.next_tool,"valley_done");
+  assert.equal(result.end_turn,true);
+  await call("look",{},true);
+  if(mine){
+    await call("farm",{steps:[{action:"water",area:"1号田",count:1}]},true);
+    // Recreate the extra calls from day three after a route was already selected.
+    for(const name of ["forage","go","forage","forage","look","forage","forage","forage","mine","mine","mine","go"]){
+      const args=name==="forage"?{node:"mountain"}:name==="go"?{place:"home"}:name==="mine"?{zone:"shallow"}:{};
+      const blocked=await c.callTool({name:"valley_"+name,arguments:args});
+      assert.ok(blocked.isError);
+      assert.match(JSON.stringify(blocked.content),/valley_done/);
+    }
+  }
+  await call("done");
+  const plan=world.decisionPlan();
+  await draft.intent!(world,bot,plan);
+  if(mine)assert.equal(plan.actions.length,1);
+  assert.equal(plan.actions.filter(a=>mine?a.target==="shallow_trip":a.args?.broadcast).length,1);
 });

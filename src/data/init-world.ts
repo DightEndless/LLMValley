@@ -1,3 +1,4 @@
+import { createShallow } from "../core/shallow.ts";
 // ============================================================
 // 初始世界构建
 //
@@ -162,6 +163,7 @@ export function findStarterBySeed(seedName: string): CropDef | undefined {
 
 export interface MakeWorldOptions {
   botPersona: Persona;
+  initialResidents?: number;
   botName?: string;
   /** 自定义外观（不传用默认） */
   botAppearance?: StoredAppearance;
@@ -196,7 +198,7 @@ export function makeWorld(opts: MakeWorldOptions): World {
     town: null,
     river: null,
     usedResourceNodes: new Set(),
-    townLife: { threads: [], notices: starterNotices(), completedNotices: 0 },
+    townLife: { shallow:createShallow(Math.floor(Math.random()*4294967296),1,opts.initialResidents), threads: [], notices: starterNotices(), completedNotices: 0 },
     festivalParticipation: {},
     compendium: { discovered: [], milestonesClaimed: [] },
     mailbox: [{ ...DAY1_WELCOME_MAIL, read: false, claimed: true }],

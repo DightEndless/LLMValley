@@ -266,7 +266,7 @@ export type CulinaryIngredientSpec =
   | { kind: "category"; itemKind: Extract<ItemKind, "crop" | "fish">; label: string; count: number };
 
 import { kitchenShows } from "../data/kitchen-shows.ts";
-export type CulinaryTier = "broadcast" | "default" | "basic" | "mid" | "high" | "seasonal";
+export type CulinaryTier = "mail" | "broadcast" | "default" | "basic" | "mid" | "high" | "seasonal";
 export type CulinaryTeacherId = "npc_12" | "npc_02" | "npc_13";
 
 export type BuffSpec = Omit<DailyBuff, "day" | "source" | "slot" | "quality">;
@@ -337,7 +337,20 @@ export const CULINARY_RECIPES: readonly CulinaryRecipe[] = [
     desc: "可继续制作可颂果浆塔（饱腹 +42，体力 +15）",
     ingredients: [itemReq("flour", 1), anyReq(MILK_IDS, "牛奶", 1)], seasonings: { salt: 1 },
   },
+  {
+    id:"egg_drop_soup", name:"鲜蔬蛋花汤", slot:"food", tier:"mail", aliases:["蛋花汤"],
+    desc:"结识五位镇民后拆开麦琪的来信（饱腹 +52，体力 +26，生命 +22）",
+    ingredients:[anyReq(["pea_shoot","water_spinach","lettuce","winter_turnip"],"豌豆苗或空心菜或生菜或冬萝卜",1),anyReq(EGG_IDS,"鸡蛋",1)],
+    seasonings:{salt:1},
+  },
   // ---------- 默认解锁（初级农舍可做） ----------
+  { id:"steamed_clams", name:"清蒸蛤蜊", aliases:["清蒸花蛤"], slot:"food", tier:"default", desc:"开口就起锅，留一口鲜汤。", ingredients:[itemReq("clam",2)], seasonings:{salt:1} },
+  { id:"steamed_crab", name:"清蒸海蟹", aliases:["清蒸螃蟹"], slot:"food", tier:"default", desc:"蟹壳蒸得通红，掰开来趁热吃。", ingredients:[itemReq("sea_crab",1)], seasonings:{salt:1} },
+  {
+    id:"stir_greens", name:"清炒时蔬", slot:"food", tier:"default", aliases:["炒青菜"],
+    desc:"两把嫩菜快炒（饱腹 +36，体力 +18，生命 +8）",
+    ingredients:[anyReq(["pea_shoot","water_spinach","lettuce"],"豌豆苗或空心菜或生菜",2)],
+  },
   {
     id: "fried_egg",
     name: "煎蛋",
@@ -372,6 +385,9 @@ export const CULINARY_RECIPES: readonly CulinaryRecipe[] = [
       { label: "春季时蔬", ingredients: [itemReq("parsnip", 1), itemReq("carrot", 1)] },
       { label: "夏季时蔬", ingredients: [itemReq("tomato", 1), itemReq("summer_squash", 1)] },
       { label: "秋季时蔬", ingredients: [itemReq("pumpkin", 1), itemReq("eggplant", 1)] },
+      { label:"春日嫩苗", ingredients:[itemReq("pea_shoot",1),itemReq("carrot",1)] },
+      { label:"夏日绿叶", ingredients:[itemReq("water_spinach",1),itemReq("tomato",1)] },
+      { label:"秋日鲜蔬", ingredients:[itemReq("lettuce",1),itemReq("eggplant",1)] },
     ],
     seasonings: { salt: 1 },
     buff: { farmEnergySave: 1, harvestStarBonus: 0.05 },
@@ -754,7 +770,7 @@ export const CULINARY_RECIPES: readonly CulinaryRecipe[] = [
   },
   ...kitchenShows.map((d):CulinaryRecipe=>({
     id:d.id,name:d.name,slot:"food",tier:"broadcast",aliases:[],seasonings:d.seasonings,
-    desc:"《家常厨房》第"+d.day+"天首播（饱腹 +"+d.hungerGain+"，体力 +"+d.energyGain+"）",
+    desc:"《家常厨房》"+(d.season?"当季第3天":"第"+d.day+"天")+"首播（饱腹 +"+d.hungerGain+"，体力 +"+d.energyGain+"）",
     ingredients:d.ingredients.map(ids=>ids.length===1 ? itemReq(ids[0]!,1) :
       anyReq(ids,ids.map(id=>itemReq(id,1).label).join("或"),1)),
   })),
@@ -774,7 +790,7 @@ export function findCulinaryRecipe(raw: string): CulinaryRecipe | undefined {
 }
 
 // Manual stove time only. Machine jobs use their own production schedule.
-const quickDishes = new Set(["steamed_rice","fried_egg","garden_salad","jam_toast","orchard_cup",
+const quickDishes = new Set(["stir_greens","egg_drop_soup","garlic_shoots","chili_spinach","garden_sandwich","steamed_rice","fried_egg","garden_salad","jam_toast","orchard_cup",
   "fruit_oats","pour_over_coffee","fresh_veggie_fruit_drink","fish_onigiri"]);
 const slowDishes = new Set(["baked_artichoke","woodland_rice","radish_goose","winter_hotpot"]);
 export function handCookingMinutes(recipe:CulinaryRecipe):number {
@@ -873,6 +889,7 @@ export function takeCulinaryIngredients(
 // 百分比按工序定档，与学习门槛、季节和食用增益分开。
 const COOKING_PERCENT: Record<string, number> = {
   ...Object.fromEntries(kitchenShows.map(d=>[d.id,135])),
+  steamed_clams: 135, steamed_crab: 135, stir_greens: 135, egg_drop_soup: 135,
   bread: 135, garlic_baguette: 135, salt_croissant: 135,
   fried_egg: 135, pan_fried_fish: 135, veggie_stew: 135, berry_porridge: 135,
   mushroom_soup: 135, omelette: 135, caramel_pudding: 135, pour_over_coffee: 135,
@@ -1066,6 +1083,9 @@ export interface WendyMedicineDef {
 }
 
 export const WENDY_MEDICINES: readonly WendyMedicineDef[] = [
+  { id:"agility_tonic", name:"轻身药剂", aliases:["轻身药"], fee:60,
+    ingredients:[itemReq("monster_wing",2),itemReq("slime_gel",1)],
+    desc:"当日敏捷 +3，占用药剂槽", buff:{agi:3} },
   {
     id: "gel_salve",
     name: "凝胶创伤膏",
@@ -1124,7 +1144,7 @@ export const WENDY_MEDICINES: readonly WendyMedicineDef[] = [
     aliases: ["复苏晶瓶", "复苏剂"],
     fee: 350,
     ingredients: [itemReq("lumen_feather", 1), itemReq("root_dew", 1)],
-    desc: "被动保命药：放背包即可，矿洞或世界树塔濒死时自动消耗 1 份免晕并恢复 50 生命",
+    desc: "被动保命药：放背包即可，濒死时自动消耗 1 份免晕。动态矿洞恢复至 30 健康，年轮之梦恢复至 50 健康",
     passiveRevive: true,
   },
 ];
@@ -1155,7 +1175,7 @@ export function formatMedicineIngredients(med: WendyMedicineDef): string {
   return med.ingredients.map((r) => `${r.label}×${r.count}`).join(" + ");
 }
 
-/** 在矿洞或世界树塔濒死时检查背包是否携带辉羽复苏剂；有则自动消耗 1 份并返回 true */
+  /** 在矿洞或年轮之梦濒死时检查背包是否携带辉羽复苏剂；有则自动消耗 1 份并返回 true */
 export function tryConsumeReviveElixir(bot: Pick<Bot, "bag">): boolean {
   const idx = bot.bag.findIndex((it) => it.id === "lumen_revive_elixir" && it.count > 0);
   if (idx < 0) return false;

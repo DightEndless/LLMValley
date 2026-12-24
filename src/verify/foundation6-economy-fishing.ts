@@ -318,8 +318,8 @@ test("深水配装实钓五种稀有鱼，扣饵一次，选错手法或钓竿�
     assert.equal(executeTool({ world, bot, plan }, "fish", { ...setup, bait: "不存在的鱼饵" }).ok, false);
     assert.deepEqual([bot.energy, bot.bag[0]?.count, plan.actions.length], [100, 2, 0]);
     assert.ok(executeTool({ world, bot, plan }, "fish", { ...setup, bait: baitName, spot: spot.id }).ok);
-    assert.deepEqual([bot.energy, bot.bag[0]?.count, bot.bag.length], [92.8, 1, 1]);
-    assert.equal(bot.hunger, 78.56);
+    assert.deepEqual([bot.energy, bot.bag[0]?.count, bot.bag.length], [87.4, 1, 1]);
+    assert.equal(bot.hunger, 77.48);
     const action = plan.actions.at(-1)!;
     world.schedule({ at: action.until, type: "action_done", bot: bot.id, action });
     if (reload) world = new GameWorld(deserializeWorld(JSON.parse(JSON.stringify(serializeWorld(world)))), { agent: idle });

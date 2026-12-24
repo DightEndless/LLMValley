@@ -279,10 +279,10 @@
 
       <!-- 矿洞战报轻量提示胶囊（居民下井归来时非侵入提醒） -->
       <button type="button" id="mine-notify-pill" class="hud-card mine-notify-pill" style="display: none">
-        <span id="mine-notify-text">⛏ 完成矿洞探险 · 查看 3D 播片</span>
+        <span id="mine-notify-text">⛏ 完成矿洞探险 · 探险记录</span>
       </button>
 
-      <!-- 矿洞 3D 自动播片控制栏（仅在 mine 视图显示） -->
+      <!-- 矿洞战斗回顾控制栏（仅在 mine 视图显示） -->
       <section id="mine-playback-hud" class="hud-card mine-playback-hud" style="display: none">
         <div class="mine-hud-top">
           <div class="mine-hud-title-wrap">
@@ -305,12 +305,12 @@
             <button type="button" class="hud-btn active" data-mine-demo-group="mine" data-mine-demo-zone="shallow">1-4F 铜脉</button>
             <button type="button" class="hud-btn" data-mine-demo-group="mine" data-mine-demo-zone="azure">5-8F 幽蓝</button>
             <button type="button" class="hud-btn" data-mine-demo-group="mine" data-mine-demo-zone="thermal">9-12F 热泉</button>
-            <button type="button" class="hud-btn" data-mine-demo-group="wt" data-mine-demo-zone="wt_roots" style="display: none">浅层·根窟</button>
-            <button type="button" class="hud-btn" data-mine-demo-group="wt" data-mine-demo-zone="wt_heart" style="display: none">中层·树心</button>
-            <button type="button" class="hud-btn" data-mine-demo-group="wt" data-mine-demo-zone="wt_canopy" style="display: none">深层·树冠</button>
+            <button type="button" class="hud-btn" data-mine-demo-group="wt" data-mine-demo-zone="wt_roots" style="display: none">树内·根窟</button>
+            <button type="button" class="hud-btn" data-mine-demo-group="wt" data-mine-demo-zone="wt_heart" style="display: none">树内·树心</button>
+            <button type="button" class="hud-btn" data-mine-demo-group="wt" data-mine-demo-zone="wt_canopy" style="display: none">云冠·树冠</button>
           </div>
           <div class="mine-hud-spacer"></div>
-          <button type="button" id="btn-mine-speed" class="hud-btn">1× 播片</button>
+          <button type="button" id="btn-mine-speed" class="hud-btn">1× 速度</button>
           <button type="button" id="btn-mine-replay" class="hud-btn">↺ 重播</button>
           <button type="button" id="btn-mine-exit" class="hud-btn exit-interior-btn">← 返回地面</button>
         </div>
@@ -903,13 +903,14 @@
               <div class="vision-row">
                 <label class="checkbox-label" for="setting-auto-plan-next-day">
                   <input id="setting-auto-plan-next-day" type="checkbox" />
-                  <span>进入日终结算页时自动在后台规划次日行动（不勾选则需手动点击规划，方便直接保存退出）</span>
+                  <span>自动规划次日（手动跨日时可取消，留在结算页保存退出）</span>
                 </label>
               </div>
 
               <div class="vision-row">
                 <div class="day-run">全镇运行<select id="setting-auto-continue-day" aria-label="全镇运行天数"></select></div>
               </div>
+              <p>开启自动跨日会同时启用次日规划，可能调用模型。</p>
 
               <div id="snapshot-preview-box" class="snapshot-preview-box" aria-hidden="true">
                 <div class="snapshot-preview-head">
@@ -1018,7 +1019,17 @@
                 </select>
               </div>
 
-              <details class="model-advanced"><summary>高级设置 · 思考强度与输出长度</summary>
+              <details class="model-advanced"><summary>高级设置 · 网络、超时与生成</summary>
+              <div class="form-grid-2">
+                <div class="form-field"><label for="net-mode">连接方式</label><select id="net-mode"><option value="direct">直连</option><option value="proxy">自定义代理</option></select></div>
+                <div class="form-field"><label for="net-stream">响应方式</label><select id="net-stream"><option value="on">优先流式</option><option value="off">非流式</option></select></div>
+              </div>
+              <div class="form-field" style="display:none"><label for="net-proxy">HTTP(S) 代理地址（不含账号密码）</label><input id="net-proxy" autocomplete="off" placeholder="http://127.0.0.1:7897"></div>
+              <div class="form-grid-2">
+                <div class="form-field"><label for="net-first">首包等待（秒）</label><input id="net-first" type="number" min="1" max="300" value="20"></div>
+                <div class="form-field"><label for="net-idle">生成空闲（秒）</label><input id="net-idle" type="number" min="1" max="300" value="15"></div>
+                <div class="form-field"><label for="net-total">总超时（含重试，秒）</label><input id="net-total" type="number" min="1" max="300" value="45"></div>
+              </div>
               <div class="form-grid-2">
                 <div class="form-field">
                   <label for="llm-reasoning-effort">思考强度（Reasoning）</label>
@@ -1101,6 +1112,7 @@
               </label>
               <div class="day-run">全镇运行<select id="settlement-auto-continue" aria-label="全镇运行天数"></select></div>
             </div>
+            <p>开启自动跨日会同时启用次日规划，可能调用模型。</p>
             <div class="ds-actions">
               <button type="button" id="btn-day-settlement-save" class="ds-btn">💾 保存</button>
               <button type="button" id="btn-day-settlement-save-exit" class="ds-btn">🚪 保存并退出</button>
@@ -1142,7 +1154,7 @@
             <button type="button" class="handbook-tab active" data-bdtab="actions"><img class="ui-ico ui-ico-xs" src="/assets/ui/actions.png" alt="" />近期动态</button>
             <button type="button" class="handbook-tab" data-bdtab="bag"><img class="ui-ico ui-ico-xs" src="/assets/ui/bag.png" alt="" />随身背包</button>
             <button type="button" class="handbook-tab" data-bdtab="relations"><img class="ui-ico ui-ico-xs" src="/assets/ui/relations.png" alt="" />人际关系</button>
-            <button type="button" class="handbook-tab" data-bdtab="commitments"><img class="ui-ico ui-ico-xs" src="/assets/ui/commitments.png" alt="" />计划与约定</button>
+            <button type="button" class="handbook-tab" data-bdtab="commitments" aria-label="计划与约定"><img class="ui-ico ui-ico-xs" src="/assets/ui/commitments.png" alt="" /><span><span class="commitment-prefix">计划与</span>约定</span></button>
             <button type="button" class="handbook-tab" data-bdtab="diary"><img class="ui-ico ui-ico-xs" src="/assets/ui/diary.png" alt="" />田园日记</button>
           </div>
           <div id="bot-detail-body" class="handbook-body">
@@ -1185,6 +1197,7 @@
               <div id="item-showcase-meta" class="item-showcase-meta"></div>
             </div>
           </div>
+          <div id="item-notes" aria-live="polite"></div>
         </div>
       </div>
     </div>

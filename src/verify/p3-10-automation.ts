@@ -185,7 +185,7 @@ test("产线调度中枢按机器占槽上限托管、农田收割机(不自动�
   assert.ok((world.farm.lastShippingReport?.total ?? 0) > 0);
   const runningJar = world.farm.machines.find((m) => m.id === "m_w1")!;
   assert.equal(runningJar.job?.output.id, "veggie_juice");
-  assert.equal(runningJar.job?.output.quality, 3);
+  assert.equal(runningJar.job?.output.quality, 1);
   // 3) 农舍第 4 台压榨机（4 槽）因 2+2+4+4+4=16 已满上限被拦下，验证槽位约束生效
   assert.equal(world.farm.machines.find((m) => m.id === "m_h4")?.job, undefined);
   assert.ok(auto.lastReport?.bottlenecks.some((b) => b.includes("调度中枢槽位已满")));

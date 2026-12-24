@@ -1,7 +1,9 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { makeAgentRunner } from "../agent/loop.ts";
 import { executeTool } from "../agent/tools.ts";
 import { commandSharedActivity, observeSharedActivityAction, sharedActivitiesFor } from "../core/shared-activities.ts";
+import { residentPosition } from "../core/resident-presence.ts";
 import { executeResidentSocialTool } from "../core/resident-social.ts";
 import { deserializeWorld, serializeWorld } from "../core/save.ts";
 import { recordCommitment } from "../core/commitments.ts";
@@ -99,6 +101,184 @@ function use(world: GameWorld, bot: Bot, name: string, args: Record<string, unkn
   }
   return plan.actions.at(-1)!;
 }
+test("休闲按真实地点、天气和到达时刻排期，满体力也可做",async()=>{
+  const w=fresh(),[a]=bots(w);
+  a.energy=100;
+  const plan=new ActionPlan(w.time);
+  for(const activity of ["看海","听雨","看星星","看日落"])
+    assert.equal(executeTool({world:w,bot:a,plan},"leisure",{activity}).ok,false);
+  assert.equal(plan.actions.length,0);
+  const walk=use(w,a,"leisure",{activity:"散步",minutes:30});
+  assert.ok(walk.path && walk.path.length>2);
+  assert.deepEqual(walk.path[0],walk.path.at(-1));
+  await through(w,walk.until);
+  assert.match(a.todayLog?.join(" ") ?? "",/散步/);
+  w.time=19*60;
+  const night=use(w,a,"leisure",{activity:"看日落"});
+  assert.match(night.desc!,/夜景/);
+});
+test("从农舍门口走到不同窗位，路程不占用听雨时间",()=>{
+  const w=fresh(),[a,b]=bots(w);
+  w.weather.type="rain";
+  for(const who of [a,b]){
+    who.position={map:"house",x:10,y:11};
+    const plan=new ActionPlan(w.time,120);
+    const result=executeTool({world:w,bot:who,plan},"leisure",{activity:"听雨",minutes:30});
+    assert.ok(result.ok);
+    assert.deepEqual(plan.actions.map(x=>x.type),["go","leisure"]);
+    const [walk,listen]=plan.actions;
+    assert.ok(walk.until>w.time);
+    assert.deepEqual(walk.path?.at(-1),who.position);
+    assert.equal(listen.startedAt,walk.until);
+    assert.equal(listen.until-listen.startedAt,30);
+  }
+  assert.notDeepEqual(a.position,b.position);
+});
+
+test("听雨途中放晴，今日经过记下变化",async()=>{
+  const w=fresh(),[a]=bots(w);
+  a.position={map:"house",x:13,y:2};
+  w.weather.type="rain";
+  const action=use(w,a,"leisure",{activity:"听雨"});
+  w.schedule({type:"weather_change",at:w.time+10,weather:{type:"sunny",temp:18}});
+  await through(w,action.until);
+  assert.match(a.todayLog?.join(" ") ?? "",/雨停后窗边小坐/);
+});
+test("看海被打断时不记满预定时长",async()=>{
+  const w=fresh(),[a]=bots(w);
+  a.position={map:"beach",x:10,y:10};
+  const plan=new ActionPlan(w.time);
+  assert.ok(executeTool({world:w,bot:a,plan},"leisure",{activity:"看海",minutes:30}).ok);
+  assert.doesNotMatch(a.todayLog?.join(" ")??"",/看海/);
+  const action=plan.actions[0]!;
+  action.interrupted=true;
+  action.until=w.time+7;
+  w.schedule({type:"action_done",bot:a.id,at:action.until,action});
+  await through(w,action.until);
+  assert.match(a.todayLog?.at(-1)??"",/看海.*中断/);
+  assert.doesNotMatch(a.todayLog?.at(-1)??"",/30分钟/);
+});
+test("三人小聚只给两位实际看海者记录重叠时间，重复结算不重记",async()=>{
+  const w=fresh(3),[a,b,c]=bots(w);
+  for(const who of [a,b,c])who.position={map:"beach",x:10,y:10};
+  const meeting=propose(w);
+  agree(w,meeting);
+  const start=w.time;
+  const args={activity:"看海",activity_id:meeting.id,minutes:20};
+  use(w,a,"leisure",args);
+  await through(w,start+10);
+  const second=use(w,b,"leisure",args);
+  await through(w,start+30);
+  observeSharedActivityAction(w,b,second);
+  for(const who of [a,b,c])
+    assert.equal(who.memory.filter(m=>m.text.includes("一起看海，共10分钟")).length,who===c?0:1);
+});
+test("两人在窗边相伴，雨停后只记录小坐",async()=>{
+  const w=fresh(),[a,b]=bots(w);
+  a.position={map:"house",x:1,y:3};
+  b.position={map:"house",x:2,y:4};
+  w.weather.type="rain";
+  const meeting=propose(w);
+  agree(w,meeting);
+  for(const who of [a,b])use(w,who,"leisure",{activity:"听雨",activity_id:meeting.id,minutes:30});
+  w.schedule({type:"weather_change",at:w.time+12,weather:{type:"sunny",temp:18}});
+  await through(w,w.time+30);
+  for(const who of [a,b]){
+    assert.ok(who.memory.some(m=>m.text.includes("一起听雨，共12分钟")));
+    assert.ok(who.memory.some(m=>m.text.includes("一起窗边小坐，共18分钟")));
+  }
+});
+test("先结束一方的休闲记录随存档保留，读档后双方只记一次",async()=>{
+  const w=fresh(),[a,b]=bots(w);
+  const meeting=propose(w);
+  agree(w,meeting);
+  const args={activity:"翻书",activity_id:meeting.id};
+  use(w,a,"leisure",{...args,minutes:15});
+  use(w,b,"leisure",{...args,minutes:25});
+  const start=w.time;
+  await through(w,start+16);
+  const restored=new GameWorld(deserializeWorld(JSON.parse(JSON.stringify(serializeWorld(w)))),{agent:idle,lookaheadMinutes:0});
+  await through(restored,start+26);
+  for(const who of restored.bots.values())
+    assert.equal(who.memory.filter(m=>m.text.includes("一起翻书，共15分钟")).length,1);
+});
+test("独自赴约散步，途中读档保留路线，不给缺席者写共同回忆",async()=>{
+  const w=fresh(),[a,b]=bots(w);
+  const meeting=propose(w);
+  agree(w,meeting);
+  b.position={map:"farm",x:3,y:6};
+  const origin={...a.position};
+  const walk=use(w,a,"leisure",{activity:"散步",minutes:30,activity_id:meeting.id});
+  await through(w,walk.until-15);
+  const copy=new GameWorld(deserializeWorld(JSON.parse(JSON.stringify(serializeWorld(w)))),{agent:idle,lookaheadMinutes:0});
+  const pending=copy.queue.find(e=>e.type==="action_done"&&e.bot===a.id&&e.at===walk.until);
+  assert.ok(pending?.type==="action_done");
+  assert.deepEqual(pending.action.path,walk.path);
+  const midpoint=walk.path![Math.floor(walk.path!.length/2)]!;
+  assert.notDeepEqual(midpoint,origin);
+  assert.deepEqual(residentPosition(copy,bots(copy)[0],walk.until-15),midpoint);
+  assert.deepEqual(residentPosition(copy,bots(copy)[0],walk.until-5),residentPosition(w,a,walk.until-5));
+  await through(copy,meeting.endsAt+1);
+  const [walker,absent]=bots(copy);
+  assert.deepEqual(walker.position,origin);
+  assert.match(walker.todayLog?.join(" ")??"",/散步/);
+  for(const who of [walker,absent])assert.ok(!who.memory.some(m=>m.text.includes("一起散步")));
+});
+
+test("中途离开只截取散步前段，读档后同伴继续原路线",async()=>{
+  const w=fresh(),[a,b]=bots(w);
+  const start=w.time;
+  const meeting=propose(w);
+  agree(w,meeting);
+  const plan=new ActionPlan(start);
+  const args={activity:"散步",activity_id:meeting.id,minutes:60};
+  assert.ok(executeTool({world:w,bot:a,plan},"leisure",args).ok);
+  const action=plan.actions.at(-1)!;
+  action.interrupted=true;
+  action.until=start+15;
+  w.schedule({type:"action_done",bot:a.id,at:action.until,action});
+  const other=use(w,b,"leisure",args);
+  await through(w,start+16);
+  const copy=new GameWorld(deserializeWorld(JSON.parse(JSON.stringify(serializeWorld(w)))),{agent:idle,lookaheadMinutes:0});
+  const span=copy.townLife.sharedActivities?.find(m=>m.id===meeting.id)?.leisureSpans?.[0];
+  assert.equal(span?.end,start+15);
+  assert.equal(span?.walk?.until,start+60);
+  assert.deepEqual(span?.walk?.path,other.path);
+  await through(copy,start+60);
+  for(const who of copy.bots.values())assert.equal(who.memory.filter(m=>m.text.includes("一起散步，共15分钟")).length,1);
+});
+
+test("读档后散步改道，分开和重逢按实际距离累计",async()=>{
+  const w=fresh(),[a,b]=bots(w);
+  for(const who of [a,b])who.position={map:"beach",x:22,y:10};
+  const meeting=propose(w);
+  agree(w,meeting);
+  const start=w.time;
+  const args={activity:"散步",activity_id:meeting.id,minutes:40};
+  use(w,a,"leisure",args);
+  use(w,b,"leisure",args);
+  await through(w,start+5);
+  const copy=new GameWorld(deserializeWorld(JSON.parse(JSON.stringify(serializeWorld(w)))),{agent:idle,lookaheadMinutes:0});
+  for(const e of copy.queue){
+    if(e.type!=="action_done"||e.action.type!=="leisure")continue;
+    e.action.path=[0,1,2,3,4,3,2,1,0].map(dx=>({map:"beach",x:22+(e.bot===a.id?dx:-dx),y:10}));
+  }
+  await through(copy,start+40);
+  for(const who of copy.bots.values())
+    assert.equal(who.memory.filter(m=>m.text.includes("一起散步，共15分钟")).length,1);
+});
+
+test("小聚结束不加速散步，同行只记约定内的时间",async()=>{
+  const w=fresh(),[a,b]=bots(w);
+  const start=w.time;
+  const meeting=propose(w,"gathering",undefined,start+30);
+  agree(w,meeting);
+  for(const who of [a,b])use(w,who,"leisure",{activity:"散步",activity_id:meeting.id,minutes:60});
+  await through(w,start+60);
+  assert.equal(meeting.leisureSpans?.[0]?.walk?.until,start+60);
+  assert.equal(meeting.leisureSpans?.[0]?.end,start+30);
+  assert.ok(a.memory.some(m=>m.text.includes("一起散步，共30分钟")));
+});
 function crops(world: GameWorld) {
   world.farm.plots = [0, 1].map((i) => ({ id: `activity_plot_${i}`, x: 21 + i, y: 12, area: "north_field", tilled: true,
     wateredToday: false, crop: { id: "parsnip", plantedAt: 0, stage: 4, daysWatered: 4 } }));
@@ -766,4 +946,89 @@ test("农舍外时间充裕时调 sleep 先改为走回农舍并提示屋里同�
   const lateRes=executeTool({world:worldLate,bot:aLate,plan:planLate,confirmSleepAtHome:true},"sleep",{});
   assert.equal(lateRes.ok,true,JSON.stringify(lateRes));
   assert.equal(lateRes.待确认入睡,undefined);
+});
+
+for (const delay of [2,6]) test("约钓收竿缓冲 "+delay,async()=>{
+  const world=fresh();
+  const start=world.time;
+  const act=propose(world,"fishing",undefined,start+60);
+  agree(world,act);
+  for(const [i,b] of bots(world).entries()){
+    const plan=new ActionPlan(start+(i===0?1:delay));
+    const action=plan.push({type:"fish",minutes:60});
+    action.position={...b.position};
+    world.schedule({type:"action_done",at:action.until,bot:b.id,action});
+  }
+  await through(world,start+67);
+  assert.equal(act.status,delay===2?"completed":"missed");
+  assert.equal(act.endsAt,start+60);
+});
+test("已经睡觉或同轮已在等候时不再追加寻人",()=>{
+  const world=fresh();
+  const [bot,b]=bots(world);
+  const ctx={world,bot,plan:new ActionPlan(world.time)};
+  const seek=()=>executeTool(ctx,"go",{place:b.name,wait_minutes:15});
+  assert.ok(seek().ok);
+  assert.equal(seek().ok,false);
+  b.asleep=true;
+  assert.equal(executeTool({...ctx,plan:new ActionPlan(world.time)},"go",{place:b.name}).ok,false);
+});
+test("同轮重复传话，中间查看环境也不会无限重试",async()=>{
+  const world=fresh();
+  const [bot,b]=bots(world);
+  let calls=0;
+  const runner=makeAgentRunner({llm:async()=>{
+    calls++;
+    return {content:null,toolCalls:[{id:String(calls),name:calls===3?"look":"talk",
+      arguments:calls===3?{}:{to:[b.name],text:"一起去吗？"}}]};
+  }});
+  const plan=new ActionPlan(world.time);
+  await runner(bot,world,plan,{});
+  assert.equal(calls,4);
+  assert.equal(plan.actions.filter(a=>a.type==="talk").length,1);
+});
+
+test("共餐按实际在场提示，传话不能代替吃饭", async () => {
+  const world = fresh();
+  const [bot, peer] = bots(world);
+  const meal = propose(world, "meal");
+  agree(world, meal);
+  await through(world, world.time);
+  const hint = () => sharedActivitiesFor(world, bot.id)[0]!.guidance ?? "";
+  assert.match(hint(), /大家已到齐.*eat/);
+  const ctx = {world, bot, plan:new ActionPlan(world.time)};
+  assert.equal(executeTool(ctx,"go",{place:peer.name}).ok,false);
+  assert.ok(executeTool(ctx,"talk",{to:[peer.name],text:"一起吃吧"}).ok);
+  assert.match(hint(), /还需实际进食/);
+  peer.asleep = true;
+  assert.match(hint(), /当前不在场/);
+  assert.equal(meal.sharedMealAt, undefined);
+});
+
+for (const [count,minutes,expected] of [[1,40,13],[3,40,12],[3,90,8]]) test("长计划在完整批次后让出多人时钟，居民数="+count+"，分钟="+minutes, async () => {
+  const world = fresh(count);
+  const [bot] = bots(world);
+  let calls = 0;
+  const runner = makeAgentRunner({llm:async () => {
+    calls++;
+    return {content:null,toolCalls:[{id:String(calls), name:calls===13?"done":"look", arguments:{}}]};
+  }});
+  const plan = new ActionPlan(world.time);
+  plan.push({type:"idle",minutes});
+  await runner(bot,world,plan,{});
+  assert.equal(calls,expected);
+  assert.equal(plan.elapsed,minutes);
+});
+
+test("三人档空计划连续查看不耗尽整轮模型预算", async () => {
+  const world = fresh(3);
+  const [bot] = bots(world);
+  let calls = 0;
+  const runner = makeAgentRunner({llm:async () => ({
+    content:null,toolCalls:[{id:String(++calls),name:"look",arguments:{}}]
+  })});
+  const plan = new ActionPlan(world.time);
+  await runner(bot,world,plan,{});
+  assert.equal(calls,3);
+  assert.equal(plan.actions.length,0);
 });

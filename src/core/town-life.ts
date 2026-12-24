@@ -7,9 +7,10 @@ import { projectResources } from "./resource-timeline.ts";
 import { deliverResidentSocial } from "./resident-social.ts";
 import { hearLessons } from "./neighbor-lessons.ts";
 import { finishResidentExchange } from "./resident-exchange.ts";
+import { finishHeritage } from "./heritage.ts";
 import { finishTownProjectContribute } from "./town-projects.ts";
 import { finishFarmTreasuryDonate } from "./public-treasury.ts";
-import { finishNpcExchange, nearbyNpcs } from "./npcs.ts";
+import { finishNpcExchange, nearbyNpcs, npcNearby } from "./npcs.ts";
 import { appendBotReply } from "./comm.ts";
 import type { GameWorld } from "./world.ts";
 import { recordCommitment } from "./commitments.ts";
@@ -20,7 +21,9 @@ export const MAX_TURNS_PER_THREAD = 12;
 const MAX_THREADS = 100;
 export const MAX_NOTICES = 50;
 const MAX_TEAMMATE_FEED = 16;
-const TALK_RANGE = 4;
+// Residents can call across the valley, but nearby conversation should remain
+// practical across a small field instead of turning into a remote call.
+const TALK_RANGE = 8;
 
 /** 记录高信号队友大事（矿洞/世界树、上床休息、共同活动、里程碑、公账/工程），供其他居民在上下文中感知并自然搭话 */
 export function recordTeammateBroadcast(
@@ -64,7 +67,7 @@ const visibleActions: Record<Action["type"], string> = {
   till:"在翻土", plant:"在播种", water:"在浇水", harvest:"在收菜", fish:"在钓鱼",
   forage:"在采集", mine:"在采矿", craft:"在制作东西", livestock:"在照料动物",
   store:"在收拾东西", take:"在取东西", ship:"在出货", go:"在赶路", talk:"在说话",
-  landmark:"在附近活动", shop:"在买东西", eat:"在吃东西", sleep:"睡着了", idle:"在休息",
+    landmark:"在附近活动", shop:"在买东西", eat:"在吃东西", sleep:"睡着了", idle:"在休息", leisure:"在享受独处",
 };
 
 export function nearbyTeammates(world: GameWorld, bot: Bot, at: number) {
@@ -130,6 +133,7 @@ export function boardFull(world: GameWorld): boolean {
 }
 
 export function finishInteraction(world: GameWorld, bot: Bot, action: Action): void {
+  if(finishHeritage(world,bot,action))return;
   if (finishResidentExchange(world, bot, action)) return;
   if (finishTownProjectContribute(world, bot, action)) return;
   if (finishFarmTreasuryDonate(world, bot, action)) return;
@@ -142,7 +146,12 @@ export function finishInteraction(world: GameWorld, bot: Bot, action: Action): v
   };
   switch (data.kind) {
     case "npc-exchange":
+      if (data.casual && action.position) {
+        const npc=world.npcs.get(data.npcId);
+        if (!npc || !npcNearby(npc,action.position,world.time)) return fail("到达时对方已离开，没能打上招呼");
+      }
       finishNpcExchange(world, bot, data);
+      if (data.casual) action.desc=data.diary;
       return;
     case "reply-user": {
       const msg = appendBotReply(world, bot, data.text, { at: world.time });

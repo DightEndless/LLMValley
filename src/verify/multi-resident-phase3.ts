@@ -42,6 +42,39 @@ function freshTwo(): [GameWorld, Bot, Bot] {
   return [world, world.bots.get("bot_1")!, world.bots.get("bot_2")!];
 }
 
+test("批购按整单预算，超限或数量无效不截断、不花钱",()=>{
+  const [world,bot]=freshTwo();
+  const plan=new ActionPlan(world.time,240), wallet=bot.wallet;
+  const buy=(max_gold:number,items=[{item:"面包",count:2}])=>executeTool({world,bot,plan},"visit",{place:"shop_general",action:"buy",items,max_gold});
+  assert.equal(buy(39).ok,false);
+  assert.equal(buy(500,[{item:"面包",count:0}]).ok,false);
+  assert.equal(buy(500,Array(13).fill({item:"面包",count:1})).ok,false);
+  assert.equal(bot.wallet,wallet);
+  assert.equal(plan.cursor,world.time);
+  const r=buy(40);
+  assert.ok(r.ok,JSON.stringify(r));
+  assert.equal(bot.wallet,wallet-40);
+});
+
+test("混种清单逐步结算与单步相同，缺种保留前缀",()=>{
+  function run(batch:boolean,short:boolean){
+    const [world,bot]=freshTwo();
+    world.farm.plots=Array.from({length:4},(_,i)=>({id:"fn"+i,x:20+i,y:12,area:"north_field",tilled:true,wateredToday:false}));
+    bot.bag=[{id:"parsnip",name:"防风草种子",kind:"seed",count:2},{id:"potato",name:"土豆种子",kind:"seed",count:short?1:2}];
+    const plan=new ActionPlan(world.time,240);
+    const ctx={world,bot,plan};
+    const area="north_field";
+    const steps=[{action:"plant",area,count:2,seed:"防风草种子"},{action:"plant",area,count:2,seed:"土豆种子"},{action:"water",area,count:4}];
+    if(batch){
+      const r=executeTool(ctx,"farm",{steps});
+      assert.equal(r.ok,!short,JSON.stringify(r));
+      if(short)assert.equal(r.failedStep,2);
+    }else for(const {action,...args} of steps.slice(0,short?2:3))assert.ok(executeTool(ctx,action,args).ok);
+    return {energy:bot.energy,cash:bot.wallet,bag:bot.bag,plots:world.farm.plots,cursor:plan.cursor};
+  }
+  for(const short of [false,true])assert.deepEqual(run(true,short),run(false,short));
+});
+
 function cmd(world: GameWorld, bot: Bot, args: Record<string, unknown>, expectOk = true) {
   const res = executeTool({ world, bot, plan: new ActionPlan(world.time, 240) }, "shared_activity", args);
   assert.equal(res.ok, expectOk, JSON.stringify(res));

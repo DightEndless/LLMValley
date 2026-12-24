@@ -64,6 +64,7 @@ uniform float seconds;
 uniform float surf;
 uniform float stream;
 uniform float reach;
+uniform vec2 currentDir;
 uniform vec3 shallows;
 uniform vec3 lagoon;
 uniform vec3 channel;
@@ -82,6 +83,11 @@ float swell(vec2 p){
 vec3 waterColor(){
   vec2 p=floor(vWater.xy*20.)*.05;
   float t=seconds;
+  vec2 field=p;
+  if(dot(currentDir,currentDir)>.5){
+    field=vec2(dot(p,currentDir),dot(p,currentDir.yx));
+    p-=currentDir*t*1.06;
+  }
   vec2 flow=vec2(.12*t,stream*.43*t-.06*t);
   float haze=swell(p*.34-flow*.3);
   float chop=swell(p*vec2(1.7,4.3)-flow*2.);
@@ -104,6 +110,14 @@ vec3 waterColor(){
   float foam=(1.-smoothstep(.013,.085,abs(wave-.52)))*(1.-smoothstep(.5,4.8,d))*surf;
   col=mix(col,vec3(1.2,1.48,1.53),clamp((lip*(.15+.7*surf)+foam)*(.14+chop+crossWave*.5),0.,1.));
   col*=mix(1.,.63,(1.-surf)*(1.-smoothstep(.0,.62,d)));
+  if(dot(currentDir,currentDir)>.5){
+    float lane=field.y+.055*sin(field.x*3.-t*3.);
+    float run=field.x-t*1.48;
+    float streak=swell(vec2(run*1.6,lane*10.));
+    float glint=swell(vec2(run*3.4-t*.36,lane*17.));
+    col=mix(col,lagoon,.32)*(.68+.64*streak);
+    col+=vec3(.64,.92,1.)*smoothstep(.59,.83,streak*.64+glint*.36);
+  }
   return col;
 }`;
 
@@ -132,13 +146,19 @@ export function buildWater(cells:Cell[],kind:WaterKind,season:string,bank:VoxelB
         appendTuft(bank,px+dz*u+dx*.04,pz+dx*u+dz*.04,pick(pal.grassAccent,rand()),season);
     }
   });
+  return waterSurface(geo,kind,season);
+}
+
+export function waterSurface(geo:THREE.BufferGeometry,kind:WaterKind,season:string,currentDir=new THREE.Vector2()){
+  const sea=kind==="beach", pond=kind==="pond", stream=kind==="forest"||kind==="town";
+  const winter=season==="winter";
   const time={value:0};
   const colors=sea?[0x7aeed9,0x1fd2ea,0x1c83d3]:stream?[0x77c99f,0x31aab0,0x1c7997]:
     pond?[0x85e2b1,0x38b7a8,0x20758a]:[0x69dfb3,0x21bbc9,0x1c79ae];
   const tint=(hex:number)=>new THREE.Color(hex).lerp(new THREE.Color(0xafddf1),winter ? .37 : 0);
   const mat=new THREE.MeshLambertMaterial();
   mat.onBeforeCompile=shader=>{
-    Object.assign(shader.uniforms,{seconds:time,surf:{value:sea?1:0},stream:{value:stream?1:0},
+    Object.assign(shader.uniforms,{seconds:time,currentDir:{value:currentDir},surf:{value:sea?1:0},stream:{value:stream?1:0},
       reach:{value:sea?12:pond?3:stream?1.95:7},
       shallows:{value:tint(colors[0])},lagoon:{value:tint(colors[1])},channel:{value:tint(colors[2])}});
     shader.vertexShader="attribute float shore; varying vec3 vWater; uniform float seconds; uniform float surf;\n"+shader.vertexShader.replace(
@@ -155,7 +175,7 @@ export function buildWater(cells:Cell[],kind:WaterKind,season:string,bank:VoxelB
 }
 
 /** Faceted ribbons and spray share one mesh. Positive phase moves down the cliff. */
-function buildCascade(x:number,z:number,base:number,top:number){
+export function buildCascade(x:number,z:number,base:number,top:number){
   const vb=new VoxelBuilder(), rand=seededRand(601);
   for(let i=0;i<14;i++){
     const u=x+i*.20;

@@ -1,3 +1,5 @@
+import {wishPool} from "./props/wish-pool.ts";
+import {wonders} from "./town/wonders.ts";
 import {makeReflectionFlower} from "./props/reflection-flower.ts";
 // ============================================================
 // 海湾镇 / 海滩 / 湖区动态 3D 景观系统（WorldDynamicsSystem）
@@ -17,12 +19,13 @@ import { marketStall, type Wares } from "./town/public-space.ts";
 import type { PierFrame } from "./town/renovations.ts";
 
 export interface RenderTownProjectsState {
+  heritage?:ReturnType<typeof import("../../src/core/heritage.ts").heritageList>;
   projects: Array<{ id: string; completed: boolean }>;
   seaTrap?: { unlocked: boolean; level: number; readyCount: number };
   lakeTrapDlc?: { unlocked: boolean; level: number; lakeBeaconDone: boolean; readyCount: number };
   farmAnnexLevel?: number;
   libraryRenovated?: boolean;
-  worldTree?: { stage?: number; level?: number; planted?: boolean };
+  worldTree?: { stage?: number; level?: number; planted?: boolean; canopyVictory?:{souvenir?:string} };
   finnAquaculture?: {
     tier: number;
     underConstruction: boolean;
@@ -167,6 +170,9 @@ export class WorldDynamicsSystem {
   readonly beachGroup = new THREE.Group();
   readonly lakeGroup = new THREE.Group();
   readonly forestGroup = new THREE.Group();
+  readonly mountainGroup = new THREE.Group();
+  private animateLandmarks?: (t:number,night:number)=>void;
+  private lastOfferings:string[]=[];
 
   private lastKey = "";
   private bobItems: THREE.Object3D[] = [];
@@ -177,7 +183,8 @@ export class WorldDynamicsSystem {
   private layers=new Map<string,THREE.Group[]>();
 
   private showProject(layer:THREE.Group){
-    layer.visible=this.completed.has(layer.name);
+    const replacement=layer.userData.replacedBy;
+    layer.visible=replacement ? !this.completed.has(replacement) : this.completed.has(layer.name);
     if(layer.name==="rebuild_lighthouse"){
       const shutter=layer.parent?.getObjectByName("boarded-lantern");
       if(shutter)shutter.visible=!layer.visible;
@@ -195,6 +202,7 @@ export class WorldDynamicsSystem {
   }
   flower?:ReturnType<typeof makeReflectionFlower>;
   private worldTreeMotes: WorldTreeHandle["motes"] = [];
+  private updateCrown?: WorldTreeHandle["updateCrown"];
 
   constructor() {
     this.townGroup.name = "town_dynamics";
@@ -211,6 +219,7 @@ export class WorldDynamicsSystem {
   ): boolean {
     this.lastSync=[projects,calendar,haikInPort,season];
     const done = new Set((projects?.projects ?? []).filter((p) => p.completed).map((p) => p.id));
+    for(const entry of projects?.heritage??[])if(entry.day!==undefined&&!entry.dedication)done.add(entry.id);
     if(projects?.libraryRenovated||done.has("renovate_library"))done.add("rebuild_library");
     const seaTrap = projects?.seaTrap;
     const lakeTrap = projects?.lakeTrapDlc;
@@ -227,12 +236,15 @@ export class WorldDynamicsSystem {
     const festId = calendar?.festival?.id ?? "";
     const festMap = calendar?.festival?.map ?? "";
 
+    const wishes=projects?.heritage?.filter(e=>!e.art)??[];
     const key = JSON.stringify({
+      wishes:wishes.map(e=>[e.id,e.paid,e.materials.map(m=>m.have)]),
       done: [...done].sort(),
       seaTrap: seaTrap ? [seaTrap.level, seaTrap.readyCount > 0] : null,
       lakeTrap: lakeTrap ? [lakeTrap.level, lakeTrap.lakeBeaconDone, lakeTrap.readyCount > 0] : null,
       aqua: aqua ? [aqua.tier, aqua.seaCrateCount > 0, aqua.lakeCrateCount > 0] : null,
       wtStage, planted:projects?.worldTree?.planted,
+      victory:projects?.worldTree?.canopyVictory,
       season,
       haikInPort,
       marketOn,
@@ -248,6 +260,13 @@ export class WorldDynamicsSystem {
     this.flower?.dispose();
     this.flower=undefined;
     this.clearGroup(this.forestGroup);
+    this.clearGroup(this.mountainGroup);
+    const landmarks=wonders(done,this.townGroup,this.beachGroup,this.lakeGroup,this.forestGroup,this.mountainGroup,season);
+    const offerings=wishes.map(e=>[e.paid,...e.materials.map(m=>m.have)].join(":"));
+    const changed=offerings.map((s,i)=>this.lastOfferings[i]!==undefined&&this.lastOfferings[i]!==s);
+    this.lastOfferings=offerings;
+    const spring=wishes.length?wishPool(this.forestGroup,wishes.map(e=>done.has(e.id)),changed):null;
+    this.animateLandmarks=(t,n)=>{landmarks(t,n);spring?.(t)};
     if(projects?.worldTree?.planted){
       this.flower=makeReflectionFlower();
       this.forestGroup.add(this.flower.root);
@@ -259,10 +278,12 @@ export class WorldDynamicsSystem {
     const pier=this.pier;
     const expanded=done.has("rebuild_pier");
     this.worldTreeMotes = [];
+    this.updateCrown=undefined;
 
     // ---------------- 森林中心：世界树（仅在实际播种/解锁后出现，开局默认不显示） ----------------
     if (wtStage !== null && wtStage >= 0) {
-      const wt = buildWorldTreeMesh(wtStage, season);
+      const wt = buildWorldTreeMesh(wtStage, season,projects?.worldTree?.canopyVictory);
+      this.updateCrown=wt.updateCrown;
       wt.group.position.set(35.5, 0, 27.0);
       this.forestGroup.add(wt.group);
       this.worldTreeMotes = wt.motes;
@@ -361,7 +382,9 @@ export class WorldDynamicsSystem {
     return true;
   }
 
-  update(elapsedSec: number): void {
+  update(elapsedSec: number,night=0): void {
+    this.animateLandmarks?.(elapsedSec,night);
+    this.updateCrown?.(elapsedSec,night);
     this.flower?.update(elapsedSec);
     for (let i = 0; i < this.bobItems.length; i++) {
       const obj = this.bobItems[i]!;
@@ -383,6 +406,14 @@ export class WorldDynamicsSystem {
   }
 
   private clearGroup(g: THREE.Group): void {
-    while (g.children.length > 0) g.remove(g.children[0]!);
+    for(const child of g.children){
+      if(child===this.flower?.root)continue;
+      child.traverse(node=>{
+        if(!(node instanceof THREE.Mesh))return;
+        node.geometry.dispose();
+        for(const material of [node.material].flat())material.dispose();
+      });
+    }
+    g.clear();
   }
 }

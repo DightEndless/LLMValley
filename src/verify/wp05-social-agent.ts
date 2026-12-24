@@ -117,6 +117,11 @@ test("fake farmer 社交分支只听指定发言、只回复居民，保留真�
     onTurn: (entry) => turns.push(entry),
   });
   f.ctx.chatOnly = true;
+  const now=f.world.time;
+  for(let i=1;i<=3;i++){
+    const action={type:"craft" as const,startedAt:now+i*15,until:now+(i+1)*15,energyCost:0,desc:`在农舍灶台制作了清蒸蛤蜊（${i}/3）`};
+    f.world.schedule({type:"action_done",bot:f.bot.id,at:action.until,action});
+  }
   f.bot.memory.unshift({ at: f.world.time - 10, text: `我对${f.peer.name}远程说：「明早就能出炉。」`, importance: 6 });
   f.bot.memory.unshift({ at: f.world.time - 10, text: `${f.peer.name} 说：「OLD_HEARD」`, importance: 5 });
   for (let i = 0; i < 7; i++) f.bot.memory.splice(1, 0, { at: f.world.time - 5, text: "更早的农活", importance: 1 });
@@ -128,6 +133,8 @@ test("fake farmer 社交分支只听指定发言、只回复居民，保留真�
   await f.runner(f.bot, f.world, f.plan, f.ctx);
   const prompt = requests[0]!.map((message) => message.content).join("\n");
   assert.match(prompt, /【此前对话】.*OLD_HEARD/);
+  assert.match(prompt,/后续已排定：.*清蒸蛤蜊（1\/3）.*清蒸蛤蜊（3\/3）/);
+  assert.match(prompt,/后续动作尚未完成/);
   assert.match(prompt, /PEER_PUBLIC_BACKGROUND/);
   assert.ok(prompt.includes("明早就能出炉。"));
   assert.equal(prompt.split("今天浇水辛苦了。").length, 2);

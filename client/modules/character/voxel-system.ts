@@ -1,4 +1,5 @@
 import { mascotPose } from "./mascot-motion.ts";
+import { leisureKind, sitsFor } from "./leisure-motion.ts";
 import { lifeKind, roomSpots, nearestSpot, restMesh, heldMeal, biteAt, type RestSpot, type Snack } from "./life-motion.ts";
 import { SocialPlayback, socialPose, type SocialLine } from "./social-motion.ts";
 import { phonePose } from "./phone-motion.ts";
@@ -577,8 +578,8 @@ export class VoxelCharacterSystem {
   private turntableOverride = false;
   private spots = new Map<string, RestSpot[]>();
   private anvils = new Map<string, {x:number;z:number}>();
-  setRoomFurniture(id: string, furniture: Parameters<typeof roomSpots>[0]) {
-    this.spots.set(id, roomSpots(furniture, id === "house"));
+  setRoomFurniture(id: string, furniture: Parameters<typeof roomSpots>[0], upgraded=false) {
+    this.spots.set(id, roomSpots(furniture, id === "house",upgraded));
     const anvil = furniture.find(f => f.type === "anvil");
     if (anvil) this.anvils.set(id, {x:anvil.x+anvil.w/2,z:anvil.y+anvil.h/2});
     else this.anvils.delete(id);
@@ -1156,13 +1157,18 @@ export class VoxelCharacterSystem {
       const scheduledDuty = actor.isNpc && actor.humanRig && !activeStageSpot && !activeTurntable &&
         activeActivityOverride === null && !lifeKind(actor.activity) ? dutyFor(actor.id,actor.activity) : undefined;
       const kind = scheduledDuty ? undefined : activeActivityOverride !== null ? workKind(activeActivityOverride)
+        : step?.target?.startsWith("outing_") ? ((elapsedSec+actor.rhythm*3)%8>5.8?"forage":
+            step.target==="outing_beach"?"till":"mine")
         : step && !actor.isNpc ? workKind(step.type) ?? workKind(tlSample?.workActivity ?? "")
         : workKind(actor.activity);
       const walking = !activeStageSpot && (tlSample ? tlSample.walking || (!tlSample.working && dist > .08) : dist > .09);
       const isWorking = Boolean(kind && !walking);
 
       actor.still = walking || isWorking || actor.activity || step ? 0 : actor.still + dt;
+      const leisure = actor.isNpc || isWorking || activeStageSpot || activeTurntable ? undefined
+        : leisureKind(activeActivityOverride ?? actor.activity, activeActivityOverride ? undefined : step);
       const life = walking || isWorking || activeStageSpot || activeTurntable ? undefined
+        : sitsFor(leisure) ? "sit"
         : lifeKind(activeActivityOverride ?? actor.activity, activeActivityOverride || actor.isNpc ? undefined : step);
       const sleeping = life === "sleep";
       const food = life && life !== "sit" && life !== "sleep" ? life : undefined;
@@ -1177,7 +1183,8 @@ export class VoxelCharacterSystem {
       const slot = actor.home?.slot ?? 0;
       const bed = beds[slot];
       const television=room==="house" && step?.target==="television" && !walking;
-      const chosen = television ? nearestSpot(spots.filter(s=>!s.bed&&s.yaw===Math.PI&&s.x>=6&&s.x<=9),occupied,false,actor.currX,actor.currZ,3)
+      const byWindow=room==="house" && (leisure==="window" || leisure==="rain");
+      const chosen = byWindow ? undefined : television ? nearestSpot(spots.filter(s=>!s.bed&&s.yaw===Math.PI&&s.x>=6&&s.x<=9),occupied,false,actor.currX,actor.currZ,3)
         : shared ? bed && !occupied.has(bed) ? bed : undefined
         : life || waiting ? nearestSpot(spots, occupied, sleeping, actor.currX, actor.currZ,
         sleeping ? 3.65 : waiting ? 1.14 : 1.85) : undefined;
@@ -1200,6 +1207,9 @@ export class VoxelCharacterSystem {
         separationInputs.push({ id: actor.id, x, z });
       } else actor.root.position.set(x, 0, z);
       if (spot) actor.targetYaw = spot.yaw;
+      else if (!walking && byWindow) actor.targetYaw=actor.currX<3 ? Math.atan2(-actor.currX,3.84-actor.currZ) : Math.PI;
+      else if (!walking && room==="beach" && leisure==="sea") actor.targetYaw=0;
+      else if (!walking && leisure==="sunset") actor.targetYaw=-Math.PI/2;
       if (forge) actor.targetYaw = .42;
       // An upward-facing workstation otherwise hides both hands behind the head.
       if (scheduledDuty && !walking && Math.abs(actor.targetYaw)>Math.PI/2) {
@@ -1305,7 +1315,7 @@ export class VoxelCharacterSystem {
       // A queued walk must not borrow the next field action's tool.
       if (walking && actor.mascotRig) actor.walkPhase += Math.min(moved * 8.5, dt * 12);
       const mealId = food && step?.type === "eat" ? step.itemId : undefined;
-      const toolKey = kind ?? mealId ?? food ?? "";
+      const toolKey = step?.target==="outing_forest" && kind==="mine" ? "探林" : kind ?? mealId ?? food ?? "";
       if (actor.toolKey !== toolKey) actor.workStart = elapsedSec;
       this.syncActorTool(actor, toolKey, kind, food, mealId);
       const delay = actor.isNpc ? .32 + actor.rhythm*.12 : 0;
@@ -1386,9 +1396,12 @@ export class VoxelCharacterSystem {
           rig.torsoGroup.rotation.y -= .43 * THREE.MathUtils.smoothstep(Math.min(p,1-p),0,.24);
         }
         phonePose(rig, calling ? callTurn : undefined, actor.appearance);
+        const close = leisure && !calling && !interacting && (!walking || leisure === "stroll")
+          ? actor.motion.leisure(leisure,elapsedSec+actor.rhythm,seat) : 0;
+        const lid = Math.max(close,blinkProgress);
         if (rig.eyelidGroup) {
-          rig.eyelidGroup.visible = sleeping || blinkProgress > .02;
-          rig.eyelidGroup.scale.y = sleeping ? 1 : Math.max(.05, blinkProgress);
+          rig.eyelidGroup.visible = sleeping || lid > .02;
+          rig.eyelidGroup.scale.y = sleeping ? 1 : Math.max(.05, lid);
         }
         rig.emotionAnchor.position.y = 11.8 + Math.sin(elapsedSec*3.6)*.65;
       } else if (actor.mascotRig) {
@@ -1484,7 +1497,7 @@ export class VoxelCharacterSystem {
     disposeGroup(anchor);
     if (food) anchor.add(heldMeal(food, mealId));
     if (!kind) return;
-    const tool = createVoxelTool(labels[kind], actor.appearance.voxelStyle ?? "outline", true);
+    const tool = createVoxelTool(key==="探林"?key:labels[kind], actor.appearance.voxelStyle ?? "outline", true);
     if (tool) {
       // The rod passes beside the head when casting, not through the hair.
       if (actor.humanRig && kind === "fish") tool.rotation.z = -.28;

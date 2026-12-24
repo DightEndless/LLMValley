@@ -1,5 +1,5 @@
 import type { Bot, Item } from "../types.ts";
-import { addToBag } from "./inventory.ts";
+import { addToBag, bagUsage } from "./inventory.ts";
 import { enqueueMail } from "./mailbox.ts";
 import type { GameWorld } from "./world.ts";
 
@@ -16,7 +16,13 @@ export function deliverLoot(world: GameWorld, bot: Bot, items: readonly Item[], 
   const bagged: Item[] = [];
   const pending: Item[] = [];
   for (const item of items) {
-    (addToBag(bot, item) ? bagged : pending).push({ ...item });
+    if(addToBag(bot,item)){bagged.push({...item});continue;}
+    const used=bagUsage([...bot.bag,{...item,count:0}],bot.materialPouch).pouch.get(item.id);
+    const n=used===undefined?0:Math.min(item.count,20-used);
+    if(n>0&&addToBag(bot,{...item,count:n})){
+      bagged.push({...item,count:n});
+      pending.push({...item,count:item.count-n});
+    }else pending.push({...item});
   }
   const label = (item: Item) => `${item.name}×${item.count}`;
   const message = pending.length

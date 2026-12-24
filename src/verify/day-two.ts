@@ -72,6 +72,35 @@ test("满轮的旧档按名字传话会开新话题，指定旧话题则拒绝",
   assert.ok(talk?.kind==="talk" && talk.threadId!=="old" && talk.replyAt===undefined);
 });
 
+test("同刻双人和三人：未浇田不应串行等待整轮模型请求",async()=>{
+  for(const count of [2,3]) for(const dry of [false,true]){
+    const data=makeWorld({botPersona:persona});
+    data.queue=[];
+    for(let i=2;i<=count;i++) data.bots.set("bot_"+i,makeBot({id:"bot_"+i,persona:{...persona,name:"测试"+i}}));
+    data.farm.plots=[{id:"field",map:"farm",area:"free",x:5,y:5,tilled:true,wateredToday:!dry,
+      crop:{id:"parsnip",plantedAt:0,stage:1,daysWatered:1}}];
+    const starts:number[]=[];
+    let active=0,peak=0;
+    const w=new GameWorld(data,{agent:async()=>{
+      starts.push(Math.round(performance.now()-start));
+      peak=Math.max(peak,++active);
+      await new Promise(resolve=>setTimeout(resolve,600));
+      active--;
+      return {nextWakeIn:60};
+    }});
+    for(const b of w.bots.values()){
+      b.position={map:"farm",x:22,y:12};
+      w.schedule({type:"wakeup",bot:b.id,at:w.time});
+    }
+    const start=performance.now();
+    await w.step();
+    console.log({count,dry,starts,elapsed:Math.round(performance.now()-start),peak});
+    assert.equal(starts.length,count);
+    assert.equal(peak,count);
+    assert.equal(active,0);
+  }
+});
+
 test("最后一块地排完即可并行，时钟仍等两人决策结束",async()=>{
   const data=makeWorld({botPersona:persona});
   data.queue=[];

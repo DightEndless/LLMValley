@@ -1,5 +1,6 @@
 import { catalogItem, resourceItem } from "../data/items.ts";
 import { miningCombatBonus, miningYieldMultiplier } from "./research.ts";
+import { pickaxeSpec, toolLevel } from "./tool-levels.ts";
 import { activeBotBuffs, findCulinaryRecipe, tryConsumeReviveElixir } from "./culinary.ts";
 import type {
   Bot,
@@ -366,7 +367,15 @@ export const MINE_MONSTERS: readonly MineMonsterDef[] = [
   },
 ];
 
+export function adventureDamage(stats:PlayerCombatStats, damage:number,boss:boolean){
+  const amount=damage*(stats.outgoing??1)*(boss && stats.breaker?1.15:1);
+  return Math.round(amount);
+}
 export interface PlayerCombatStats {
+  outgoing?:number;
+  incoming?:number;
+  breaker?:boolean;
+  style?: "双刃"|"战锤"|"长枪"|"旧长枪";
   atk: number;
   def: number;
   agi: number;
@@ -426,6 +435,9 @@ export function botCombatStats(
     def,
     agi,
     res,
+    incoming:bot.research?.adventure.level?0.95:1,
+    outgoing:bot.research?.adventure.spec==="slayer"?1.10:(bot.research?.adventure.level??0)>=2?1.05:1,
+    breaker:bot.research?.adventure.mastery==="breaker",
     healOnWin: miningBonus.healOnWin + treeHeal + buffs.totals.healOnWin,
     mineShield: buffs.totals.mineShield,
     skills,
@@ -474,26 +486,89 @@ export function rollFloorMonsters(floor: number, day: number, botId: string): Mi
   return [first, second];
 }
 
+export function armedCombatStats(b:Bot,day:number,stage:number,weapon:import("../types.ts").MineWeapon){
+  const stats=botCombatStats(b,day,stage);
+  if(!b.gear?.weaponLevel){
+    stats.atk+=weapon==="长剑"?2:weapon==="战锤"?4:1;
+    stats.agi+=weapon==="双刃"?2:weapon==="长枪"?1:weapon==="战锤"?-2:0;
+    if(weapon==="长枪")stats.style="旧长枪";
+  }else if(weapon!=="长剑"){
+    stats.style=weapon;
+    stats.skills=stats.skills.filter(s=>s!=="破甲斩"&&s!=="连击");
+    if(weapon==="双刃"){
+      stats.agi+=3;
+      stats.skills.push("连击");
+    }
+    if(weapon==="战锤")stats.agi-=3;
+  }
+  return stats;
+}
+
+export function strikeDamage(stats:PlayerCombatStats,def:number,round:number){
+  const armor=stats.style==="战锤"?Math.floor(def*.45):def;
+  const scale=stats.style==="双刃"?.95:stats.style==="长枪"?(round===1?1.6:.95):stats.style==="旧长枪"&&round===1?1.3:1;
+  return Math.max(1,Math.round((stats.atk-armor)*scale));
+}
+export function encounterTraits(id:string|undefined,log:string[]){
+  let last=0, shell=20, spores=false, exposed=false;
+  return {
+    first:(round:number,normal:boolean)=>id==="sun_hawk"&&round===1?false:normal,
+    incoming(round:number,damage:number){
+      if(id==="hollow_doll"){
+        if(exposed){exposed=false;log.push("木偶露出的空心被击中。");return damage+10;}
+        if(shell>0){
+          const blocked=Math.min(shell,damage);
+          shell-=blocked;
+          exposed=shell===0;
+          log.push(exposed?"木偶的空壳裂开了。":"木壳挡住了攻击。");
+          return damage-blocked;
+        }
+      }
+      if(last!==round){
+        last=round;
+        if(id==="lantern_cap"){spores=true;log.push("灯笼菌团抖出一蓬孢雾。");}
+        if(id==="prism_butterfly"&&round%2===1){log.push("蝶翼折光，挡下部分攻击。");return Math.max(0,damage-12);}
+      }
+      return damage;
+    },
+    outgoing(round:number){
+      if(spores){spores=false;return 3;}
+      if(round===1){
+        if(id==="sun_hawk")log.push("逐日白隼追日俯冲，抢先出击。");
+        if(id==="twig_mantis")log.push("枯枝螳螂挥出折枝快斩。");
+        if(id==="cloud_wool")log.push("云绵兽裹着厚云推挤过来。");
+      }
+      return 0;
+    },
+  };
+}
+
 export function simulateTowerBattle(
   stats: PlayerCombatStats,
   startHp: number,
-  monster: Pick<MineMonsterDef, "name" | "isBoss" | "hp" | "atk" | "def" | "agi" | "damageType">,
-): { won: boolean; rounds: number; hpLost: number; hpAfter: number; skillsTriggered: string[] } {
+  monster: Pick<MineMonsterDef, "name" | "isBoss" | "hp" | "atk" | "def" | "agi" | "damageType"> & {id?:string},
+  actor?:string,
+): { won: boolean; rounds: number; hpLost: number; hpAfter: number; skillsTriggered: string[]; roundLog?:string[] } {
+  const roundLog:string[]=[];
   let playerHp = startHp;
   let monsterHp = monster.hp;
   let rounds = 0;
   const triggered = new Set<string>();
   const playerFirst = stats.agi >= monster.agi;
+  const traits=encounterTraits(monster.id,roundLog);
   const hasArmorBreak = stats.skills.includes("破甲斩");
   const hasBarrier = stats.skills.includes("护戒壁垒");
-  const hasDoubleStrike = stats.skills.includes("连击") && stats.agi >= monster.agi + 3;
+  const hasDoubleStrike = stats.skills.includes("连击") && stats.agi >= monster.agi + (stats.style==="双刃"?1:3);
   const hasHeal = stats.skills.includes("石英回春");
   const hasRootDrain = stats.skills.includes("根系汲取");
   const hasHeartStrike = stats.skills.includes("树心重击");
   const hasCanopyBlessing = stats.skills.includes("穹顶辉佑");
+  const hasGaleFollowUp = stats.skills.includes("疾风追击");
+  const hasThunderBreak = stats.skills.includes("雷鸣破势");
+  const hasThornCounter = stats.skills.includes("荆棘反刺");
 
   const playerStrike = (round: number) => {
-    let dmg = Math.max(1, stats.atk - monster.def);
+    let dmg = strikeDamage(stats,monster.def,round);
     if (hasArmorBreak && round % 2 === 0) {
       dmg += Math.max(3, Math.floor(stats.atk * 0.35));
       triggered.add("破甲斩");
@@ -506,17 +581,33 @@ export function simulateTowerBattle(
       dmg += Math.max(5, Math.floor(stats.atk * 0.5));
       triggered.add("树心重击");
     }
-    monsterHp -= dmg;
+    if (hasGaleFollowUp && round % 3 === 0) {
+      dmg += Math.max(2, Math.floor(dmg * 0.35));
+      triggered.add("疾风追击");
+    }
+    if (hasThunderBreak && round === 2) {
+      dmg += Math.max(4, Math.floor(stats.atk * 0.5));
+      triggered.add("雷鸣破势");
+    }
+    monsterHp -= adventureDamage(stats,traits.incoming(round,dmg),monster.isBoss);
+    if(actor){
+      const moves=[hasArmorBreak&&round%2===0?"破甲斩":"",hasDoubleStrike&&round%2===1?"连击":"",hasHeartStrike&&round%3===0?"树心重击":""].filter(Boolean);
+      if (hasGaleFollowUp && round % 3 === 0) moves.push("疾风追击");
+      if (hasThunderBreak && round === 2) moves.push("雷鸣破势");
+      roundLog.push("第"+round+"回合："+actor+(moves.length?"使出"+moves.join("、")+"，击中":"攻击")+monster.name+(monsterHp<=0?"，将其击倒":"")+"。");
+    }
   };
 
   let shieldLeft = Math.max(0, stats.mineShield ?? 0);
 
   const monsterStrike = (round: number) => {
+    const shieldBefore=shieldLeft;
     const mitigation = monster.damageType === "elemental" ? stats.res : stats.def;
-    let dmg = Math.max(1, monster.atk - mitigation);
+    let dmg = Math.max(1, monster.atk - mitigation)+traits.outgoing(round);
     if (monster.isBoss && round % 3 === 0) {
       dmg += 3;
     }
+    if(stats.style==="长枪"&&round===1)dmg=Math.max(1,Math.round(dmg*.8));
     if (hasBarrier && round === 1) {
       const mult = hasCanopyBlessing ? 0.85 : 0.45;
       const blocked = Math.max(3, Math.floor(mitigation * mult));
@@ -530,22 +621,31 @@ export function simulateTowerBattle(
       dmg -= absorbed;
       triggered.add("热泉护盾");
     }
-    playerHp -= dmg;
+    playerHp -= Math.round(dmg*(stats.incoming??1));
+    if (hasThornCounter && playerHp > 0 && monsterHp > 0) {
+      const reflected = Math.max(1, Math.floor(stats.def * 0.3));
+      monsterHp -= reflected;
+      triggered.add("荆棘反刺");
+    }
+    if(actor)roundLog.push("第"+round+"回合："+monster.name+(monster.isBoss&&round%3===0?"发动震击，击中":"攻击")+actor+
+      (hasBarrier&&round===1?"，护戒壁垒挡下部分攻击":"")+(shieldBefore>shieldLeft?"，热泉护盾吸收冲击":"")+
+      (hasThornCounter&&playerHp>0?(monsterHp<=0?"，荆棘反刺将其击倒":"，荆棘反刺回敬"):"")+(playerHp<=0?"，"+actor+"倒下了":"")+"。");
     if (hasRootDrain && playerHp > 0 && playerHp < startHp) {
       playerHp = Math.min(startHp, playerHp + 2);
+      if(actor)roundLog.push("第"+round+"回合："+actor+"触发根系汲取。");
       triggered.add("根系汲取");
     }
   };
 
   while (playerHp > 0 && monsterHp > 0 && rounds < 30) {
     rounds++;
-    if (playerFirst) {
+    if (traits.first(rounds,playerFirst)) {
       playerStrike(rounds);
       if (monsterHp <= 0) break;
       monsterStrike(rounds);
     } else {
       monsterStrike(rounds);
-      if (playerHp <= 0) break;
+      if (playerHp <= 0 || monsterHp <= 0) break;
       playerStrike(rounds);
     }
   }
@@ -560,7 +660,10 @@ export function simulateTowerBattle(
     triggered.add("地窟疗愈");
   }
   const hpAfter = Math.max(0, playerHp);
+  if(actor&& !won)roundLog.push(actor+"撤退。");
+  if(actor)for(const skill of ["石英回春","地窟疗愈"])if(triggered.has(skill))roundLog.push("战后："+actor+"触发"+skill+"。");
   return {
+    ...(actor?{roundLog}:{}),
     won,
     rounds,
     hpLost: Math.max(0, startHp - hpAfter),
@@ -577,7 +680,7 @@ export interface MineDelveResolution {
 }
 
 export function resolveMineDelve(
-  bot: Pick<Bot, "id" | "gear" | "maxMineFloor" | "combatBuff" | "hp" | "research"> & Partial<Pick<Bot, "bag" | "foodBuff" | "drinkBuff" | "medicineBuff">>,
+  bot: Pick<Bot, "id" | "gear" | "maxMineFloor" | "combatBuff" | "hp" | "research"> & Partial<Pick<Bot, "bag" | "tools" | "foodBuff" | "drinkBuff" | "medicineBuff">>,
   floor: number,
   day: number,
   time: number,
@@ -660,7 +763,7 @@ export function resolveMineDelve(
   let droppedStrangeSeed = false;
 
   if (victory) {
-    const yieldMult = miningYieldMultiplier(bot);
+    const yieldMult = miningYieldMultiplier(bot) * pickaxeSpec(toolLevel(bot, "pickaxe")).delveLootMult;
     for (const entry of def.loot) {
       const count = yieldMult > 1 ? Math.ceil(entry.count * yieldMult) : entry.count;
       lootItems.push(resourceItem(entry.id, count).item);
@@ -716,7 +819,7 @@ export function resolveMineDelve(
 }
 
 export function previewMineFloor(
-  bot: Pick<Bot, "id" | "gear" | "maxMineFloor" | "combatBuff" | "hp" | "research"> & Partial<Pick<Bot, "foodBuff" | "drinkBuff" | "medicineBuff">>,
+  bot: Pick<Bot, "id" | "gear" | "maxMineFloor" | "combatBuff" | "hp" | "research"> & Partial<Pick<Bot, "tools" | "foodBuff" | "drinkBuff" | "medicineBuff">>,
   floor: number,
   day: number,
   worldTreeStage = 0,

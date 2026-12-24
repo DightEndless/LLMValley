@@ -15,6 +15,7 @@ export class FarmCameraController {
   /** 默认观察焦点（可随当前场景农场/城镇动态切换） */
   private readonly homeTarget = new THREE.Vector3(25.5, 0, 20.5);
   private homeZoomScale = 1.0;
+  private mineFrame = false;
   private roomSize?: { width: number; depth: number };
   private bounds = { minX: 8, maxX: 42, minZ: 6, maxZ: 34 };
   private target = new THREE.Vector3(25.5, 0, 20.5);
@@ -43,6 +44,7 @@ export class FarmCameraController {
 
   preserveFrameZoom = false;
   onManualPan?: () => void;
+  expeditionBounds?:{minX:number;maxX:number;minZ:number;maxZ:number};
   followAt(x: number, z: number): void {
     if (this.dragging) return;
     this.desiredTarget.set(x, 0, z);
@@ -84,6 +86,7 @@ export class FarmCameraController {
     }
     const aspect = Math.max(0.5, this.domElement.clientWidth / Math.max(1, this.domElement.clientHeight));
     const base = aspect >= 1.65 ? 1.24 : aspect >= 1.3 ? 1.38 : 1.56;
+    if(this.mineFrame) return Math.max(.437 * (this.camera.aspect >= 1.65 ? 1.24 : this.camera.aspect >= 1.3 ? 1.38 : 1.56), .502 / this.camera.aspect);
     return base * this.homeZoomScale;
   }
 
@@ -94,11 +97,12 @@ export class FarmCameraController {
   }
 
   /** 切换场景（农场 / 户外蓝图 / 室内剖面房间）时更新全貌中心与平移边界 */
-  setSceneFrame(cx: number, cz: number, zoomScale: number | "cutaway" = 1.0, mapW = 50, mapH = 40): void {
+  setSceneFrame(cx: number, cz: number, zoomScale: number | "cutaway" | "mine" = 1.0, mapW = 50, mapH = 40): void {
+    this.mineFrame = zoomScale === "mine";
     this.roomSize = zoomScale === "cutaway" ? { width: mapW, depth: mapH } : undefined;
     const savedZoom = this.desiredZoom;
     this.homeTarget.set(cx, 0, cz);
-    this.homeZoomScale = zoomScale === "cutaway" ? 1 : zoomScale;
+    this.homeZoomScale = typeof zoomScale === "number" ? zoomScale : 1;
     const marginX = Math.min(4, mapW * 0.18);
     const marginZ = Math.min(4, mapH * 0.18);
     this.bounds = {
@@ -165,7 +169,7 @@ export class FarmCameraController {
   }
 
   resize(): void {
-    const fittingRoom = this.roomSize && this.desiredZoom === this.computeHomeZoom();
+    const fittingRoom = (this.roomSize || this.mineFrame) && this.desiredZoom === this.computeHomeZoom();
     const w = Math.max(1, this.domElement.clientWidth);
     const h = Math.max(1, this.domElement.clientHeight);
     this.camera.aspect = w / h;
@@ -232,7 +236,7 @@ export class FarmCameraController {
       if (Math.hypot(dx, dy) > 3) {
         this.dragMoved = true;
       }
-      if (!this.panCancelledFollow && Math.hypot(e.clientX - this.dragStartX, e.clientY - this.dragStartY) >= 120) {
+      if (!this.panCancelledFollow && Math.hypot(e.clientX - this.dragStartX, e.clientY - this.dragStartY) >= (this.mineFrame?6:120)) {
         this.panCancelledFollow = true;
         this.onManualPan?.();
       }
@@ -241,15 +245,16 @@ export class FarmCameraController {
 
       // 拖拽灵敏度随缩放自适应
       const panSpeed = 0.048 * this.zoom;
+      const limits=this.mineFrame&&this.expeditionBounds||this.bounds;
       this.desiredTarget.x = THREE.MathUtils.clamp(
         this.desiredTarget.x - dx * panSpeed,
-        this.bounds.minX,
-        this.bounds.maxX,
+        limits.minX,
+        limits.maxX,
       );
       this.desiredTarget.z = THREE.MathUtils.clamp(
         this.desiredTarget.z - dy * panSpeed * 1.35,
-        this.bounds.minZ,
-        this.bounds.maxZ,
+        limits.minZ,
+        limits.maxZ,
       );
     });
 

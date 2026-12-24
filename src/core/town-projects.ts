@@ -1,3 +1,4 @@
+import { trained } from "./talent-effects.ts";
 import { FISH, fishItem } from "../data/fish.ts";
 import { cheapestSeedPrice, crops } from "../data/game-data.ts";
 import { catalogItem, itemStack } from "../data/items.ts";
@@ -259,7 +260,10 @@ export function normalizeTownProjectsState(raw: unknown): TownProjectsState {
     : [];
   return {
     projects,
+    ...(Number.isSafeInteger(r.springDay)?{springDay:r.springDay}:{}),
+    ...(r.heritage?{heritage:structuredClone(r.heritage)}:{}),
     discoveredProjects,
+    trapCarry: {sea:r.trapCarry?.sea??0,lake:r.trapCarry?.lake??0},
     seaTrapLevel: typeof r.seaTrapLevel === "number" && r.seaTrapLevel >= 0 ? Math.floor(r.seaTrapLevel) : 0,
     seaTrapCatch: Array.isArray(r.seaTrapCatch) ? r.seaTrapCatch.map((i) => ({ ...i })) : [],
     freshwaterBlueprintDone: Boolean(r.freshwaterBlueprintDone),
@@ -277,6 +281,7 @@ export function normalizeTownProjectsState(raw: unknown): TownProjectsState {
       : {}),
     libraryAppraisals: Array.isArray(r.libraryAppraisals) ? r.libraryAppraisals.filter((k) => typeof k === "string") : [],
     ...(r.finnAquaculture ? { finnAquaculture: normalizeAquacultureState(r.finnAquaculture) } : {}),
+    ...(r.strangeSeedIssued === true ? { strangeSeedIssued:true } : {}),
     ...(r.worldTree ? { worldTree: normalizeWorldTreeState(r.worldTree) } : {}),
     ...(r.farmGreenhouse ? { farmGreenhouse: normalizeFarmGreenhouseState(r.farmGreenhouse) } : {}),
   };
@@ -392,14 +397,37 @@ export function trapDailyCatchCount(level: number): number {
   return level <= 0 ? 0 : 1 + level;
 }
 
-function addTrapCatch(bucket: Item[], item: Item): number {
+export function trapCapacity(level:number){
+  // Two mornings at maximum trained yield, retaining the original early storage.
+  return Math.max(TRAP_STORAGE_CAP,2*(trapDailyCatchCount(level)+Math.floor(level/2)+Math.ceil(level/5)));
+}
+
+function addTrapCatch(bucket: Item[], item: Item, level:number): number {
+  const cap=trapCapacity(level);
   const total = bucket.reduce((sum, entry) => sum + entry.count, 0);
-  if (total >= TRAP_STORAGE_CAP) return 0;
-  const add = Math.min(item.count, TRAP_STORAGE_CAP - total);
+  if (total >= cap) return 0;
+  const add = Math.min(item.count, cap - total);
   const existing = bucket.find((entry) => entry.id === item.id);
   if (existing) existing.count += add;
   else bucket.push({ ...item, count: add });
   return add;
+}
+
+function dailyTrap(state:TownProjectsState,world:{bots?: World["bots"]},key:"sea"|"lake",commit=false){
+  const level=key==="sea"?state.seaTrapLevel:state.lakeTrapLevel;
+  const base=trapDailyCatchCount(level)+(world.bots?trapBonusCount({bots:world.bots},level):0);
+  if(!trained(world,"fishing","catch"))return base;
+  const total=(state.trapCarry?.[key]??0)+level;
+  if(commit)(state.trapCarry??={sea:0,lake:0})[key]=total%5;
+  return base+Math.floor(total/5);
+}
+
+export function trapForecast(state:TownProjectsState,world:{bots?:World["bots"]},key:"sea"|"lake"){
+  const level=key==="sea"?state.seaTrapLevel:state.lakeTrapLevel;
+  const ready=(key==="sea"?state.seaTrapCatch:state.lakeTrapCatch).reduce((sum,i)=>sum+i.count,0);
+  const capacity=trapCapacity(level);
+  const daily=level>0?dailyTrap(state,world,key):0;
+  return {daily,capacity,next:Math.min(daily,Math.max(0,capacity-ready))};
 }
 
 export function tickFishTrapsAtDawn(world: {
@@ -420,23 +448,21 @@ export function tickFishTrapsAtDawn(world: {
 
   if (state.seaTrapLevel >= 1) {
     const pool = FISH.filter((f) => f.water === "beach" && (!f.seasons || f.seasons.includes(world.season)));
-    const bonus = world.bots ? trapBonusCount({ bots: world.bots }, state.seaTrapLevel) : 0;
-    const count = trapDailyCatchCount(state.seaTrapLevel) + bonus;
+    const count = dailyTrap(state,world,"sea",true);
     for (let i = 0; i < count && pool.length > 0; i++) {
       const fish = pool[(world.day + i) % pool.length]!;
       const item = fishStar > 0 ? { ...fishItem(fish), quality: fishStar } : fishItem(fish);
-      if (addTrapCatch(state.seaTrapCatch, item) > 0) seaCaught.push(fish.name);
+      if (addTrapCatch(state.seaTrapCatch, item,state.seaTrapLevel) > 0) seaCaught.push(fish.name);
     }
   }
 
   if (state.lakeTrapLevel >= 1) {
     const pool = FISH.filter((f) => f.water === "lake" && (!f.seasons || f.seasons.includes(world.season)));
-    const bonus = world.bots ? trapBonusCount({ bots: world.bots }, state.lakeTrapLevel) : 0;
-    const count = trapDailyCatchCount(state.lakeTrapLevel) + bonus;
+    const count = dailyTrap(state,world,"lake",true);
     for (let i = 0; i < count && pool.length > 0; i++) {
       const fish = pool[(world.day * 3 + i) % pool.length]!;
       const item = fishStar > 0 ? { ...fishItem(fish), quality: fishStar } : fishItem(fish);
-      if (addTrapCatch(state.lakeTrapCatch, item) > 0) lakeCaught.push(fish.name);
+      if (addTrapCatch(state.lakeTrapCatch, item,state.lakeTrapLevel) > 0) lakeCaught.push(fish.name);
     }
   }
 
@@ -529,7 +555,7 @@ export function buildAnnexPlotsForTier(tier: AnnexDeedTier): Plot[] {
   return plots;
 }
 
-export function townProjectsSummary(world: Pick<World, "townProjects">) {
+export function townProjectsSummary(world: Pick<World, "townProjects"> & Partial<Pick<World,"bots">>) {
   const state = ensureTownProjects(world);
   return {
     projects: TOWN_PROJECTS.map((def) => {
@@ -575,7 +601,7 @@ export function townProjectsSummary(world: Pick<World, "townProjects">) {
     seaTrap: {
       unlocked: state.seaTrapLevel >= 1,
       level: state.seaTrapLevel,
-      dailyCatch: trapDailyCatchCount(state.seaTrapLevel),
+      dailyCatch: dailyTrap(state,world,"sea"),
       readyCount: state.seaTrapCatch.reduce((s, i) => s + i.count, 0),
     },
     lakeTrapDlc: {
@@ -584,7 +610,7 @@ export function townProjectsSummary(world: Pick<World, "townProjects">) {
       lakeBeaconDone: state.lakeBeaconDone,
       unlocked: state.lakeTrapLevel >= 1,
       level: state.lakeTrapLevel,
-      dailyCatch: trapDailyCatchCount(state.lakeTrapLevel),
+      dailyCatch: dailyTrap(state,world,"lake"),
       readyCount: state.lakeTrapCatch.reduce((s, i) => s + i.count, 0),
     },
     farmAnnexLevel: state.farmAnnexLevel,
