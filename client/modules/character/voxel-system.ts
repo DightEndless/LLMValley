@@ -760,12 +760,13 @@ export class VoxelCharacterSystem {
     return target?.id === actor.id;
   }
 
+  expeditionIds=new Set<string>();
   private isActorVisibleInCurrentView(actor: VoxelActor): boolean {
     // 角色工坊打开并在试衣位预览该角色时，临时在当前视图中显示它
     if (this.stageSpotOverride && this.isPreviewTarget(actor)) {
       return true;
     }
-    return isMapVisibleInView(actor.effectiveMap, this.viewMode);
+    return (actor.isNpc||!this.expeditionIds.has(actor.id)) && isMapVisibleInView(actor.effectiveMap, this.viewMode);
   }
 
   private refreshAllVisibility(): void {

@@ -36,6 +36,7 @@ import { botHousing, TOWN_PROJECT_AUTHOR } from "../data/town-life.ts";
 import { landmarkCatalog, noticeRequirements } from "../core/town-life.ts";
 import { RESOURCE_NODES } from "../data/uplands.ts";
 import { cropById, itemDisplayName } from "../data/game-data.ts";
+import { harvestForecast } from "../core/crop-forecast.ts";
 import { ensureWorldTree } from "../core/world-tree.ts";
 import { dreamBlessings, dreamOptions } from "../core/tree-dream.ts";
 
@@ -48,7 +49,7 @@ export interface RenderPlot {
   tilled: boolean;
   watered: boolean;
   fertilizer?: string;
-  crop?: { id: string; name?: string; stage: number; ready: boolean };
+  crop?: { id: string; name?: string; stage: number; ready: boolean; forecast?:string };
 }
 
 export interface RenderBot {
@@ -73,7 +74,7 @@ export interface RenderBot {
   relationships: Array<{ id: string; name: string; affinity: number; familiarity: number; lastMetAt?: number }>;
   speech?: { at: number; text: string; toName: string };
   activity: string;
-  bag: Array<{ id: string; name: string; count: number; kind: string; quality?: number }>;
+  bag: Array<{ id: string; name: string; count: number; kind: string; quality?: number; subtotal?: number; nonSellable?: boolean }>;
   bagCapacity: number;
   bagSlots?:number;
   growth?: Array<Pick<import("../core/growth.ts").Moment,"day"|"kind"|"topic"|"text"|"end">>;
@@ -313,7 +314,8 @@ export function toRenderWorld(world: GameWorld): RenderWorld {
     };
     if (p.crop) {
       const ready = p.crop.stage >= 4;
-      base.crop = { id: p.crop.id, name: cropById(p.crop.id)?.name, stage: p.crop.stage, ready };
+      base.crop = { id: p.crop.id, name: cropById(p.crop.id)?.name, stage: p.crop.stage, ready,
+        forecast: ready ? undefined : harvestForecast(world,p.crop.id,p) };
     }
     return base;
   });
@@ -571,7 +573,7 @@ export function toRenderWorld(world: GameWorld): RenderWorld {
     ]},
     automation: automationSummary(world),
     publicTreasury: publicTreasuryBalance(world),
-    publicLedger: (world.farm.publicLedger ?? []).slice(-15).map((entry) => ({ ...entry })),
+    publicLedger: (world.farm.publicLedger ?? []).filter((r,i,rows)=>r.day===world.day || i>=rows.length-15).map(entry=>({...entry})),
     shippingBin: resources.storage.map((item) => ({
       id: item.id,
       name: itemDisplayName(item),
@@ -584,6 +586,8 @@ export function toRenderWorld(world: GameWorld): RenderWorld {
     })),
     ...(world.farm.lastShippingReport ? { lastShippingReport: world.farm.lastShippingReport } : {}),
     townLife: { threads: world.townLife.threads, notices: world.townLife.notices,
+      walletLedger: world.townLife.walletLedger?.filter(entry => entry.day === world.day),
+      goldReceipts: world.townLife.goldReceipts?.filter(r => !r.error).slice(-40),
       completedNotices: world.townLife.completedNotices, landmarks: landmarkCatalog,
       sharedActivities: sharedActivitiesFor(world), residentGifts: structuredClone(world.townLife.residentGifts ?? []),
       relationshipFacts: structuredClone(world.townLife.relationshipFacts ?? []) },

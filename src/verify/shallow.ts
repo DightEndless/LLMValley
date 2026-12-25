@@ -457,6 +457,26 @@ function setup(openMineSession?: OpenMineSession) {
   return { w, b, z, step };
 }
 import { ensureBotResearch } from "../core/research.ts";
+for (const [site,metal] of [["copper","铜"],["ice","铁"],["gold","金"]] as const) {
+  test("个人路线只展示已发现矿脉，采空、补充和改道："+metal,()=>{
+    const {b,z,step}=setup();
+    step("enter");
+    const notes=()=>survey(z,b).个人路线.join("；");
+    const hidden = notes();
+    const room=z.rooms[site]!;
+    assert.ok(room.capacity>0);
+    z.miners[b.id]!.seen.push(site);
+    room.fifths=0;
+    const location=survey(z,b).个人路线.find(line=>line.includes(metal+"矿余0/"))!.split("：")[0]!;
+    assert.ok(!hidden.includes(location));
+    assert.match(notes(),new RegExp(metal+"矿余0/"));
+    advanceShallow(z,2,1);
+    assert.match(notes(),new RegExp(metal+"矿余"+Math.floor(room.capacity/5)+"/"));
+    advanceShallow(z,15,1);
+    assert.ok(!notes().includes(location));
+  });
+}
+
 test("勘察共享快照、富矿不可重领，五日刷新",()=>{
   const {b,z,step}=setup();
   ensureBotResearch(b).mining={level:5,xp:2000,spec:"ore_prospector",mastery:"vein"};
@@ -1291,6 +1311,57 @@ test("实时暗河：通桥后双向连线，往返入口相反",()=>{
     assert.ok(!settle(z,b,{choice,revision,cycle:z.start},500).error);
     assert.equal(room(choice).people[0]?.arrival,choice==="west"?-1:1);
   }
+});
+
+test("首次自选长枪，重复领取无效，三连采分段结算",async()=>{
+  const {w,b,z,step}=setup();
+  w.queue=[];
+  const enter={cycle:1,revision:0,choice:"enter",weapon:"长枪" as const};
+  assert.ok(settle(z,b,enter,w.time).summary);
+  const m=z.miners[b.id]!;
+  assert.deepEqual(m.unlocked,["长枪"]);
+  assert.equal(m.weapon,"长枪");
+  step("exit");
+  assert.ok(settle(z,b,{...enter,revision:m.rev},w.time).error);
+  step("enter");step("fork");step("copper");
+  const plan=new ActionPlan(w.time);
+  const result=await executeTool({world:w,bot:b,plan},"mine",{zone:"shallow",choice:"dig",cycle:1,revision:m.rev,repeat:3});
+  assert.ok(result.ok);
+  const action=plan.actions[0]!;
+  w.schedule({at:action.until,type:"action_done",bot:b.id,action});
+  w.schedule({at:action.until+1,type:"wakeup",bot:b.id});
+  for(let n=0;n<3;n++){
+    const before=b.energy;
+    assert.equal(w.queue[0]?.type,"action_done");
+    await w.step();
+    assert.ok(b.energy<before);
+  }
+  assert.equal(w.queue[0]?.type,"wakeup");
+});
+
+test("采矿预规划使用结算后的版本，未完成前不改真矿脉",async()=>{
+  const {w,b,z,step}=setup();
+  w.queue=[];
+  step("enter");step("fork");step("copper");
+  const m=z.miners[b.id]!,rev=m.rev;
+  const plan=new ActionPlan(w.time);
+  await executeTool({world:w,bot:b,plan},"mine",{zone:"shallow",choice:"dig",cycle:1,revision:rev});
+  const action=plan.actions[0]!;
+  w.schedule({at:action.until,type:"action_done",bot:b.id,action});
+  w.schedule({at:action.until+1,type:"wakeup",bot:b.id});
+  let predicted=0,used=false;
+  const sim=new GameWorld(w,{lookaheadMinutes:60,agent:Object.assign(
+    async (_b:typeof b,_w:GameWorld,_p:ActionPlan,ctx:{prepared?:unknown})=>{used=ctx.prepared==="ok";return {};},
+    {prepare:async (_b:typeof b,view:GameWorld)=>{predicted=view.townLife.shallow!.miners[b.id]!.rev;return "ok";}}
+  )});
+  await sim.step();
+  await Promise.resolve();
+  assert.equal(predicted,rev+1);
+  assert.equal(m.rev,rev);
+  assert.ok(sim.time<action.until);
+  await sim.step();
+  await sim.step();
+  assert.ok(used);
 });
 
 test("浅岩围观按行动结算换房，不泄露陌生支路，离井清空",async()=>{

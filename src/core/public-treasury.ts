@@ -30,7 +30,7 @@ export function normalizePublicLedger(raw: unknown): PublicTreasuryEntry[] {
           typeof (entry as PublicTreasuryEntry).balanceAfter === "number" &&
           typeof (entry as PublicTreasuryEntry).reason === "string",
       ))
-    .slice(-MAX_PUBLIC_LEDGER)
+    .filter((entry,index,rows)=>index>=rows.length-MAX_PUBLIC_LEDGER || entry.day===rows.at(-1)?.day)
     .map((entry) => ({ ...entry }));
 }
 
@@ -50,9 +50,7 @@ function appendLedger(
     ...(actor ? { byId: actor.id, byName: actor.name } : {}),
     reason,
   });
-  if (ledger.length > MAX_PUBLIC_LEDGER) {
-    ledger.splice(0, ledger.length - MAX_PUBLIC_LEDGER);
-  }
+  while (ledger.length > MAX_PUBLIC_LEDGER && ledger[0]!.day < world.day) ledger.shift();
 }
 
 export function creditPublicTreasury(

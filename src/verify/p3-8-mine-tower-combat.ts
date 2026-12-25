@@ -32,7 +32,12 @@ const options: WorldOptions = {
   weatherRoller: () => ({ type: "sunny", temp: 16 }),
 };
 
-const freshWorld = () => new GameWorld(makeWorld({ botPersona: persona }), options);
+// Legacy floor saves have no generated expedition map.
+const freshWorld = () => {
+  const raw=makeWorld({botPersona:persona});
+  delete raw.townLife.shallow;
+  return new GameWorld(raw,options);
+};
 const ctxOf = (world: GameWorld) => ({
   world,
   bot: world.bots.get("bot_1")!,
@@ -172,7 +177,7 @@ test("第 12 层 BOSS 首通掉落奇异种子（不重复掉落）、作战简�
   assert.ok(bot.lastMineReport?.playback.some((step) => step.kind === "exit"));
 
   // 上下文简报与前端解耦渲染快照均包含最新战况与播片步骤
-  assert.match(buildContext(bot, world), /上次矿洞作战简报/);
+  assert.match(buildContext(bot, world), /上次矿区行动/);
   const renderedBot = toRenderWorld(world).bots[0]!;
   assert.equal(renderedBot.minePlayback?.floor, 12);
   assert.ok((renderedBot.minePlayback?.playback.length ?? 0) >= 4);

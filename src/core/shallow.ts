@@ -721,6 +721,35 @@ export function mineRooms(w:GameWorld){
 export function sackHints(z:Shallow,minute:number){
   return z.sacks?.filter(s=>s.until>=minute).map(s=>(z.miners[s.owner]?.name??s.owner)+"的矿袋在"+places[s.site][0]+"，剩"+(s.until-minute)+"分钟，原地取回需5分钟。").join("");
 }
+export function mineNotebook(z:Shallow,b:Bot) {
+  const p = z.miners[b.id];
+  if (!p) return [];
+  const seen = new Set(p.seen);
+  if (p.at) seen.add(p.at);
+  const notes:string[] = [];
+  const areas = new Set<string>();
+  for (const site of Object.keys(z.rooms) as Site[]) {
+    if (!seen.has(site)) continue;
+    const room = z.rooms[site]!;
+    const unexplored = room.links.filter(to=>!seen.has(to)).length;
+    const info:string[] = [];
+    if (room.capacity) info.push(ore(site)+"矿余"+Math.floor(room.fifths/5)+"/"+room.capacity+"份");
+    if (room.capacity) info.push("带镐，每次采掘耗"+workCost(b,pickaxeDelveEnergy(8,toolLevel(b,"pickaxe")),z.day)+"体力");
+    if (unexplored) info.push("未探索出口"+unexplored+"处");
+    if (room.shortcut && seen.has(room.shortcut)) info.push("近路至"+places[room.shortcut][0]);
+    if (["station","blue","vent"].includes(site)) info.push("升降梯");
+    if (!info.length) continue;
+    const area = depth(site) ?? "shallow";
+    if (!areas.has(area)) {
+      areas.add(area);
+      notes.push((area==="blue"?"幽蓝":area==="vent"?"热泉":"浅岩")+" 第"+clockAt(z,site).reset+"天06:00改道");
+    }
+    notes.push(places[site][0]+"："+info.join("，"));
+  }
+  if (notes.length) notes.push("矿脉每天补充容量的五分之一，改道后需重新勘察。");
+  return notes;
+}
+
 export function survey(z: Shallow, b: Bot, minute=0) {
   const p = z.miners[b.id],
     at = p?.at,
@@ -748,7 +777,7 @@ export function survey(z: Shallow, b: Bot, minute=0) {
   if (!at || !r)
     offer(
       "enter",
-      p?.kit ? "乘梯入井" : "免费领旧长剑、旧矿灯和素材袋（每种20件），乘梯入井",
+      p?.kit ? "乘梯入井" : "免费领自选旧武器、旧矿灯和素材袋（每种20件），乘梯入井",
       5,
       0,
       "station",
@@ -951,7 +980,10 @@ export function survey(z: Shallow, b: Bot, minute=0) {
         ? "值班牌：岔口往赤纹铜脉可避战，暗河桥缺六根木材。三级镐加本人击败上区守卫可换乘幽蓝、热泉。"
         : "可先吃背包里的食物，也可直接返程。";
   return {
+    个人路线: mineNotebook(z,b),
     revision: p?.rev ?? 0,
+    首次领用:!p?.kit?"enter 可填 weapon：长剑（稳攻）、双刃（敏捷）、战锤（慢速重击）、长枪（首击强）。免费任选一把，省略沿用长剑。":undefined,
+    连采:choices.some(c=>c.id==="dig")?"dig 可填 repeat 为次数或 until_empty，minEnergy 为保留体力，默认只采一次。":undefined,
     cycle: z.start,
     地点: at ? places[at][0] : "井外",
     勘察记录: Object.values(z.rooms).flatMap(room=>room.surveyNote?[room.surveyNote]:[]),
@@ -979,6 +1011,9 @@ export function survey(z: Shallow, b: Bot, minute=0) {
 }
 
 export type Intent = {
+  weapon?:Weapon;
+  repeat?:number|"until_empty";
+  minEnergy?:number;
   startedAt?:number;
   node?:number;
   departure?:number;
@@ -1005,6 +1040,13 @@ export function validate(z: Shallow, b: Bot, i: Intent) {
   if (v.cycle !== i.cycle || v.revision !== i.revision)
     return "现场已变化，请重新查看矿区路线";
   if (!c) return "当前没有这条路线，请用 choices 中的 id 选路";
+  if(i.weapon!==undefined && (!weapons.includes(i.weapon)||c.id!=="enter"||p?.kit))
+    return "仅首次入井可选长剑、双刃、战锤或长枪";
+  if(i.repeat!==undefined||i.minEnergy!==undefined){
+    if(c.id!=="dig"||!(i.repeat===undefined||i.repeat==="until_empty"||Number.isSafeInteger(i.repeat)&&i.repeat>=1)||
+        !Number.isSafeInteger(i.minEnergy??0)||(i.minEnergy??0)<0)return "仅采矿可指定正整数次数或 until_empty，以及非负整数保留体力";
+    if(b.energy-c.energy<(i.minEnergy??0))return "采矿后将低于保留体力";
+  }
   if (c.energy > b.energy) return "体力不足，先吃东西或返程";
   if(b.hp<=injury(c.id))return "健康不足以冒险，请先补给或改道";
   if(c.id==="blast"&&b.hp<=(p?.accessory==="岩甲胸针"?7:10))return "碎石会让你倒下，先补给";
@@ -1028,6 +1070,16 @@ function provokes(z:Shallow,p:Miner,site:Site,id:string){
     !p.seen.includes("wild:"+site)&&animal(z,site)?.kind==="领地";
 }
 function injury(id:string){return id==="rush:tide"||id==="haz:grab"?8:id==="rush:steam"||id==="pry"?12:0;}
+export function predictableMine(z:Shallow,b:Bot,i:Intent){
+  const p=z.miners[b.id],c=validate(z,b,i);
+  if(!p?.at||typeof c==="string"||p.team||p.request)return false;
+  const r=z.rooms[p.at];
+  if(!r||r.event?.left||r.hazard&&!r.hazard.end)return false;
+  if(c.id==="dig")return !provokes(z,p,p.at,c.id);
+  if(c.id==="rest"||c.id==="exit")return true;
+  return !!c.to&&p.seen.includes(c.to)&&r.links.includes(c.to)&&!z.rooms[c.to]?.event&&!z.rooms[c.to]?.hazard&&
+    !["nest","crab","eel","tide","steam","ford","west"].includes(c.to)&&!c.id.startsWith("rush:");
+}
 export function settle(z: Shallow, b: Bot, i: Intent, time: number, bots?:ReadonlyMap<string,Bot>,world?:GameWorld) {
   const c = validate(z, b, i);
   if (typeof c === "string") return { error: c };
@@ -1426,6 +1478,12 @@ export function settle(z: Shallow, b: Bot, i: Intent, time: number, bots?:Readon
   if(c.to||c.id==="dig")p.lastNode=c.id==="dig"?i.node??0:undefined;
   if(c.to||c.id==="dig")p.footing=gallery?trackAnchor(z,site,b.id,c.id==="dig",i.node):undefined;
   p.rev++;
+  if(!p.kit&&c.id==="enter"){
+    const first=i.weapon??"长剑";
+    p.unlocked=[...new Set([...(p.unlocked??[]),first])];
+    p.weapon=first;
+    text="领到旧"+first+"、旧矿灯和素材袋。"+text;
+  }
   p.kit = true;
   if (c.id === "exit") {
     leaveTeam(z,b.id);

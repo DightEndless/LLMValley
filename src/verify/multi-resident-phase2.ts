@@ -1,5 +1,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { draftDiary } from "../core/diary.ts";
+import { normalizePantry } from "../core/culinary.ts";
+import { harvestForecast } from "../core/crop-forecast.ts";
 import { buildLiveContext } from "../agent/context.ts";
 import { executeTool } from "../agent/tools.ts";
 import { ensureAutomation } from "../core/automation.ts";
@@ -12,7 +15,7 @@ import { TOWN_PROJECTS, ensureTownProjects, isProjectCompleted } from "../core/t
 import { ActionPlan, GameWorld, type WorldOptions } from "../core/world.ts";
 import { cropById } from "../data/game-data.ts";
 import { makeBot, makeWorld } from "../data/init-world.ts";
-import { catalogItem, itemStack } from "../data/items.ts";
+import { catalogItem, itemStack, resourceItem } from "../data/items.ts";
 import { toRenderWorld } from "../render/export-state.ts";
 import { DAY_START } from "../types.ts";
 
@@ -53,6 +56,152 @@ async function advanceToNextDay(world: GameWorld): Promise<void> {
   assert.equal(world.day, startDay + 1);
   assert.equal(world.time % 1440, DAY_START);
 }
+
+test("三人同种出货按个人和公账分堆，读档过夜独立到账", async () => {
+  const world = makeTwoResidentWorld();
+  world.bots.set("bot_3", makeBot({ id: "bot_3", persona: makePersona("丙"), startX: 29, startY: 12 }));
+  for (const [index, bot] of [...world.bots.values()].entries()) {
+    bot.wallet = 100;
+    bot.bag = [{ id: "parsnip", name: "防风草", kind: "crop", count: index + 1 }];
+    const result = executeTool({ world, bot, plan: new ActionPlan(world.time, 240) }, "ship",
+      { item: "防风草", account: [undefined, "personal", "public"][index] });
+    assert.ok(result.ok, JSON.stringify(result));
+    assert.equal(bot.wallet, 100);
+  }
+  assert.equal(world.farm.storage.length, 3);
+  const loaded = new GameWorld(deserializeWorld(serializeWorld(world)), silentOpts);
+  await advanceToNextDay(loaded);
+  const price = cropById("parsnip")!.cropSellPrice;
+  assert.deepEqual([...loaded.bots.values()].map(bot => bot.wallet), [100 + price, 100 + 2 * price, 100]);
+  assert.equal(publicTreasuryBalance(loaded), 3 * price);
+  for(const bot of loaded.bots.values()){
+    const rows=loaded.townLife.walletLedger?.filter(r=>r.botId===bot.id && r.day===loaded.day) ?? [];
+    assert.equal(100+rows.reduce((sum,r)=>sum+r.delta,0),bot.wallet);
+  }
+  assert.equal(loaded.farm.publicLedger?.reduce((sum,r)=>sum+r.amount,0),3*price);
+});
+
+test("离线双人连续七天：核对每日资金、预决策与独占停表",async t=>{
+  for(const reuse of [false,true]){
+    let calls=0, repeated=0, exclusive=0, turns=0, used=0;
+    const discarded:Record<string,number>={};
+    const agent:WorldOptions["agent"]=async(bot,w,plan,ctx)=>{
+      if(ctx.chatOnly)return {nextWakeIn:180};
+      turns++;
+      if(ctx.prepared)ctx.onPrepared?.(true);
+      const pay=executeTool({world:w,bot,plan},"transfer_gold",{
+        target:bot.id==="bot_1"?"bot_2":"bot_1",amount:1,operation_id:bot.id+"-"+w.time});
+      assert.ok(pay.ok);
+      const cook=(p:ActionPlan)=>executeTool({world:w,bot,plan:p},"craft",{action:"cook",item:"清蒸蛤蜊"});
+      const first=cook(plan);
+      const second=cook(reuse?plan:new ActionPlan(w.time));
+      assert.ok(!first.ok && first.error===second.error);
+      if(!second.reused)repeated++;
+      calls+=3;
+      return {nextWakeIn:180};
+    };
+    agent.prepare=async bot=>bot.id;
+    const opts:WorldOptions={...silentOpts,agent,lookaheadMinutes:60,onDecision:e=>{
+      if(e.phase==="discard")discarded[String(e.reason)]=(discarded[String(e.reason)]??0)+1;
+      if(e.phase==="use")used++;
+      if(e.type!=="stop")return;
+      const spans=e.spans as {start:number;end:number}[];
+      const edges=spans.flatMap(s=>[s.start,s.end]).sort((a,b)=>a-b);
+      edges.slice(1).forEach((end,i)=>{
+        const start=edges[i]!;
+        if(spans.filter(s=>s.start<=start && s.end>=end).length===1)exclusive+=end-start;
+      });
+    }};
+    let world=makeTwoResidentWorld(opts);
+    world.farm.pantry=normalizePantry({salt:1});
+    for(const b of world.bots.values()){b.wallet=500;b.bag=[resourceItem("clam",1).item];}
+    for(let day=1;day<=7;day++){
+      const opening=new Map([...world.bots].map(([id,b])=>[id,b.wallet]));
+      await advanceToNextDay(world);
+      for(const [id,b] of world.bots){
+        const rows=world.townLife.walletLedger!.filter(r=>r.botId===id && r.day===day);
+        assert.equal(opening.get(id)!+rows.reduce((n,r)=>n+r.delta,0),b.wallet);
+      }
+      if(day===4)world=new GameWorld(deserializeWorld(serializeWorld(world)),opts);
+    }
+    t.diagnostic(JSON.stringify({reuse,calls,turns,repeatPer100:repeated*100/calls,used,discarded,exclusiveMs:exclusive}));
+    assert.ok(calls>=100);
+    assert.equal(repeated,reuse?0:turns);
+  }
+});
+
+test("异地转账：余额不足、重载重试和同额新付款", () => {
+  let world = makeTwoResidentWorld();
+  const transfer = (operation_id: string) => executeTool({ world, bot: world.bots.get("bot_1")!, plan: new ActionPlan(world.time, 60) },
+    "transfer_gold", { target: "bot_2", amount: 460, operation_id });
+  const payer = world.bots.get("bot_1")!;
+  const receiver = world.bots.get("bot_2")!;
+  receiver.asleep = true;
+  receiver.wallet = 0;
+  payer.wallet = 297;
+  assert.match(String(transfer("a").error), /163/);
+  assert.equal(payer.wallet, 297);
+  assert.match(draftDiary(world,payer).text,/460G未完成/);
+  assert.doesNotMatch(draftDiary(world,receiver).text,/460G/);
+  payer.wallet = 920;
+  assert.equal(transfer("a").ok, false);
+  assert.ok(transfer("b").ok);
+  assert.equal(receiver.asleep, true);
+  world = new GameWorld(deserializeWorld(JSON.parse(JSON.stringify(serializeWorld(world)))), silentOpts);
+  assert.ok(transfer("b").ok);
+  assert.equal(world.bots.get("bot_2")!.wallet, 460);
+  assert.match(draftDiary(world,world.bots.get("bot_2")!).text,/已收到甲的460G/);
+  assert.match(buildLiveContext(world.bots.get("bot_1")!,world),/已付给乙460G/);
+  assert.ok(transfer("c").ok);
+  assert.equal(world.bots.get("bot_2")!.wallet, 920);
+  assert.equal(world.bots.get("bot_1")!.wallet, 0);
+});
+
+test("春21每人一信，跨季预测与实际枯萎、温室结算一致", async () => {
+  let world = makeTwoResidentWorld();
+  while (world.day < 21) await advanceToNextDay(world);
+  const letters = () => world.mailbox?.filter(m => m.fromId === "farm_calendar").map(m => m.recipient);
+  assert.deepEqual(letters(), [...world.bots.keys()]);
+  world = new GameWorld(deserializeWorld(JSON.parse(JSON.stringify(serializeWorld(world)))),silentOpts);
+  while (world.day < 27) await advanceToNextDay(world);
+  world.farm.plots = [1,2,3].map(x => ({id:"forecast"+x,area:"free",x,y:8,tilled:true,wateredToday:true}));
+  const [last, late, indoor] = world.farm.plots;
+  const days = cropById("parsnip")!.growDays;
+  for (const p of [last!,late!,indoor!]) {
+    delete p.fertilizer;
+    p.crop = {id:"parsnip",plantedAt:world.time,stage:3,daysWatered:days-(p===last?1:2)};
+    p.wateredToday = true;
+  }
+  indoor!.map = "farm_greenhouse";
+  assert.match(harvestForecast(world,"parsnip",last!),/春28日/);
+  assert.match(harvestForecast(world,"parsnip",late!),/来不及成熟/);
+  assert.match(harvestForecast(world,"parsnip",indoor!),/夏1日/);
+  await advanceToNextDay(world);
+  assert.equal(last!.crop?.stage,4);
+  late!.wateredToday = indoor!.wateredToday = true;
+  await advanceToNextDay(world);
+  assert.equal(late!.crop,undefined);
+  assert.equal(indoor!.crop?.stage,4);
+  assert.deepEqual(letters(), [...world.bots.keys()]);
+});
+
+test("缺一只蛤蜊时复用失败，取物后同轮恢复", () => {
+  const world = makeTwoResidentWorld();
+  const bot = world.bots.get("bot_1")!;
+  world.farm.pantry = normalizePantry({salt:1});
+  bot.bag = [resourceItem("clam",1).item];
+  world.farm.chest = [resourceItem("clam",1).item];
+  const ctx = {world,bot,plan:new ActionPlan(world.time,300)};
+  const cook = () => executeTool(ctx,"craft",{action:"cook",item:"清蒸蛤蜊"});
+  const first = cook();
+  assert.equal(first.ok,false);
+  assert.match(String(first.hint),/储物箱（需先取） 蛤蜊×1/);
+  assert.equal(cook().reused,true);
+  assert.equal(ctx.plan.actions.length,0);
+  assert.ok(executeTool(ctx,"take",{item:"蛤蜊",count:1}).ok);
+  const result = cook();
+  assert.ok(result.ok,JSON.stringify(result));
+});
 
 function prepLighthouseMissingTwoCopper(world: GameWorld): void {
   const state = ensureTownProjects(world);

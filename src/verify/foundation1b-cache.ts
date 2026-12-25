@@ -137,12 +137,13 @@ test("真实 Agent 请求按四层组装：同日 UTF-8 前缀完全一致，每
     const look = JSON.parse(followUp.messages.at(-1)!.content!);
     assert.equal(look.relationshipUnderstanding, "与本轮最近一次关系信息相同");
     if (hour === 6) {
-      assert.match(live, /附近才出现的旧对话/);
+      assert.doesNotMatch(live, /附近才出现的旧对话/);
+      assert.match(JSON.stringify(look.social.threads),/附近才出现的旧对话/);
       assert.equal(look.social.threads.length, 1);
     } else {
       assert.match(live, new RegExp(`实况 ${hour}`));
-      // 本人参与的历史联络可异地回顾，look 仍只展示附近对话。
-      assert.match(live, /附近才出现的旧对话/);
+      // 过期且没有未读标记的对话不再重复注入。
+      assert.doesNotMatch(live, /附近才出现的旧对话/);
       assert.equal(look.social.threads.length, 0);
     }
   }

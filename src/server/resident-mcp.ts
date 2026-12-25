@@ -3,6 +3,7 @@ import { plansFor } from "../core/joint-plans.ts";
 import { publicResidents } from "../core/public-residents.ts";
 import { appetiteCue } from "../core/appetite.ts";
 import type { IncomingMessage, ServerResponse } from "node:http";
+import { dreamNotebook } from "../core/tree-dream.ts";
 import { randomUUID } from "node:crypto";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
@@ -12,7 +13,7 @@ import type { LLMCaller, LLMResponse } from "../ai/llm.ts";
 import { initialMessages, activeToolSchemas, recordToolOutcome } from "../agent/loop.ts";
 import { ActionPlan, type ResidentIntent } from "../core/world.ts";
 import { unreadUserMessages, recentUserChatHistory } from "../core/comm.ts";
-import { playing } from "../core/television.ts";
+import { playing, liveTV } from "../core/television.ts";
 import { survey } from "../core/shallow.ts";
 import { residentInbox } from "../core/resident-social.ts";
 import { mailPreview, unclaimedMailCount } from "../core/mailbox.ts";
@@ -41,7 +42,8 @@ export interface DraftTurn {
   ahead: boolean;
   report: (message:string, failed:boolean) => void;
 }
-const stepSchema = z.discriminatedUnion("action", [
+// Item and gold gifts share the same action but have mutually exclusive payloads.
+const stepSchema = z.union([
   z.strictObject({ action: z.literal("go"), place: label }),
   z.strictObject({ action: z.literal("talk"), to: z.array(label).min(1).max(3),
     text: z.string().trim().min(1).max(400).optional(),
@@ -52,17 +54,31 @@ const stepSchema = z.discriminatedUnion("action", [
   z.strictObject({ action: z.literal("plant"), area: label, seed: label, count }),
   z.strictObject({ action:z.literal("sleep"), diary:z.string().trim().min(1).max(600).optional() }),
   z.strictObject({ action:z.literal("eat"), item:label }),
-  z.strictObject({ action:z.literal("give"), to:label, item:label, count:count.optional() }),
-  z.strictObject({ action:z.literal("mine"), zone:z.literal("shallow").optional(), choice:label.optional(), cycle:z.number().int().optional(), revision:z.number().int().optional(), mark:z.string().max(60).optional(), node:label.optional(), activity_id:label.optional() }),
+  z.strictObject({action:z.literal("watch_tv"),op:z.literal("join"),food:label.optional()}),
+  z.strictObject({action:z.literal("transfer_gold"),target:label,amount:z.number().int().positive(),
+    activity_id:label.optional(),revision:z.number().int().positive().optional(),
+    operation_id:z.string().trim().min(1).max(96).describe("每笔唯一，重试沿用"),note:z.string().max(80).optional()}),
+  z.strictObject({ action:z.literal("give"), to:label, gold:z.number().int().positive(),
+    activity_id:label.optional(),revision:z.number().int().positive().optional() }),
+  z.strictObject({ action:z.literal("give"), to:label, item:label, count:count.optional(),
+    activity_id:label.optional(),revision:z.number().int().positive().optional() }),
+  z.strictObject({ action:z.literal("mine"), zone:z.literal("shallow").optional(), choice:label.optional(),
+    weapon:z.enum(["长剑","双刃","战锤","长枪"]).optional(),
+    repeat:z.union([z.number().int().positive(),z.literal("until_empty")]).optional(),
+    minEnergy:z.number().int().nonnegative().optional(), cycle:z.number().int().optional(), revision:z.number().int().optional(), mark:z.string().max(60).optional(), node:label.optional(), activity_id:label.optional() }),
   z.strictObject({ action:z.literal("write_note"), title:label.max(24), content:z.string().trim().min(1).max(4000) }),
   z.strictObject({action:z.literal("joint_plan"),op:z.enum(["list","propose","accept","decline","revise","pause","resume","leave","finish"]),
     id:label.optional(),revision:z.number().int().positive().optional(),title:label.optional(),next:label.optional(),
     with:z.array(label).max(4).optional(),steps:z.array(z.strictObject({who:label,task:label,item:label,
       count:count.optional(),to:label.optional(),after:z.array(z.number().int().positive()).optional()})).max(12).optional()}),
-  z.strictObject({action:z.enum(["store","take","ship"]),item:label,count}),
+  z.strictObject({action:z.enum(["store","take"]),item:label,count}),
+  z.strictObject({action:z.literal("ship"),item:label,count,account:z.enum(["personal","public"]).optional()}),
   z.strictObject({ action:z.literal("activity"), op:z.enum(["propose","accept","decline","schedule","cancel"]),
     id:label.optional(), revision:z.number().int().positive().optional(), participants:z.array(label).max(4).optional(),
-    title:label.optional(), kind:z.enum(["meal","gathering","care","fishing","expedition"]).optional(),
+    watch_together:z.boolean().optional(),
+    title:label.optional(), kind:z.enum(["meal","gathering","care","fishing","expedition","handoff"]).optional(),
+    objectives:z.array(z.strictObject({bot_id:label,with_id:label,action:z.enum(["give","receive"]),
+      item:label.describe("转账填金币"),target:z.literal("hand").optional(),count:z.number().int().positive()})).optional(),
     site:z.enum(["mine"]).optional(),
     position:z.strictObject({map:label,x:z.number().int(),y:z.number().int()}).optional(),
     starts_at:z.number().int().optional(), ends_at:z.number().int().optional() }),
@@ -242,10 +258,15 @@ function residentServer(state: Session, slot: string, id: string, history: Histo
     const calls = incomingCalls(world,id);
     const route = world.townLife.shallow && survey(world.townLife.shallow,bot,world.time);
     const snapshot = structuredClone({ running: state.running, day: world.day, minute: world.time % 1440,
+      家庭资金:world.bots.size>1?{公共:world.farm.publicTreasury??0,居民:[...world.bots.values()].map(b=>({id:b.id,name:b.name,wallet:b.wallet}))}:undefined,
+      梦境手记:dreamNotebook(world,bot),
+      watching:bot.position.map==="house"?liveTV(world,bot)?.hint.replace("action=join","op=join"):undefined,
       unread: unread.length, messages: batch.map(({ seq, text, sender }) => ({ seq, text, sender })),
       calls, commitments: bot.commitments.filter(c => !c.done),
       ahead: draft?.ahead, absoluteMinute:world.time,
       ...(route ? {mine:{zone:"shallow",cycle:route.cycle,revision:route.revision,地点:route.地点,
+        个人路线:route.个人路线,
+        首次领用:route.首次领用,连采:route.连采,
         choices:route.choices.map(({id,label,minutes,energy})=>({id,label,minutes,energy}))}}
         : {maxMineFloor:bot.maxMineFloor ?? 0}),
       jointPlans:plansFor(world,id),
@@ -297,6 +318,8 @@ function residentServer(state: Session, slot: string, id: string, history: Histo
       ...(calls.length ? {calls} : {})});
   });
   async function attempt(turn: ReturnType<typeof begin>, name:string, input:Record<string,unknown>, image?: (png:Buffer,caption?:string)=>void) {
+    if (["talk","reply_user","reply_resident"].includes(name) && turn.steps.some(s=>s.name==="transfer_gold"))
+      return {ok:false,error:"转账尚在演练，请先提交，再按实际到账结果回复。"};
     // A rejected action may already have reserved a route.
     const world = turn.world.decisionView();
     const plan = Object.assign(turn.world.decisionPlan(),structuredClone(turn.plan));
@@ -311,6 +334,7 @@ function residentServer(state: Session, slot: string, id: string, history: Histo
       return response;
     } : undefined;
     const result = await executeTool({world,bot,plan,casualPreview:!!caller},name,input,image,capture);
+    if (!result.ok && name==="craft" && input.action==="cook") copyCounterOffer({world,bot,plan},turn);
     if (result.ok) {
       const action = plan.actions.at(-1);
       const tiles = action?.args?.workTiles;
@@ -323,6 +347,9 @@ function residentServer(state: Session, slot: string, id: string, history: Histo
       if(name==="craft"&&args.action==="load"&&action?.type==="craft"&&action.target)args.target=action.target;
       turn.steps.push({name,args,replies,field,machine,offer:currentCounterOffer(plan)});
       Object.assign(turn,{world,plan,bot});
+    }
+    if (result.ok && name === "transfer_gold") {
+      return {ok:true, scheduled:true, end_turn:false, operation_id:input.operation_id, 状态:"演练通过，待正式执行。尚未到账，不要声称已付。"};
     }
     if (result.ok && plan.actions.at(-1)?.target==="shallow_trip") {
       return {...result,end_turn:true,next_tool:"valley_done",提示:"已安排本段矿区行动。请立即调用 valley_done，到达后再看现场。"};
@@ -507,11 +534,16 @@ function residentServer(state: Session, slot: string, id: string, history: Histo
           recordToday(bot,plan.cursor,"安排有变："+error);
           draft?.report(error,true);
           report = {status:"安排有变",error};
+          if (field || name==="transfer_gold" || name==="take" || name==="craft") {
+            skipped = true;
+            continue;
+          }
           return {nextWakeIn:5,recovery:true};
         }
         for (const mail of mails) mail.delivered = true;
         if (!skipped && name==="sleep" && input.diary) bot.assistantDiary = {day:world.day,text:input.diary};
       }
+      if (!plan.elapsed && report?.status==="安排有变") return {nextWakeIn:5,recovery:true};
       if (plan.elapsed) onPlan(world);
       report = {status:"执行中",until:plan.cursor};
       draft?.report("等待下一轮",false);
@@ -559,6 +591,7 @@ function residentServer(state: Session, slot: string, id: string, history: Histo
     if (busy) return waitForStep();
     if (input.steps.length > 1 && input.steps.some(s => s.action === "complete_commitment"))
       return reply("请在履约后单独确认", true);
+    if(input.steps.slice(0,-1).some(s=>s.action==="watch_tv"))return reply("一起看电视放最后",true);
     if (input.steps.slice(0,-1).some(s=>s.action==="mine" && s.zone==="shallow" && s.choice))
       return reply("矿区选路须放最后，到达后再安排后续行动",true);
     if (input.steps.some(step => "area" in step && !world.farm.plots.some(p => p.area === step.area)))
@@ -588,7 +621,7 @@ function residentServer(state: Session, slot: string, id: string, history: Histo
           break;
         }
         const name = action === "activity" ? "shared_activity" : trade ? "shop" : action === "respond" ? "talk" : action;
-        const params = step.action === "activity" || step.action === "joint_plan" ? {...args,action:step.op} : trade ? step : args;
+        const params = step.action === "watch_tv" || step.action === "activity" || step.action === "joint_plan" ? {...args,action:step.op} : trade ? step : args;
         const result = executeTool({bot,world,plan},name,params);
         if (result.ok) recordToolOutcome({world,bot,plan},name,params,result);
         if (!result.ok) {

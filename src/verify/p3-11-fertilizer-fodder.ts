@@ -134,7 +134,6 @@ test("自种牧草高产快熟 + 高星肥料加成 + 喂高星牧草提高次�
 
   assert.ok(executeTool(ctxOf(restored), "visit", { place: "鸡舍", action: "gather" }).ok);
   const bagEggs = restored.bots.get("bot_1")!.bag.filter((i) => i.id === "egg");
-  // c1: 2星草 + 牧场精酿(2+1=3) = 5星；c2: 0星草 + 3 = 3星
-  assert.ok(bagEggs.some((e) => e.quality === 5));
-  assert.ok(bagEggs.some((e) => e.quality === 3));
+  // 三阶享受二阶基础加星，畜牧师在四阶才再升一星。
+  assert.deepEqual(bagEggs.map(e=>e.quality).sort(),[1,3]);
 });

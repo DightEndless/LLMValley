@@ -133,6 +133,11 @@ test("1. 独立 NPC 模型配置：follow/custom 读写与探测、空白保留�
     for await (const chunk of req) raw += chunk;
     const body = JSON.parse(raw);
     npcRequests.push({ headers: req.headers, body });
+    if (body.stream) {
+      const chunk = {choices:[{index:0,delta:{role:"assistant",content:"独立NPC模型：今天杂货铺新到了春茶。"},finish_reason:"stop"}]};
+      res.writeHead(200,{"content-type":"text/event-stream"}).end("data: "+JSON.stringify(chunk)+"\n\ndata: [DONE]\n\n");
+      return;
+    }
     res.writeHead(200, { "content-type": "application/json" }).end(
       JSON.stringify({
         choices: [
@@ -194,6 +199,7 @@ test("1. 独立 NPC 模型配置：follow/custom 读写与探测、空白保留�
       baseURL: `${serverBase(mainMock)}/v1`,
       apiKey: mainKey,
       model: "main-model-v1",
+      network:{proxy:"",stream:false,first:10,idle:10,total:30},
       npcAiDialogue: true,
       npcLlmMode: "follow",
       persist: false,

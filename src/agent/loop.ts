@@ -436,6 +436,12 @@ export function makeAgentRunner(opts: AgentOptions): AgentRunner {
             content: JSON.stringify(call.name === "look" && projectLook ? projectLook(result) : result),
             toolCallId: call.id,
           });
+          if (call.name === "transfer_gold" && response.toolCalls.slice(i+1).some(c=>["talk","reply_user","reply_resident"].includes(c.name))) {
+            for (const skipped of response.toolCalls.slice(i+1)) {
+              messages.push({role:"tool",toolCallId:skipped.id,content:JSON.stringify({ok:false,error:"本步尚未执行。请根据转账回执重新决定后续行动和发言。"})});
+            }
+            break;
+          }
           if (!chatOnly && !result.ok && ["farm","till","plant","water","harvest","go"].includes(call.name)) {
             for (const skipped of response.toolCalls.slice(i+1)) {
               messages.push({role:"tool",toolCallId:skipped.id,content:JSON.stringify({ok:false,error:"前一步失败，本步未执行，请按实际状态调整"})});
@@ -545,7 +551,7 @@ export function makeAgentRunner(opts: AgentOptions): AgentRunner {
         if(["look","search_memory","read_note"].includes(call.name))return;
         if(call.name==="farm"&&Array.isArray(call.arguments.steps)&&
             call.arguments.steps.every(step=>step?.action!=="till"))return;
-        if(!["go","water","plant","harvest","store","craft","visit","shop"].includes(call.name)||
+        if(!["go","water","plant","harvest","store","craft","visit","shop","fish"].includes(call.name)||
             (call.name==="shop" && call.arguments.action!=="buy")||
             (call.name==="visit" && call.arguments.action!=="buy")){
           deferred=structuredClone([call,...following]);
@@ -596,6 +602,10 @@ export function makeAgentRunner(opts: AgentOptions): AgentRunner {
             continue;
           }
           replayPlots.add(key);
+        }
+        if (plots.size > replayPlots.size) {
+          const why = name==="harvest" ? "原定成熟作物已不在" : name==="water" ? "浇水状态或作物已变" : "地块已变";
+          recordToday(resident,live.cursor,`跳过${plots.size-replayPlots.size}格：${why}。`);
         }
         if(plots.size&&!replayPlots.size)continue;
         if(resident.wallet<cost){changed=true;recordToday(resident,live.cursor,"余额不足，需重排 "+name);continue;}

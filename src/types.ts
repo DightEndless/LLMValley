@@ -515,6 +515,7 @@ export interface PartyExpeditionRun {
 }
 
 export interface SharedActivity {
+  watchTogether?: boolean;
   fieldWork?: {
     label: string;
     plotIds: string[];
@@ -586,7 +587,10 @@ export interface TownLife {
   jointPlans?: import("./core/joint-plans.ts").JointPlan[];
   sharedActivities?: SharedActivity[];
   partyExpeditions?: Record<string, PartyExpeditionRun>;
+  walletLedger?: Array<{ at: number; day: number; botId: string; delta: number; reason: string; internal?: boolean }>;
   residentGifts?: ResidentGift[];
+  goldReceipts?: Array<{ id: string; at: number; fromId: string; toId: string; amount: number;
+    note: string; method: "remote" | "hand"; activityId?:string; revision?:number; error?: string }>;
   relationshipFacts?: RelationshipFact[];
   teammateFeed?: Array<{ at: number; day: number; botId: string; botName: string; text: string }>;
 }
@@ -760,9 +764,9 @@ export interface DailyCommission {
 
 export type TownInteraction =
   | { kind: "resident-gift"; id: string; recipientId: string; items: Item[]; settled?: boolean; delivered?: boolean }
-  | { kind: "resident-gold-gift"; id: string; recipientId: string; amount: number; settled?: boolean; delivered?: boolean }
+  | { kind: "resident-gold-gift"; id: string; recipientId: string; amount: number; settled?: boolean; delivered?: boolean; activityId?: string; revision?: number }
   | { kind: "farm-treasury-donate"; id: string; amount: number; settled?: boolean }
-  | { kind: "resident-seek"; residentId: string; activityId?: string; waiting?: boolean }
+  | { kind: "resident-seek"; residentId: string; activityId?: string; revision?: number; waiting?: boolean; foundAt?: number }
   | { kind: "talk"; threadId: string; recipients: string[]; text: string; tone: DialogueTurn["tone"]; replyAt?: number; commitment?: CommitmentDraft }
   | { kind: "npc-exchange"; npcId: string; botText?: string; line?: string; hintText?: string; diary: string; commitment?: CommitmentDraft; casual?: boolean }
   | { kind: "reply-user"; text: string; completedId?: string }

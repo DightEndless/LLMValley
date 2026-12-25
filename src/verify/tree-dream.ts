@@ -1,3 +1,4 @@
+import { dreamNotebook } from "../core/tree-dream.ts";
 import {nutrientQuote,nutrientHint} from "../core/tree-nutrients.ts";
 import {FISH,fishItem} from "../data/fish.ts";
 import assert from "node:assert/strict";
@@ -922,6 +923,24 @@ function fresh(stage: number) {
   w.bots.set("bot_2", { ...structuredClone(a), id:"bot_2", name:"小言" });
   return w;
 }
+test("世界树两区：个人手记不复制同伴路线，次日失效",()=>{
+  const w=fresh(12);
+  const a=w.bots.get("bot_1")!, b=w.bots.get("bot_2")!;
+  for (const bot of [a,b]) chooseDream(w,bot,dreamOptions(w,bot)[0]!.key);
+  const initial=structuredClone(dreamNotebook(w,b)?.本人路线);
+  const visited=new Set<string>();
+  for (let n=0;n<80;n++) {
+    const choice=dreamOptions(w,a)[0];
+    if (!choice) break;
+    chooseDream(w,a,choice.key);
+    for(const name of dreamNotebook(w,a)?.本人路线 ?? []) visited.add(name);
+    assert.deepEqual(dreamNotebook(w,b)?.本人路线,initial);
+  }
+  assert.ok(visited.has("盘根大厅") && visited.has("初晴台"),JSON.stringify([...visited]));
+  w.day++;
+  assert.equal(dreamNotebook(w,b),undefined);
+});
+
 test("分路后辉灵只结算一次，存读档后另一人仍能通过", () => {
   let w = fresh(12);
   function step(id: string, index = 0) {

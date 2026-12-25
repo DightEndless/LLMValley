@@ -1,5 +1,6 @@
 import type { Bot, DiaryEntry, MonthlyChronicle, WeeklyChronicle } from "../types.ts";
 import { MINUTES_PER_DAY } from "../types.ts";
+import { paymentFacts } from "./wallet-ledger.ts";
 import type { GameWorld } from "./world.ts";
 
 type Writer<Input> = (input: Input, bot: Readonly<Pick<Bot, "id" | "name">>) => string | Promise<string>;
@@ -69,8 +70,9 @@ export function draftDiary(world: GameWorld, bot: Bot): DiaryEntry {
     ...highlightGroups.flatMap((group) => group.find((kind) => facts.has(kind)) ?? []),
     ...facts.keys(),
   ])].map((kind) => facts.get(kind)!);
-  const combined = [...milestones.slice(0, 3), ...dailyParts].slice(0, 6);
-  const events = bot.todayLog?.slice();
+  const payments = paymentFacts(world,bot.id).map(text=>"账本："+text);
+  const combined = [...payments.slice(-2), ...milestones.slice(0, 3), ...dailyParts].slice(0, 6);
+  const events = [...(bot.todayLog ?? []), ...payments];
   const text = combined.length ? `${combined.join("；")}。`
     : events?.length ? `${events.slice(0, 3).map((event) => event.slice(6, 66)).join("；")}。`
       : "今天没安排什么特别的事。";

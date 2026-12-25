@@ -621,7 +621,7 @@ function buildWorld({ live, agent, load, hybrid, speed = DEFAULT_SPEED, startPau
         writeSessionLog({type:ev.type,action:ev.type==="action_done"?ev.action.type:undefined,event:ev,
           treasury:current.farm.publicTreasury,resources});
       }
-      if (ev.type === "action_done") {
+      if (ev.type === "action_done" && !(ev.action.interaction?.kind==="resident-gold-gift" && ev.action.interaction.delivered)) {
         recentActions.push({
           at: ev.at,
           botId: ev.bot,
@@ -1303,6 +1303,7 @@ function revokeAssistant(s: ServerState) {
 async function handle(
   state: ServerState, req: IncomingMessage, res: ServerResponse, token: Buffer | undefined, corsOrigin: string,
   phone?: ReturnType<typeof phoneLink>,
+  pairedPhone = false,
 ): Promise<void> {
   const url = new URL(req.url ?? "/", "http://localhost");
   const p = url.pathname;
@@ -1344,10 +1345,11 @@ async function handle(
   if (p === "/api/decisions" || p === "/api/impressions") {
     const host = req.headers.host;
     res.setHeader("Cache-Control", "no-store");
-    if (!state.assistantLocal || req.socket.remoteAddress !== "127.0.0.1" ||
+    const phoneRead = pairedPhone && p === "/api/decisions" && req.method === "GET";
+    if (!phoneRead && (!state.assistantLocal || req.socket.remoteAddress !== "127.0.0.1" ||
         !["127.0.0.1:" + req.socket.localPort, "localhost:" + req.socket.localPort].includes(host ?? "") ||
         req.headers.forwarded || req.headers["x-forwarded-for"] || req.headers["x-forwarded-host"] ||
-        (req.headers.origin && req.headers.origin !== "http://" + host && !(token && req.headers.origin === corsOrigin)))
+        (req.headers.origin && req.headers.origin !== "http://" + host && !(token && req.headers.origin === corsOrigin))))
       return json(res, {error:"仅限本机"}, 403);
     if (p === "/api/impressions") {
       const world = state.world;
@@ -1584,7 +1586,13 @@ async function handle(
       remainingDays: state.remainingDays,
       currentSlot: state.currentSlot,
       catchupCursor: catchupCursor(state.world),
-      recentActions: state.recentActions.slice(-64).reverse(),
+      recentActions: [...state.recentActions.slice(-64).reverse(),
+        ...(rw.townLife?.goldReceipts ?? []).flatMap(r=>{
+          const from=state.world.bots.get(r.fromId)?.name ?? r.fromId;
+          const to=state.world.bots.get(r.toId)?.name ?? r.toId;
+          return [r.fromId,r.toId].map(botId=>({botId,at:r.at,type:"resident_transfer",
+            desc:from+" → "+to+"　"+r.amount+" G"+(r.note?"｜"+r.note:"")+"｜已到账"}));
+        })].sort((a,b)=>b.at-a.at).slice(0,64),
       logText: state.world.logs
         .slice(-6)
         .map((l) => `${formatClock(l.at)} ${l.text}`),
@@ -2413,7 +2421,7 @@ export async function startServer(opts: ServerOptions): Promise<Server> {
   const token = opts.token ? Buffer.from(opts.token, "utf8") : undefined;
 
   const phone = opts.phonePairing && token && host === "127.0.0.1"
-    ? phoneLink((req, res, origin) => handle(s, req, res, undefined, origin), () => s.started ? s.world : null)
+    ? phoneLink((req, res, origin) => handle(s, req, res, undefined, origin, undefined, true), () => s.started ? s.world : null)
     : undefined;
   const { VALLEY_MCP_SLOT: slot, VALLEY_MCP_BOT: resident, VALLEY_MCP_TOKEN: secret } = process.env;
   s.assistantLocal = host === "127.0.0.1";

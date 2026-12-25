@@ -4393,6 +4393,27 @@ body {
   white-space: nowrap;
 }
 
+.transfer-receipt { overflow-wrap:anywhere; }
+.transfer-receipt b { color:#276049; }
+#hud-gold { cursor:pointer; pointer-events:auto; }
+.family-funds {
+  width:min(440px,90vw); max-height:80dvh; box-sizing:border-box;
+  padding:16px 20px; background:#fff5d9; color:#493423; font:15px/1.6 var(--font-journal-display);
+  border:4px double #945a29; border-radius:8px; font-variant-numeric:tabular-nums;
+}
+.family-funds::backdrop { background:#132e3966; }
+.family-funds header,.family-funds details div { display:flex; justify-content:space-between; align-items:center; gap:10px; }
+.family-funds header { font-size:20px; color:#255947; }
+.family-funds button { font:24px/1 sans-serif; width:40px; height:40px; color:inherit; background:none; border:none; cursor:pointer; }
+.family-funds p { margin:4px 0 12px; font-size:14px; }
+.family-funds details { border-top:1px solid #d9bd88; padding:9px 0; overflow-wrap:anywhere; }
+.family-funds summary { font-weight:bold; cursor:pointer; }
+.family-funds summary b { float:right; }
+.family-funds small { display:block; font-size:13px; font-weight:normal; color:#725130; }
+.family-funds details div { font-size:14px; padding-top:6px; flex-wrap:wrap; row-gap:1px; }
+.family-funds details div span { flex-basis:100%; }
+.family-funds time { color:#725130; }
+.family-funds details div b { white-space:nowrap; }
 .almanac-gold-trough {
   display: inline-flex;
   align-items: center;

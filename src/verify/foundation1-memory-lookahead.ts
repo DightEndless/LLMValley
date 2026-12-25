@@ -149,6 +149,58 @@ test("正式唤醒保留同批剩余调用，含出行和收尾，不额外问�
   assert.equal(requests,1);
 });
 
+test("付款草稿取消不扣钱，正式转账不打断井下队友",async()=>{
+  const {survey,settle}=await import("../core/shallow.ts");
+  const raw=fresh();
+  const peer=makeBot({id:"bot_2",persona:{...persona,name:"阿梨"}});
+  raw.bots.set(peer.id,peer);
+  const transfer=response("transfer_gold",{target:peer.id,amount:460,operation_id:"布款"});
+  const calls=[transfer,transfer,response("done")];
+  const agent=makeAgentRunner({llm:async()=>calls.shift()??response("done")});
+  const w=new GameWorld(raw,{agent});
+  const bot=w.bots.get("bot_1")!;
+  const zone=w.townLife.shallow!;
+  const {cycle,revision}=survey(zone,peer);
+  assert.ok(settle(zone,peer,{choice:"enter",cycle,revision},w.time).summary);
+  const miner=structuredClone(zone.miners[peer.id]);
+  const start=peer.wallet;
+  bot.wallet=500;
+  for(const cancel of [true,false]){
+    let cancelled=false;
+    const copy=w.decisionView();
+    const intent=await agent.draft!(copy.bots.get(bot.id)!,copy,new ActionPlan(w.time,240),{},()=>cancelled);
+    assert.ok(intent);
+    assert.equal(bot.wallet,500);
+    assert.equal(w.townLife.goldReceipts?.length??0,0);
+    cancelled=cancel;
+    await intent(w,bot,new ActionPlan(w.time,240));
+    assert.equal(bot.wallet,cancel?500:40);
+    assert.equal(peer.wallet,start+(cancel?0:460));
+    assert.deepEqual(zone.miners[peer.id],miner);
+  }
+});
+
+test("两人争收：另一人已收走时保留独立钓鱼步骤",async()=>{
+  const raw=fresh();
+  const peer=makeBot({id:"bot_2",persona:{...persona,name:"阿梨"}});
+  raw.bots.set(peer.id,peer);
+  raw.farm.plots=[{id:"p0",x:20,y:12,area:"north_field",tilled:true,wateredToday:false,
+    crop:{id:"parsnip",stage:4,daysWatered:5,plantedAt:0}}];
+  const harvest={area:"north_field",count:1};
+  const calls=[response("harvest",harvest),response("fish",{spot:"lake_pier"}),response("done")];
+  const agent=makeAgentRunner({llm:async()=>calls.shift()??response("done")});
+  const world=new GameWorld(raw,{agent});
+  const bot=world.bots.get("bot_1")!;
+  const copy=world.decisionView();
+  const intent=await agent.draft!(copy.bots.get(bot.id)!,copy,new ActionPlan(world.time,480),{},()=>false);
+  assert.ok(intent);
+  assert.ok(executeTool({world,bot:peer,plan:new ActionPlan(world.time,480)},"harvest",harvest).ok);
+  const plan=new ActionPlan(world.time,480);
+  await intent(world,bot,plan);
+  assert.equal(plan.actions.filter(a=>a.type==="harvest").length,0);
+  assert.equal(plan.actions.filter(a=>a.type==="fish").length,1);
+});
+
 test("草稿采购预算不足仍按原意出行，余额充足只扣一次",async()=>{
   for(const funds of [0,500]){
     const calls=[response("shop",{action:"buy",item:"面包",count:1}),response("go",{place:"town"}),response("done")];

@@ -169,6 +169,15 @@ export function makeFarmerLLM(options: { townSocial?: boolean } = {}): AgentCall
       return done("今天浇不动了", 180);
     }
 
+    // 周日商店休息，前一天给即将收空的田留一份种子。
+    if (planted >= TARGET_PLANTED && generalShopOpen && !isShopOpen("shop_general",world.day+1) &&
+        !bot.bag.some(i=>i.kind==="seed" && cropById(i.id)?.seasons.includes(world.season))) {
+      const seed = crops().filter(c=>c.seasons.includes(world.season) && c.seedBuyPrice>0 &&
+        c.seasons.includes(seasonForDay(world.day+1+c.growDays,world.townProfile?.initialSeason)))
+        .sort((a,b)=>a.seedBuyPrice-b.seedBuyPrice)[0];
+      if (seed && bot.wallet >= cheapestSeedPrice(seed)+REPLANT_RESERVE)
+        return use("visit",{place:"shop_general",action:"buy",item:seed.seedName,count:1});
+    }
     if (planted < TARGET_PLANTED) {
       const lastDayOfSeason = Math.ceil(world.day / DAYS_PER_SEASON) * DAYS_PER_SEASON;
       const canMature = (crop: CropDef) => crop.seasons.includes(world.season) &&

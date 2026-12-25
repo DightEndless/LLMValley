@@ -97,6 +97,43 @@ test("自然频道按实际收看时长跨进食结算恢复",async()=>{
   await tick(6);assert.equal(a.energy,energy+1);
   await tick(17);assert.equal(a.energy,energy+2);
 });
+test("共看约定：坐在一起九分钟不算，同看最后一分钟完成",async()=>{
+  const {w,a,b,watch,tick}=fresh();
+  const act=(bot:typeof a,args:Record<string,unknown>)=>executeTool({bot,world:w,plan:new ActionPlan(w.time)},"shared_activity",args);
+  assert.ok(act(a,{action:"propose",title:"一起看电视",kind:"gathering",watch_together:true,
+    participants:[b.id],starts_at:w.time,ends_at:w.time+30}).ok);
+  const event=w.townLife.sharedActivities![0]!;
+  const ref={id:event.id,revision:event.revision};
+  assert.ok(act(b,{...ref,action:"accept"}).ok);
+  assert.ok(act(a,{...ref,action:"schedule"}).ok);
+  await tick(0);
+  assert.ok(watch({channel:"kitchen"},a).result.ok);
+  await tick(9);
+  assert.equal(event.status,"active");
+  b.position.x=6;
+  assert.ok(watch({action:"join",food:"面包"},b).result.ok);
+  await tick(9);
+  await tick(10);
+  assert.equal(event.status,"completed");
+});
+
+test("中途一起看：赶上最后一分钟，节目不延长，边吃边学",async()=>{
+  const {w,a,b,watch,tick}=fresh();
+  b.position.x=6;
+  assert.ok(!watch({action:"join"},b).result.ok);
+  assert.ok(watch({channel:"kitchen"},a).result.ok);
+  await tick(9);
+  const joined=watch({action:"join",food:"面包"},b);
+  assert.equal(joined.result.观看分钟,1);
+  assert.equal(joined.plan.actions.at(-1)?.args?.tvUntil,w.time+1);
+  assert.ok(!b.learnedRecipes?.length);
+  await tick(9);
+  await tick(10);
+  assert.ok(b.knowledge.has("tv:steamed_rice"));
+  assert.ok(b.learnedRecipes?.includes("steamed_rice"));
+  assert.equal(playing(b.currentAction,w.time),undefined);
+  assert.equal(b.currentAction?.type,"eat");
+});
 test("同台分座，不能抢台；无食物不出发",()=>{
   const {a,b,watch}=fresh();
   b.position.x=6;

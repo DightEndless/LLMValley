@@ -147,6 +147,7 @@ export const TOOL_SCHEMAS = Object.freeze([
           participants: { type: "array", items: { type: "string" }, description: "真实 Bot ID；自动包含自己（expedition 限 2–4 人）" },
           position: { type: "object", properties: { map: { type: "string" }, x: { type: "integer" }, y: { type: "integer" } }, required: ["map", "x", "y"] },
           when: { type: "string", description: "推荐今天12:00或明天08:00；全员同意后自动尝试排期。已有动作时在动作结束才发出。" },
+          watch_together: { type:"boolean",description:"gathering 约看电视，实际同看一分钟才完成" },
           with: { type: "array", items: { type: "string" }, description: "邀请的姓名或ID" },
           place: { type: "string", description: "室内或钓点全名，如红砖酒馆、林荫栈桥；其他地点用position" },
           starts_at: { type: "integer", description: "绝对游戏分钟" }, ends_at: { type: "integer" },
@@ -154,10 +155,22 @@ export const TOOL_SCHEMAS = Object.freeze([
           objectives: { type: "array", maxItems: 24, items: { type: "object", properties: {
             bot_id: { type: "string" }, action: { type: "string", enum: ["buy", "water", "harvest", "plant", "forage", "craft", "eat", "fish", "delve", "give", "receive", "store", "take", "meet"] },
             item: { type: "string" }, target: { type: "string" }, with_id: { type: "string" }, count: { type: "integer", minimum: 1, maximum: 999 },
-          }, required: ["bot_id", "action", "count"] }, description: "labor 支持 buy/water/harvest/plant/forage/craft；handoff 须 give/receive 或 store/take 配对；gathering/meal/fishing/care/expedition 可省略自动生成。" },
+          }, required: ["bot_id", "action", "count"] }, description: "labor 支持 buy/water/harvest/plant/forage/craft；handoff 须 give/receive 或 store/take 配对；付款双方用 give/receive、item=金币、count=金额，限当面时 target=hand，执行时传 activity_id 和 revision。gathering/meal/fishing/care/expedition 可省略自动生成。" },
         },
         required: ["action"],
       },
+    },
+  },
+  {
+    type: "function",
+    function: {
+      name: "transfer_gold",
+      description: "行动前远程转账，无需见面。operation_id 每笔唯一（如 d28-1800-布款），重试沿用原编号。仅正式执行回执表示到账。",
+      parameters: { type: "object", properties: {
+        activity_id: {type:"string",description:"履行金币交接时填约定编号和版本"}, revision:{type:"integer"},
+        target: { type: "string" }, amount: { type: "integer", minimum: 1 },
+        operation_id: { type: "string", minLength: 1, maxLength: 96 }, note: { type: "string", maxLength: 80 },
+      }, required: ["target","amount","operation_id"] },
     },
   },
   {
@@ -168,6 +181,7 @@ export const TOOL_SCHEMAS = Object.freeze([
       parameters: {
         type: "object",
         properties: {
+          activity_id: {type:"string",description:"当面履行金币交接时填约定编号和版本"}, revision:{type:"integer"},
           to: { type: "string", description: "NPC 或居民 Bot 的名字/ID；同名须使用 ID" },
           item: { type: "string", description: "背包里的物品名或 ID；给居民 Bot 赠金时可省略（直接传 gold）或填「金币」" },
           count: { type: "integer", minimum: 1, default: 1, description: "仅 Bot 交接支持数量（物品 1–99 件；item='金币' 时为金币数额）；NPC 仍送一件" },
@@ -315,6 +329,9 @@ export const TOOL_SCHEMAS = Object.freeze([
           guide:{type:"boolean",description:"配合 zone=shallow，查询全镇矿区生物图鉴"},
           report:{type:"boolean",description:"配合 zone=shallow，只读本人最近一场矿区战斗的逐回合记录"},
           choice:{type:"string",description:"现场 choices 中的 id"},
+          weapon:{type:"string",enum:["长剑","双刃","战锤","长枪"],description:"首次 enter 免费任选：稳攻、敏捷、重击或首击"},
+          repeat:{anyOf:[{type:"integer",minimum:1},{type:"string",enum:["until_empty"]}],description:"dig 自选连续采矿次数或采至枯竭，不填仅一次"},
+          minEnergy:{type:"integer",minimum:0,description:"dig 保留体力" },
           cycle:{type:"integer"},revision:{type:"integer"},mark:{type:"string",maxLength:60},
           node: { type: "string", description: "农场清石填 farm_rock / 农场石头（在农场可省略）；山区露天矿点填铜矿台地 copper_ledge、铁矿山脊 iron_ridge、石英露头 quartz_outcrop、碎岩采石点 stone_quarry（在山区可省略）。" },
           count: { type: "integer", minimum: 1, maximum: 10, description: "选填：农场清石时一次批量清理的块数（1–10）" },
@@ -403,8 +420,8 @@ export const TOOL_SCHEMAS = Object.freeze([
     type: "function",
     function: {
       name: "watch_tv",
-      description:"list 免费查节目，watch 自动去农舍坐下，replay 用 episode 回看已播教程。天气1分钟、教学10分钟，自然放映室每6分钟回1体力。可填 food 边吃边看，耗时取较长者。看完才学会，观看放最后。",
-      parameters:{type:"object",properties:{action:{type:"string",enum:["list","watch","replay"]},
+      description:"join 跟同伴一起看剩余节目，满1分钟算看过。list 免费查节目，watch 自动去农舍坐下，replay 用 episode 回看已播教程。天气1分钟、教学10分钟，自然放映室每6分钟回1体力。可填 food 边吃边看，耗时取较长者。看完才学会，观看放最后。",
+      parameters:{type:"object",properties:{action:{type:"string",enum:["list","watch","replay","join"]},
         channel:{type:"string",enum:["weather","farming","kitchen","workshop","outing","nature"]},episode:{type:"string"},
         food:{type:"string",description:"背包里的一份食物或饮料，与节目同时开始"},minutes:{type:"integer",minimum:1,maximum:120},proceed}},
     },
@@ -518,6 +535,7 @@ export const TOOL_SCHEMAS = Object.freeze([
         type: "object",
         properties: { proceed,
           item: { type: "string", description: "背包里的物品名或 ID" },
+          account: { type: "string", enum: ["personal", "public"], description: "默认个人钱包；多人农场可选 public 存入公账" },
           count: { type: "integer", minimum: 1, description: "投递数量；省略则投递该物品全部" },
         },
         required: ["item"],

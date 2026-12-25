@@ -196,6 +196,7 @@ test("冬季能采木材和挖石头；矿石及副产物须全部装下；野�
 });
 
 function mockRolls(t: TestContext, draws: number[]) {
+  draws.push(0.99); // 收竿后独立判定见闻
   return t.mock.method(Math, "random", () => {
     assert.ok(draws.length, "钓鱼多取了一次随机数");
     return draws.shift()!;

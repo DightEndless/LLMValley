@@ -26,6 +26,7 @@ export interface PlotState {
     name?: string;
     stage: number; // 0..4
     ready: boolean;
+    forecast?: string;
   };
 }
 

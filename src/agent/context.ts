@@ -30,7 +30,7 @@ import { ensureTownProjects, townProjectsSummary, trapForecast } from "../core/t
 import { isMultiResidentWorld, publicTreasuryBalance } from "../core/public-treasury.ts";
 import { cropByName, itemDisplayName } from "../data/game-data.ts";
 import type { GameWorld } from "../core/world.ts";
-import {survey,deadline,sackHints} from "../core/shallow.ts";
+import {survey,deadline,sackHints,mineNotebook} from "../core/shallow.ts";
 import { computeFarmPatches } from "../core/farm-patches.ts";
 import { farmObstacleSummary } from "../core/farm-obstacles.ts";
 import { describeDestinations, MAP_LABEL } from "./tools.ts";
@@ -46,6 +46,7 @@ import { ARMOR_TIERS, WEAPON_TIERS, botCombatStats, botGear } from "../core/mine
 import { describeAppearance } from "../character/wardrobe-catalog.ts";
 import { publicResidents } from "../core/public-residents.ts";
 import { buildLocalTextView } from "../render/text-map.ts";
+import { paymentFacts } from "../core/wallet-ledger.ts";
 import { projectResources } from "../core/resource-timeline.ts";
 import { residentPosition } from "../core/resident-presence.ts";
 
@@ -279,7 +280,9 @@ export function buildLiveContext(
   const z=world.townLife.shallow;
   const mineText = z ? deadline(z,z.miners[bot.id]?.at)+(z.miners[bot.id]?.at?
     "；井下可远程 talk、进食、查阅和回复消息；每步用 mine(zone=shallow,choice=选项id,cycle,revision)，排好一步就 done，下一轮再看结果；留言只是居民原话。"+JSON.stringify(survey(z,bot,world.time)):
-    "；mine(zone=shallow) 查路线，入井参数 "+JSON.stringify({zone:"shallow",choice:"enter",cycle:z.start,revision:survey(z,bot,world.time).revision})+"，首次免费领灯和旧剑。"+(sackHints(z,world.time)??"")+(Object.values(z.rooms).some(r=>r.event?.left)?"井下有人受困，查现场救援方向，可先 talk 联系。":"")) : "带镐到矿口，mine(zone=shallow) 查当前路线。";
+    "；mine(zone=shallow) 查路线，入井参数 "+JSON.stringify({zone:"shallow",choice:"enter",cycle:z.start,revision:survey(z,bot,world.time).revision})+"，首次免费领灯并用 weapon 自选长剑、双刃、战锤、长枪。"+(sackHints(z,world.time)??"")+(Object.values(z.rooms).some(r=>r.event?.left)?"井下有人受困，查现场救援方向，可先 talk 联系。":"")) : "带镐到矿口，mine(zone=shallow) 查当前路线。";
+  if (z && !z.miners[bot.id]?.at && z.miners[bot.id]?.seen.length)
+    parts.push("【矿区手记】"+mineNotebook(z,bot).join("；"));
   const statText = `攻 ${stats.atk}/防 ${stats.def}/敏 ${stats.agi}/抗 ${stats.res}${stats.buffLabel ? `[${stats.buffLabel}]` : ""}`;
   parts.push(`【装备】${WEAPON_TIERS[gear.weaponLevel]}（${gear.weaponLevel}级） · 护戒：${ARMOR_TIERS[gear.armorLevel]}（${gear.armorLevel}级） · 战力（${statText}） · ${mineText}`);
   parts.push(`【当前穿搭】${describeAppearance(bot.appearance)}`);
@@ -290,6 +293,14 @@ export function buildLiveContext(
   }
   const walletTag = isMultiResidentWorld(world) ? "【个人钱包（与搭档各自独立，公共支出走农场公账）】" : "【钱】";
   parts.push(`${walletTag}${Math.round(viewBot.wallet)} G`);
+  if (isMultiResidentWorld(world)) {
+    const payments = paymentFacts(world,bot.id).slice(-5);
+    parts.push("交易以实际回执为准，对话和计划不代表交付。今日金币交接："+(payments.join("；") || "暂无记录"));
+    const balances = (projected ?? projectResources(world, world.time)).bots;
+    const peers = [...world.bots.values()].filter(peer => peer.id !== bot.id)
+      .map(peer => `${peer.name} ${balances.get(peer.id)?.wallet ?? peer.wallet}G`);
+    parts.push(`家庭资金：公共 ${publicTreasuryBalance(world)}G｜${peers.join("｜")}`);
+  }
   const allNpcs = [...world.npcs.values()];
   const familiar = familiarExperts(world, bot);
   const lessons = lessonRecall(world, bot);
@@ -628,7 +639,7 @@ function summarizePlotGroup(ps: readonly Plot[]): string {
   return `已开垦 ${tilled} 格（空地 ${empty} / 生长中 ${planted - readyTotal} / 成熟 ${readyTotal} / 今日待浇 ${dryTotal}）${segs.length ? `，${segs.join("；")}` : ""}`;
 }
 
-import { dreamBlessings, dreamOptions, shopHint } from "../core/tree-dream.ts";
+import { dreamBlessings, dreamOptions, dreamNotebook, shopHint } from "../core/tree-dream.ts";
 export function formatFarm(world: GameWorld, resident?: Bot, conversation = ""): string {
   const lines: string[] = [];
   const patches = computeFarmPatches(world);
@@ -806,6 +817,7 @@ export function formatFarm(world: GameWorld, resident?: Bot, conversation = ""):
         const p = today.run?.players[id];
         return (world.bots.get(id)?.name ?? id)+"："+(!p?"已离场":p.waiting?"在"+p.waiting+"等人":p.position??"树洞入口");
       });
+      if (active) lines.push("【个人梦境手记】"+JSON.stringify(dreamNotebook(world,resident)));
       lines.push("【年轮之梦】"+roster.join("；"));
       if(wt.dreamFauna)lines.push("查看已遇生物：visit 世界树，action=browse，text=生物志。");
       if(active?.drinks?.length)lines.push("本趟生效的调饮："+active.drinks.join("、"));
@@ -873,7 +885,11 @@ export function memoryLine(
     case "talk":
       if (result.npcId !== undefined) return `${time} 和${result.name}交谈：${result.line ?? "对方没有说话"}`;
       return `${time} ${toolName}`;
+    case "transfer_gold":
+      return time+" "+(result.scheduled ? "转账待执行" : "转账回执："+String(result.状态))+" "+String(args.amount)+"G → "+String(args.target);
     case "give":
+      if (result.scheduled && result.residentId && result.gold===undefined)
+        return time+" 已安排给"+String(result.residentId)+"送"+String(args.item)+"，待确认交接";
       if (result.交付委托 !== undefined) {
         return `${time} 当面交付了委托 ${result.交付委托}${result.报酬 ? `（报酬 ${result.报酬}）` : ""}`;
       }

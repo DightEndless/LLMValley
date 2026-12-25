@@ -770,11 +770,18 @@ export const CULINARY_RECIPES: readonly CulinaryRecipe[] = [
   },
   ...kitchenShows.map((d):CulinaryRecipe=>({
     id:d.id,name:d.name,slot:"food",tier:"broadcast",aliases:[],seasonings:d.seasonings,
-    desc:"《家常厨房》"+(d.season?"当季第3天":"第"+d.day+"天")+"首播（饱腹 +"+d.hungerGain+"，体力 +"+d.energyGain+"）",
+    desc:"《家常厨房》"+(d.season?"当季第3天":"第"+d.day+"天")+"首播",
     ingredients:d.ingredients.map(ids=>ids.length===1 ? itemReq(ids[0]!,1) :
       anyReq(ids,ids.map(id=>itemReq(id,1).label).join("或"),1)),
   })),
 ];
+
+for (const recipe of CULINARY_RECIPES) {
+  const item = catalogItem(recipe.id);
+  if (!item || recipe.desc.includes("饱腹 +")) continue;
+  const health = item.hpGain === undefined ? "" : "，生命 +" + item.hpGain;
+  recipe.desc += `（饱腹 +${item.hungerGain}，体力 +${item.energyGain}${health}）`;
+}
 
 export const DEFAULT_RECIPE_IDS = new Set(
   CULINARY_RECIPES.filter((r) => r.tier === "default").map((r) => r.id),

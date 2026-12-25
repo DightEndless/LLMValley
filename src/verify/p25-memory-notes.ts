@@ -128,7 +128,7 @@ test("夜间自动沉淀笔记、次日 06:00 清空 todayLore、目录冻结入
 
   consolidateNightlyNotes(world, bot);
   assert.ok(bot.notes!.some((n) => n.title === "书摘与诀窍"));
-  assert.ok(bot.notes!.some((n) => n.title === "矿洞记录"));
+  assert.ok(bot.notes!.some((n) => n.title === "矿洞与世界树记录" && n.summary.includes("3/")));
   assert.ok(bot.notes!.some((n) => n.title === "镇民送礼记录"));
 
   // 推到第 2 天 06:00（daily_tick）
@@ -142,7 +142,7 @@ test("夜间自动沉淀笔记、次日 06:00 清空 todayLore、目录冻结入
   assert.equal(world.day, 2);
   assert.deepEqual(bot.todayLore, []);
   assert.match(formatNoteCatalog(bot), /【长期笔记目录】/);
-  assert.match(buildMemoryPrefix(bot, world), /【长期笔记目录】[\s\S]*\[\[矿洞记录\]\]/);
+  assert.match(buildMemoryPrefix(bot, world), /【长期笔记目录】[\s\S]*\[\[矿洞与世界树记录\]\]/);
 
   // 同日不同唤醒之间 system 消息（含长期笔记目录）字节完全一致
   const systemFrames: string[] = [];

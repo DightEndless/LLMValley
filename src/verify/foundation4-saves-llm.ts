@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { createServer, type IncomingHttpHeaders, type Server } from "node:http";
 import { join } from "node:path";
 import { test } from "node:test";
@@ -15,7 +15,8 @@ import { requestLocal, subscribeTimeline } from "./http.ts";
 const token = "foundation4-web-token";
 const key = "foundation4-provider-test-key";
 const auth = { Authorization: `Bearer ${token}` };
-const configPath = new URL("../../config.json", import.meta.url);
+import { userData } from "../user-data.ts";
+const configPath = join(userData,"config.json");
 const tools = [TOOL_SCHEMAS[0]!];
 const messages: ChatMessage[] = [{ role: "system", content: "Town rules" }, { role: "user", content: "Look around" }];
 
@@ -62,7 +63,8 @@ test("多存档：创建、自定义居民、拒绝忙时切换、保存/加载�
     assert.equal((await call("/api/saves", "GET")).body.currentSlot, "web");
     assert.equal((await call("/api/saves/load", "POST", { slot })).status, 404);
 
-    writeFileSync(new URL(`../../saves/${corrupt}.json`, import.meta.url), "{", { flag: "wx" });
+    mkdirSync(join(userData,"saves"),{recursive:true});
+    writeFileSync(join(userData,"saves",corrupt+".json"), "{", { flag: "wx" });
     const appearance = { ...defaultAppearance(), gender: "machine" as const };
     assert.deepEqual(await call("/api/saves/new", "POST", {
       slot, residentName: "阿禾", background: "镇上长大", traits: ["好奇"], speechStyle: "简短",
@@ -182,10 +184,10 @@ test("AI SDK 四协议离线往返：请求头、工具 schema、文本、用量
   const { server, baseURL, requests } = await mockModel();
   try {
     for (const protocol of protocols) {
-      const caller = makeLLMCaller({ protocol, baseURL, apiKey: key, model: "town-test" });
+      const caller = makeLLMCaller({ protocol, baseURL, apiKey: key, model: "town-test", network:{proxy:"",stream:false,first:10,idle:10,total:30}, });
       const first = await caller({ messages, tools });
       assert.equal(first.content, "Checking", protocol);
-      assert.deepEqual(first.usage, { promptTokens: 12, completionTokens: 3 }, protocol);
+      assert.deepEqual([first.usage?.promptTokens,first.usage?.completionTokens],[12,3],protocol);
       const [toolCall] = first.toolCalls;
       assert.ok(toolCall?.id, protocol);
       assert.deepEqual({ name: toolCall.name, arguments: toolCall.arguments }, { name: "look", arguments: args }, protocol);
@@ -225,6 +227,7 @@ test("运行时热切换：保留密钥、探测不提交、下一次唤醒走�
       const update = await call("/api/config/llm", "POST", {
         protocol, mode, baseURL, model: "town-test", apiKey: i === 0 ? key : "", persist: false,
         maxTokens: 8192 + i, reasoningEffort: "medium",
+        network:{proxy:"",stream:false,first:10,idle:10,total:30},
       });
       assert.equal(update.status, 200);
       assert.equal(update.body.protocol, protocol);
@@ -240,7 +243,7 @@ test("运行时热切换：保留密钥、探测不提交、下一次唤醒走�
       assert.equal(update.body.apiKeyMasked, "****-key");
       assert.equal("apiKey" in update.body, false);
       const probe = await call("/api/config/llm/test", "POST", { maxTokens: 2000, reasoningEffort: "low" });
-      assert.equal(probe.body.ok, true);
+      assert.equal(probe.body.ok, true, protocol+":"+JSON.stringify(probe.body));
       assert.equal(probe.body.reply, "OK");
       const request = requests.at(-1)!;
       assertProviderRequest(request, protocol);

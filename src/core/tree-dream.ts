@@ -28,6 +28,7 @@ const wares = [
 ];
 type Room = { name: string; enemy?: string; reward?: Loot; rest?: boolean; event?: DreamEvent; relic?: string };
 interface Traveller {
+  trail?: string[];
   weapon: import("../types.ts").MineWeapon;
   step: number;
   position?: string;
@@ -221,6 +222,14 @@ function encounters(world:GameWorld,bot:Bot,p:Traveller):[string,string,string][
     if(past)return [["echo","和年轮里昨天的自己打个招呼","你认出了昨天经过的"+past.text.split("：")[0]+"。那时的你停了一下，像是也看到了这边。"]];
   }
   return [];
+}
+
+export function dreamNotebook(world:GameWorld,bot:Bot) {
+  const today = world.townProjects?.worldTree?.dream;
+  const p = today?.day === world.day ? today.run?.players[bot.id] : undefined;
+  if (!p) return;
+  return { 本人路线:p.trail ?? (p.position ? [p.position] : []), 武器:p.weapon,
+    当前健康:bot.hp, 当前体力:bot.energy, 梦露:p.dew, 携带素材:p.cargo, 刷新:"次日路线重排" };
 }
 
 export function dreamOptions(world: GameWorld, bot: Bot) {
@@ -435,6 +444,7 @@ function joinBattle(world:GameWorld,bot:Bot,room:Room,run:DreamRun) {
     p.companions = [...new Set([...(p.companions??[]),...roster.filter(b=>b.id!==member.id).map(b=>b.name)])];
     p.waiting = undefined;
     p.position = room.name;
+    if (p.trail?.at(-1) !== room.name) (p.trail ??= []).push(room.name);
     const stats = personalStats(world,member,p,run);
     return {bot:member,stats,armorLevel:member.gear?.armorLevel??0,hpBefore:member.hp,
       hp:member.hp,shieldLeft:p.shield+stats.mineShield,alive:member.hp>0,
@@ -512,6 +522,7 @@ function joinBattle(world:GameWorld,bot:Bot,room:Room,run:DreamRun) {
 function arrive(world: GameWorld, bot: Bot, room: Room, p: Traveller, run: NonNullable<ReturnType<typeof ensureWorldTree>["dream"]>["run"], training?: string) {
   p.relics ??= [];
   p.position = room.name;
+  if (p.trail?.at(-1) !== room.name) (p.trail ??= []).push(room.name);
   const cleared = run!.cleared.includes(room.name);
   const visited = run!.visited ??= [];
   if (!visited.includes(room.name)) visited.push(room.name);

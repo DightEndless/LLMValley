@@ -254,6 +254,7 @@ test("配置 API 不重启世界即可开关 NPC 模型，fake 始终不请求�
     assert.equal((await api(endpoint, {
       protocol: "openai-compatible", mode: "live", baseURL: base(model) + "/v1", apiKey: "local-only",
       model: "town-test", maxTokens: 8192, reasoningEffort: "high",
+      network:{proxy:"",stream:false,first:10,idle:10,total:30},
     })).status, 200);
     bot.position = npc.position;
     bot.asleep = false;

@@ -20,6 +20,7 @@ import { FISHING_SPOTS } from "../data/waterfront.ts";
 import { MINE_ENTRANCE_POS } from "./mine.ts";
 import type { PartyExpeditionResolution } from "./party-expedition.ts";
 
+import { playing as currentBroadcast } from "./television.ts";
 type Objective = SharedActivity["objectives"][number];
 type Boundary = Extract<SimEvent, { activityId: string }>;
 const closed = new Set<SharedActivityStatus>(["completed", "cancelled", "missed", "expired"]);
@@ -155,6 +156,7 @@ export function sharedActivitiesFor(world: GameWorld, viewerId?: string) {
   return (world.townLife.sharedActivities ?? []).filter((activity) => !viewerId || activity.participants.includes(viewerId))
     .map((activity) => ({
       id: activity.id, revision: activity.revision, title: activity.title, kind: activity.kind, proposerId: activity.proposerId,
+      ...(activity.watchTogether ? {watch_together:true} : {}),
       guidance: guidance(world, activity, viewerId), outcomeSummary: activity.outcomeSummary,
       participants: [...activity.participants], status: activity.status,
       ...(activity.closeReason ? { closeReason: activity.closeReason } : {}),
@@ -171,6 +173,7 @@ export function sharedActivitiesFor(world: GameWorld, viewerId?: string) {
 
 function transition(world: GameWorld, activity: SharedActivity, status: SharedActivityStatus, byId?: string, reason?: string) {
   activity.status = status;
+  if (status==="completed") releaseSeek(world,activity);
   if (status === "declined") activity.closeReason = "declined";
   else if (status === "cancelled") activity.closeReason = "cancelled";
   else if (status === "missed") activity.closeReason = "missed";
@@ -217,10 +220,14 @@ function transition(world: GameWorld, activity: SharedActivity, status: SharedAc
   scheduleActivity(world, activity);
 }
 
+function offsite(o: Objective) {
+  return ["store","take"].includes(o.action) || (o.item === "金币" && o.target !== "hand");
+}
+
 export function meetingDeparture(world: GameWorld, bot: Bot, at: number) {
   const meeting = world.townLife.sharedActivities?.filter(a =>
     a.status === "scheduled" && a.startsAt > at && a.participants.includes(bot.id) &&
-    (a.kind !== "labor" || a.fieldWork !== undefined) && !(a.kind === "handoff" && a.objectives.every(o => ["store","take"].includes(o.action))))
+    (a.kind !== "labor" || a.fieldWork !== undefined) && !(a.kind === "handoff" && a.objectives.every(offsite)))
     .sort((a,b) => a.startsAt - b.startsAt)[0];
   if (!meeting) return Infinity;
   const path = route(bot.position, meeting.position,{heritage:world.townProjects.heritage});
@@ -228,7 +235,7 @@ export function meetingDeparture(world: GameWorld, bot: Bot, at: number) {
 }
 
 function hasMeetObjective(activity: SharedActivity): boolean {
-  return activity.kind === "gathering" || activity.objectives.some((o) => o.action === "meet");
+  return !activity.watchTogether && (activity.kind === "gathering" || activity.objectives.some((o) => o.action === "meet"));
 }
 
 // Allow a cast already in progress to finish after walking onto the pier.
@@ -408,6 +415,11 @@ export function commandSharedActivity(world: GameWorld, bot: Bot, args: Record<s
       return fail(kind === "care" ? "提出关怀请基于现场观察，或对方今日曾向你求助/告知" : "请在参与者都能听见的现场提出邀请");
     }
     let rawPos = args.position;
+    if (args.watch_together === true) {
+      if (kind !== "gathering" || participants.length > 3) return fail("共看电视请约两到三人的小聚");
+      rawPos = {map:"house",x:7,y:3};
+      if (title === "一起碰面") title = "一起看电视";
+    }
     if(kind==="gathering"){
       rawPos ??= bot.position;
       const start = args.starts_at ?? world.time+30;
@@ -446,6 +458,7 @@ export function commandSharedActivity(world: GameWorld, bot: Bot, args: Record<s
       responses: Object.fromEntries(participants.map((id) => [id, { status: id === bot.id ? "accepted" : "pending", ...(id === bot.id ? { at: world.time } : {}) }])),
       status: "proposed", position, startsAt: args.starts_at, endsAt: args.ends_at as number, arrivedAt: {}, objectives: tasks, history: [],
       ...(fieldWork ? { fieldWork } : {}),
+      ...(args.watch_together === true ? {watchTogether:true} : {}),
     };
     if (simple && all.some(a => a.autoSchedule && a.status === "proposed" && a.proposerId === bot.id &&
         a.title === title && a.kind === kind && a.startsAt === activity.startsAt && a.endsAt === activity.endsAt &&
@@ -513,7 +526,7 @@ export function commandSharedActivity(world: GameWorld, bot: Bot, args: Record<s
     if (activity.autoSchedule && activity.status === "scheduled") return { ok: true, activities: sharedActivitiesFor(world, bot.id) };
     if (activity.status !== "accepted") return fail("须全员确认同一版约定才能排期");
     if (activity.autoSchedule && activity.kind !== "labor" && !(activity.kind === "handoff" &&
-        activity.objectives.every(o => ["store", "take"].includes(o.action)))) {
+        activity.objectives.every(offsite))) {
       for (const id of activity.participants) {
         const member = world.bots.get(id)!;
         const free = freeAfter(world,id);
@@ -577,7 +590,79 @@ function arrival(world: GameWorld, activity: SharedActivity): boolean {
     } else if (!here) together = false;
   }
   if (together) activity.togetherAt ??= world.time;
+  if (together) releaseSeek(world,activity);
   return together;
+}
+
+function releaseSeek(world:GameWorld, activity?:SharedActivity, pair?:Set<string>) {
+  for (const event of [...world.queue]) {
+    if (event.type!=="action_done" || event.action.type!=="idle" || event.action.interrupted ||
+        event.action.startedAt>world.time || event.at<=world.time) continue;
+    const seek=event.action.interaction;
+    if (seek?.kind!=="resident-seek" || !seek.waiting || seek.activityId!==activity?.id ||
+        (seek.revision!==undefined && seek.revision!==activity?.revision)) continue;
+    const participants=pair ?? new Set(activity?.participants);
+    if (!participants.has(event.bot) || !participants.has(seek.residentId)) continue;
+    if (activity?.status!=="completed") seek.foundAt=world.time;
+    event.action.until=world.time;
+    world.queue=world.queue.filter(e=>e!==event);
+    world.schedule({...event,at:world.time});
+    const member=world.bots.get(event.bot);
+    if (!member || world.queue.some(e=>e.type==="action_done" && e.bot===event.bot && e.at>world.time)) continue;
+    const wake=world.queue.find(e=>e.type==="wakeup" && e.bot===event.bot);
+    if (wake?.type!=="wakeup" || wake.at<=world.time) continue;
+    world.cancelWakeups(event.bot);
+    member.nextWakeAt=world.time;
+    world.schedule({...wake,at:world.time});
+  }
+}
+
+export function observeBroadcast(world: GameWorld, from: number) {
+  for (const a of world.townLife.sharedActivities ?? []) {
+    if (!a.watchTogether || a.status !== "active") continue;
+    const start = Math.max(from,a.startsAt);
+    if (Math.min(world.time,a.endsAt) < start+1) continue;
+    const episodes = a.participants.map(id=>{
+      const action = world.bots.get(id)?.currentAction;
+      if (!action || Math.min(action.until,Number(action.args?.tvUntil)) < start+1) return;
+      return currentBroadcast(action,start)?.id;
+    });
+    if (!episodes[0] || !episodes.every(id=>id===episodes[0])) continue;
+    a.togetherAt ??= start;
+    for (const o of a.objectives) credit(o,"tv:"+episodes[0]+":"+start,start+1,1);
+    complete(world,a);
+  }
+}
+
+export function creditPayment(world: GameWorld, from: Bot, to: Bot, amount: number, id: string,
+  method: "hand" | "remote", activityId?: string, revision?: number) {
+  if (!activityId || !revision) return;
+  const a = world.townLife.sharedActivities?.find(x => x.id === activityId && x.revision === revision);
+  if (!a || a.kind !== "handoff" || a.status !== "active" || world.time < a.startsAt || world.time >= a.endsAt) return;
+  const debit = a.objectives.find(o => o.action === "give" && o.item === "金币" &&
+    o.botId === from.id && o.withId === to.id && o.count === amount && !o.done);
+  const creditTo = a.objectives.find(o => o.action === "receive" && o.item === "金币" &&
+    o.botId === to.id && o.withId === from.id && o.count === amount && !o.done);
+  if (!debit || !creditTo) return;
+  if ([debit,creditTo].some(o => o.target === "hand") &&
+      (method !== "hand" || !atMeeting(world,a,from.id) || !atMeeting(world,a,to.id))) return;
+  if (method === "hand") arrival(world,a);
+  for (const o of [debit,creditTo]) credit(o, "payment:" + from.id + ":" + id, world.time, amount);
+  complete(world,a);
+}
+
+export function recordInPersonExchange(world: GameWorld, sender: Bot, recipient: Bot, id: string) {
+  const pair = new Set([sender.id, recipient.id]);
+  const meeting = world.townLife.sharedActivities?.find(a => a.status === "active" && hasMeetObjective(a) &&
+    a.startsAt <= world.time && world.time < a.endsAt && a.participants.length === 2 &&
+    a.participants.every(member => pair.has(member) && atMeeting(world, a, member)));
+  releaseSeek(world,undefined,pair);
+  if (!meeting || !hasMeetObjective(meeting)) return;
+  arrival(world, meeting);
+  for (const objective of meeting.objectives) {
+    if (objective.action === "meet") credit(objective, "exchange:" + id, world.time, 1);
+  }
+  complete(world, meeting);
 }
 
 export function advanceSharedActivity(world: GameWorld, event: Boundary): void {

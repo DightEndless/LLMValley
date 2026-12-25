@@ -238,8 +238,9 @@ test("真实 CLI 隔离验收（假 LLM、startPaused、无个人数据）", { t
   await cp(join(source, "src"), join(root, "src"), {
     recursive: true, filter: (path) => path !== join(source, "src", "verify"),
   });
-  await cp(join(source, "client", "shared"), join(root, "client", "shared"), { recursive: true });
-  await cp(join(source, "client", "modules", "character"), join(root, "client", "modules", "character"), { recursive: true });
+  await cp(join(source,"client"),join(root,"client"),{
+    recursive:true,filter:path=>path!==join(source,"client","assets"),
+  });
   for (const path of ["package.json", "data/crops.json", "data/npcs/roster.json"]) {
     await cp(join(source, path), join(root, path));
   }

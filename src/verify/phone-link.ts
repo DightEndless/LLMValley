@@ -29,6 +29,10 @@ test("公网：单次配对、同源操作、增量恢复、关闭",async t=>{
   assert.match(result.cookie,/Secure; HttpOnly; SameSite=Strict/);
   assert.equal((await join()).status,403);
   const cookie=result.cookie.split(";")[0]!;
+  assert.equal((await call("/api/decisions")).status,403);
+  assert.equal((await call("/api/decisions?bot=bot_1",{cookie})).status,200);
+  assert.equal((await call("/api/decisions",{cookie,origin},"POST")).status,403);
+  assert.equal((await call("/api/impressions",{cookie})).status,403);
   assert.match(result.cookie,/Max-Age=2592000/);
   assert.equal((await call("/?phone=1&quick=1",{cookie})).status,200);
   assert.equal((await call("/api/pause",{cookie,origin},"POST")).status,200);

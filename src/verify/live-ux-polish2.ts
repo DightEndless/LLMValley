@@ -189,6 +189,7 @@ test("go 和 visit 按抵达时刻列出室内居民；单独走进房间时触�
 
 const request = { messages: [{ role: "user", content: "Reply OK" }] satisfies ChatMessage[], tools: [] };
 const llm = (reasoningEffort?: "auto") => makeLLMCaller({
+  network:{proxy:"",stream:false,first:10,idle:10,total:30},
   baseURL: "http://127.0.0.1:1/v1", apiKey: "test-key", model: "town-test", reasoningEffort,
 });
 const okReply = () => Response.json({ choices: [{ message: { content: "OK" }, finish_reason: "stop" }] });

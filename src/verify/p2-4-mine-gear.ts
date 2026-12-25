@@ -19,7 +19,12 @@ const options: WorldOptions = {
   weatherRoller: () => ({ type: "sunny", temp: 14 }),
 };
 
-const freshWorld = () => new GameWorld(makeWorld({ botPersona: persona }), options);
+// Legacy floor saves have no generated expedition map.
+const freshWorld = () => {
+  const raw=makeWorld({botPersona:persona});
+  delete raw.townLife.shallow;
+  return new GameWorld(raw,options);
+};
 const ctxOf = (world: GameWorld) => ({ world, bot: world.bots.get("bot_1")!, plan: new ActionPlan(world.time, 240) });
 
 async function finishAction(world: GameWorld, action: Action) {

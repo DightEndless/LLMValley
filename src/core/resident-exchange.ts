@@ -2,12 +2,55 @@ import type { Action, Bot, Item, Position } from "../types.ts";
 import type { GameWorld } from "./world.ts";
 import { addItemsToBag, canAddItemsToBag } from "./inventory.ts";
 import { deliverLoot } from "./loot-delivery.ts";
+import { postWallet } from "./wallet-ledger.ts";
+import { creditPayment, recordInPersonExchange } from "./shared-activities.ts";
 import { remember } from "./memory.ts";
 import { isInteriorMap } from "../data/interiors.ts";
 import { withinWalkingSteps } from "./navigation.ts";
 import { residentAction, residentPosition } from "./resident-presence.ts";
-import { projectResources } from "./resource-timeline.ts";
+import { captureImmediateResources, projectResources } from "./resource-timeline.ts";
 import { recordResidentGift, recordResidentGoldGift } from "./resident-relationships.ts";
+
+export function settleGold(world: GameWorld, bot: Bot, peer: Bot, amount: number,
+  id: string, note: string, method: "remote" | "hand", activityId?: string, revision?: number) {
+  const receipts = world.townLife.goldReceipts ??= [];
+  const previous = receipts.find(r => r.fromId === bot.id && r.id === id);
+  if (previous) {
+    if (previous.toId !== peer.id || previous.amount !== amount || previous.method !== method || previous.note !== note ||
+        previous.activityId !== activityId || previous.revision !== revision)
+      return { error: "该操作编号已用于另一笔交易" };
+    return previous;
+  }
+  if (!id.trim() || bot.id === peer.id || world.bots.get(peer.id) !== peer ||
+      world.bots.get(bot.id) !== bot || !Number.isSafeInteger(amount) || amount < 1)
+    return { error: "请核对付款人、收款人和正整数金额" };
+  const receipt = { id, at: world.time, fromId: bot.id, toId: peer.id, amount, method, note, activityId, revision };
+  if (method === "remote" && bot.wallet < amount) {
+    const failure = { ...receipt, error: `可用 ${bot.wallet}G，还差 ${amount - bot.wallet}G` };
+    receipts.push(failure);
+    return failure;
+  }
+  // 当面交接已在出发时预扣，远程转账只在正式调用时扣款。
+  const debit = method === "remote" ? captureImmediateResources(world,bot) : undefined;
+  const credit = captureImmediateResources(world,peer);
+  if (method === "remote") bot.wallet -= amount;
+  peer.wallet += amount;
+  debit?.();
+  credit();
+  receipts.push(receipt);
+  const label = (method === "hand" ? "当面赠金" : "远程转账") + (note ? " · " + note : "");
+  postWallet(world,bot.id,-amount,label + " → " + peer.name,true);
+  postWallet(world,peer.id,amount,label + " ← " + bot.name,true);
+  creditPayment(world, bot, peer, amount, id, method, activityId, revision);
+  if (method === "remote") {
+    const text = `${bot.name} → ${peer.name}　${amount}G${note ? "｜" + note : ""}｜已到账`;
+    world.log("action", text, bot.name);
+    world.pushEvent({ type: "resident_transfer", category: "daily", baseScore: 15, bot: bot.name, text });
+    remember(bot, world.time, text, 6);
+    remember(peer, world.time, text, 6);
+  }
+  return receipt;
+}
 
 /** 只检查主动送出者。接收者无需停工或醒来。 */
 export function residentExchangeAvailable(world: GameWorld, bot: Bot, at = world.time): boolean {
@@ -85,11 +128,12 @@ export function finishResidentExchange(world: GameWorld, bot: Bot, action: Actio
     }
     data.settled = true;
     data.delivered = true;
-    peer.wallet += amount;
+    settleGold(world, bot, peer, amount, data.id, "", "hand", data.activityId, data.revision);
     const gifts = world.townLife.residentGifts ??= [];
     gifts.push({ id: data.id, at: world.time, fromId: bot.id, toId: peer.id, items: [], gold: amount });
     if (gifts.length > 50) gifts.splice(0, gifts.length - 50);
     recordResidentGoldGift(world, bot, peer, data.id, amount);
+    recordInPersonExchange(world, bot, peer, data.id);
     record(world, bot, action, "resident_gold_gift", `当面自愿赠予${peer.name} ${amount} G`);
     remember(peer, world.time, `当面收到了${bot.name}自愿赠予的 ${amount} G`, 6);
     world.discardAllPrefetches();
@@ -120,6 +164,7 @@ export function finishResidentExchange(world: GameWorld, bot: Bot, action: Actio
     gifts.push({ id: data.id, at: world.time, fromId: bot.id, toId: peer.id, items: structuredClone(data.items) });
     if (gifts.length > 50) gifts.splice(0, gifts.length - 50);
     recordResidentGift(world, bot, peer, data.id, data.items);
+    recordInPersonExchange(world, bot, peer, data.id);
     const label = data.items.map((item) => `${item.name}×${item.count}`).join("、");
     record(world, bot, action, "resident_gift", `当面送给${peer.name}：${label}`);
     remember(peer, world.time, `当面收到了${bot.name}送来的${label}`, 6);
@@ -130,6 +175,11 @@ export function finishResidentExchange(world: GameWorld, bot: Bot, action: Actio
   const peer = world.bots.get(data.residentId);
   const name = peer?.name ?? data.residentId;
   const activity = data.activityId && world.townLife.sharedActivities?.find((entry) => entry.id === data.activityId);
+  if (data.revision !== undefined && (!activity || activity.revision !== data.revision)) return true;
+  if (data.foundAt !== undefined) {
+    record(world,bot,action,"resident_seek_found",`已与${name}碰面`);
+    return true;
+  }
   let outcome: "found" | "late" | "missed" | "completed";
   let text: string;
   if (action.interrupted) {

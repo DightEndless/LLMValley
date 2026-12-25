@@ -135,7 +135,7 @@ test("两 bot 不会抢到同一资源；进行中读档仍按时结算、叠加
   assert.equal(world.bots.get("bot_1")!.currentAction?.type, "mine");
   const restored = new GameWorld(deserializeWorld(roundTrip(world)), { agent: idle, maxDay: 2 });
   const bot = restored.bots.get("bot_1")!;
-  assert.deepEqual(toRenderWorld(restored).bots[0]!.bag, [ore.item], "完成前画面投影不提前泄露矿石");
+  assert.deepEqual(toRenderWorld(restored).bots[0]!.bag, [{...ore.item,subtotal:90}], "完成前画面投影不提前泄露矿石");
   assert.equal(toRenderWorld(restored).bots[0]!.activity, "挖矿");
   assert.deepEqual(pendingActions(restored).find((a) => a.type === "mine")?.position, standing(ore));
   while (

@@ -98,12 +98,22 @@ export function episode(w:GameWorld,b:Bot,args:Record<string,unknown>):Episode|u
   return showsFor(w).find(e=>e.id===id);
 }
 // Room scenery survives a prior passing notice. Only the daily bulletin is one-shot.
+export function liveTV(w:GameWorld,b:Bot){
+  const viewers=w.queue.flatMap(e=>e.type==="action_done"&&e.bot!==b.id&&playing(e.action,w.time)
+    ? [{name:w.bots.get(e.bot)!.name,action:e.action}]:[]);
+  if(!viewers.length)return;
+  const show=playing(viewers[0]!.action)!;
+  const until=Math.max(...viewers.map(v=>Number(v.action.args!.tvUntil)));
+  const names=viewers.map(v=>v.name).join("、");
+  return {show,until,names,hint:names+"正在看《"+show.title+"》，还剩"+(until-w.time)+"分钟。"+
+    (viewers.length>=3?"沙发已满。":"可用 watch_tv(action=join) 一起看。")};
+}
 export function roomTelevision(w:GameWorld,b:Bot){
   const first=b.lastTvNoticeDay!==w.day;
   const guide=schedule(w,b).filter(s=>s.preview).map(s=>
     s.name+"("+s.channel+")"+(first&&s.premiere&&!s.seen?"今天首播":"")+"《"+s.title+"》："+s.preview);
   const unseen=first?showsFor(w).filter(e=>!b.knowledge.has("tv:"+e.id)).length:0;
-  return "【客厅】沙发朝着电视。教程10分钟，可用 eat 加 channel 边吃边看。"+guide.join("；")+
+  return "【客厅】"+(liveTV(w,b)?.hint??"")+"沙发朝着电视。教程10分钟，可用 eat 加 channel 边吃边看。"+guide.join("；")+
     "。"+(unseen?unseen+"期未看，":"")+"watch_tv(action=list) 查节目与回放。";
 }
 export function tvNotice(w:GameWorld,b:Bot){
@@ -122,17 +132,21 @@ export function playing(a?:Action,at?:number){
 }
 export function advanceTV(b:Bot,from:number,to:number){
   const a=b.currentAction;
+  if(a?.args?.tvJoin&&playing(a,from)&&to>=Number(a.args.tvStart)+1)learnTV(b,playing(a)!);
   if(!a||playing(a)?.channel!=="nature")return;
   const start=Number(a.args?.tvStart),end=Math.min(a.until,Number(a.args?.tvUntil));
   const ticks=(t:number)=>Math.floor((Math.min(t,end)-start)/6);
   if(end>from)b.energy=Math.min(100,b.energy+ticks(to)-ticks(from));
 }
+function learnTV(b:Bot,e:Episode){
+  if(e.channel!=="weather"&&e.channel!=="nature")b.knowledge.add("tv:"+e.id);
+  if(e.recipe&&!(b.learnedRecipes??=[]).includes(e.recipe))b.learnedRecipes.push(e.recipe);
+}
 export function finishTV(w:GameWorld,b:Bot,a:Action){
   const e=playing(a);
   if(!e||w.time!==a.args?.tvUntil)return;
-  if(e.channel!=="weather"&&e.channel!=="nature")b.knowledge.add("tv:"+e.id);
-  if(e.recipe&&!(b.learnedRecipes??=[]).includes(e.recipe))b.learnedRecipes.push(e.recipe);
-  const text="看完《"+e.title+"》："+e.body+(e.recipe?" 已学会这道料理。":"");
+  learnTV(b,e);
+  const text=(a.args?.tvJoin?"和"+a.args.tvJoin+"一起看了《":"看完《")+e.title+"》："+e.body+(e.recipe?" 已学会这道料理。":"");
   remember(b,w.time,text,e.channel==="nature"?3:7);
   w.log("action",text,b.name);
   // Knowledge is additive. Drafts replay on live state; first calls compare prompts.

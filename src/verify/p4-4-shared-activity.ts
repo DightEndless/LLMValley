@@ -3,6 +3,7 @@ import { test } from "node:test";
 import { makeAgentRunner } from "../agent/loop.ts";
 import { executeTool } from "../agent/tools.ts";
 import { commandSharedActivity, observeSharedActivityAction, sharedActivitiesFor } from "../core/shared-activities.ts";
+import { finishResidentExchange } from "../core/resident-exchange.ts";
 import { residentPosition } from "../core/resident-presence.ts";
 import { executeResidentSocialTool } from "../core/resident-social.ts";
 import { deserializeWorld, serializeWorld } from "../core/save.ts";
@@ -81,6 +82,52 @@ test("同一邀请只发一次；钓点改期须重新确认", () => {
   assert.equal(act.responses[a.id]?.status,"pending");
   command(world,a,{action:"accept",id:act.id, revision:2});
   assert.equal(act.status,"scheduled");
+});
+
+test("碰面当场付460G后离开，旧等候不能再报扑空", async () => {
+  const world = fresh();
+  const [a,b] = bots(world);
+  const start = world.time;
+  const activity = propose(world,"gathering",undefined,start+60);
+  agree(world,activity);
+  await through(world,start);
+  const wait = new ActionPlan(start,60).push({type:"idle",minutes:55,interaction:{
+    kind:"resident-seek",residentId:a.id,activityId:activity.id,revision:activity.revision,waiting:true
+  }});
+  world.schedule({type:"action_done",at:wait.until,bot:b.id,action:wait});
+  a.wallet = 460;
+  const plan = new ActionPlan(start,60);
+  assert.ok(executeTool({world,bot:a,plan},"give",{to:b.id,gold:460}).ok);
+  finishResidentExchange(world,a,plan.actions[0]!);
+  assert.equal(wait.until,world.time);
+  assert.equal(activity.status,"completed");
+  a.position = {map:"farm",x:4,y:4};
+  await through(world,start+55);
+  assert.match(wait.desc ?? "",/已与.+碰面/);
+  await through(world,start+60);
+  assert.equal(activity.status,"completed");
+});
+
+test("付款目标只认指定版本的到账记录，重试不补挂约定", async () => {
+  const world = fresh();
+  const [a,b] = bots(world);
+  const activity = propose(world,"handoff",[
+    {bot_id:a.id,with_id:b.id,action:"give",item:"金币",count:460},
+    {bot_id:b.id,with_id:a.id,action:"receive",item:"金币",count:460}
+  ]);
+  agree(world,activity);
+  await through(world,world.time);
+  const pay = (operation_id:string,revision?:number) => executeTool({world,bot:a,plan:new ActionPlan(world.time)},
+    "transfer_gold",{target:b.id,amount:460,operation_id,activity_id:activity.id,revision});
+  a.wallet = 0;
+  assert.equal(pay("不足",activity.revision).ok,false);
+  a.wallet = 920;
+  assert.ok(pay("另付",activity.revision+1).ok);
+  assert.equal(pay("另付",activity.revision).ok,false);
+  assert.equal(activity.status,"active");
+  assert.ok(pay("履约",activity.revision).ok);
+  assert.equal(activity.status,"completed");
+  assert.equal(a.wallet,0);
 });
 
 async function through(world: GameWorld, time: number) {

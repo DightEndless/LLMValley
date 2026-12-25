@@ -223,7 +223,7 @@ test("地表矿石与石头全批结算：旧版延迟动作满包回滚保留�
   bot.position = { map: node.map, x: node.x, y: node.y };
   bot.tools!.pickaxe = 2;
   bot.research = defaultBotResearch();
-  bot.research.mining = { level: 1, xp: 120 };
+  bot.research.mining = { level: 2, xp: 320 };
   bot.bag = fillers(14);
   const plan = new ActionPlan(world.time);
   assert.ok(executeTool({ world, bot, plan }, "mine", { target: node.id }).ok);
@@ -244,7 +244,7 @@ test("地表矿石与石头全批结算：旧版延迟动作满包回滚保留�
   await finishQueued(world, action.until);
   assert.deepEqual(bot.bag, before);
   assert.equal(world.usedResourceNodes.has(node.id), false);
-  assert.equal(bot.research!.mining.xp, 120);
+  assert.equal(bot.research!.mining.xp, 320);
   assert.deepEqual(world.compendium.discovered, []);
   assert.match(loadedAction.action.desc!, /背包已满.*未领取任何产物.*资源点保留/);
 
@@ -261,15 +261,15 @@ test("地表矿石与石头全批结算：旧版延迟动作满包回滚保留�
   assert.equal(bot.bag.find((it) => it.id === "copper_ore"), undefined, "中断必须撤回预入包产物");
   assert.equal(bot.bag.find((it) => it.id === "stone"), undefined);
   assert.equal(world.usedResourceNodes.has(node.id), false, "中断必须释放资源点");
-  assert.equal(bot.research!.mining.xp, 120);
+  assert.equal(bot.research!.mining.xp, 320);
 
   const retryPlan = new ActionPlan(world.time);
   assert.ok(executeTool({ world, bot, plan: retryPlan }, "mine", { target: node.id }).ok);
   await complete(world, retryPlan.actions.at(-1)!);
-  assert.equal(bot.bag.find((it) => it.id === "copper_ore")?.count, 8, "(基础5+铜镐1)×研究1.25向上取整，且不重复入包");
+  assert.equal(bot.bag.find((it) => it.id === "copper_ore")?.count, 8, "(基础5+铜镐1)×研究1.2向上取整，且不重复入包");
   assert.equal(bot.bag.find((it) => it.id === "stone")?.count, 3);
   assert.equal(world.usedResourceNodes.has(node.id), true);
-  assert.equal(bot.research!.mining.xp, 130);
+  assert.equal(bot.research!.mining.xp, 330);
   assert.match(retryPlan.actions.at(-1)!.desc!, /铜矿石×8、石头×3/);
 
   // 验证 clay_pit 别名与未知 notice_id 错误提示

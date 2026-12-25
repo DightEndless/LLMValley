@@ -234,7 +234,7 @@ test("采集与钓鱼满包不扣状态，鱼获星级和最后一份鱼饵释�
   const spot = FISHING_SPOTS.find((point) => point.id === "lake_pier")!;
   ctx.bot.position = { map: spot.map, x: spot.x, y: spot.y };
   ctx.bot.bag = [...fillers(15), fishItem(FISH.find((fish) => fish.id === "fish_crucian")!)];
-  ensureBotResearch(ctx.bot).fishing.level = 1;
+  ensureBotResearch(ctx.bot).fishing.level = 2;
   const fishBefore = state(ctx);
   assert.equal(executeTool(ctx, "fish", { spot: spot.id }).ok, false);
   assert.deepEqual(state(ctx), fishBefore);
@@ -253,7 +253,7 @@ test("畜牧和加工收取满包保留产物，畜牧预检使用研究加星�
   world.farm.animals = [chicken];
   ctx.bot.position = { ...COOP_POS };
   ctx.bot.bag = [...fillers(15), itemStack(catalogItem("egg")!, 1)];
-  ensureBotResearch(ctx.bot).farming_ranch.level = 1;
+  ensureBotResearch(ctx.bot).farming_ranch.level = 2;
   const before = state(ctx);
   const animalBefore = structuredClone(chicken);
   assert.equal(executeTool(ctx, "visit", { place: "鸡舍", action: "gather" }).ok, false);

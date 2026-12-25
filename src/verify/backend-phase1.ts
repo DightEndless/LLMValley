@@ -129,7 +129,7 @@ test("旧名字作物与规范 carrot 读档后一起成熟，种子和收成分
 
 test("所有作物都有唯一的中文显示名、可用的旧名及精简数据字段", () => {
   const catalog = crops();
-  assert.ok(catalog.length >= 32 && catalog.length <= 36);
+  assert.equal(catalog.length, 39);
   assert.equal(new Set(catalog.map((crop) => crop.id)).size, catalog.length);
   assert.equal(new Set(catalog.flatMap((crop) => [crop.name, crop.seedName])).size, 2 * catalog.length);
   for (const crop of catalog) {
@@ -165,7 +165,9 @@ test("背包、买卖、进食与动作描述使用中文，旧名不会混用�
   assert.equal(bot.wallet, 530);
   assert.equal(toRenderWorld(world).bots[0]!.bag.find((item) => item.kind === "crop")?.count, 3);
   world.time = ctx.plan.end;
-  assert.deepEqual(toRenderWorld(world).bots[0]!.bag, [
+  const rendered=toRenderWorld(world).bots[0]!.bag;
+  assert.deepEqual(rendered.map(i=>i.subtotal),[8,25,10,10]);
+  assert.deepEqual(rendered.map(({subtotal,...item})=>item), [
     { id: "parsnip", name: "防风草种子", count: 2, kind: "seed" },
     { id: "parsnip", name: "防风草", count: 1, kind: "crop" },
     { id: "custom", name: "Custom item", count: 1, kind: "forage" },

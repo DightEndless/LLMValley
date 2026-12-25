@@ -121,8 +121,9 @@ test("钓鱼失败不扣状态；合法计划包含跨图走路、用时、体�
 });
 
 test("读档保留抛竿姿态；收竿才结算一次，鱼获入包、堆叠并能卖钱", async (t) => {
+  const initial = fresh();
   const rng = t.mock.method(Math, "random", () => 0);
-  const world = new GameWorld(fresh(), {
+  const world = new GameWorld(initial, {
     agent: async (bot, world, plan) => {
       assert.ok(executeTool({ bot, world, plan }, "fish", { spot: "lake_pier" }).ok);
       assert.ok(executeTool({ bot, world, plan }, "fish", {}).ok);
@@ -141,7 +142,7 @@ test("读档保留抛竿姿态；收竿才结算一次，鱼获入包、堆叠�
   while ((bot.bag[0]?.count ?? 0) < 2) assert.ok(await restored.step());
   assert.deepEqual(bot.bag, [{ id: "fish_crucian", name: "鲫鱼", count: 2, kind: "fish" }]);
   assert.equal(restored.events.filter(({ type }) => type === "fishing_result").length, 2);
-  assert.match(bot.memory.at(-1)!.text, /钓到 鲫鱼（12 厘米）/);
+  assert.ok(bot.memory.some(m=>/钓到 鲫鱼（12 厘米）/.test(m.text)));
   const ctx = { world: restored, bot, plan: new ActionPlan(restored.time) };
   const wallet = bot.wallet;
   assert.ok(executeTool(ctx, "go", { place: "town" }).ok);

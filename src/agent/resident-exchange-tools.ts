@@ -71,7 +71,9 @@ export function planResidentGift(ctx: ToolCtx, args: Record<string, unknown>): T
       minutes: 1,
       target: peer.id,
       desc: `准备当面赠予${peer.name} ${rawAmount} G`,
-      interaction: { kind: "resident-gold-gift", id, recipientId: peer.id, amount: rawAmount },
+      interaction: { kind: "resident-gold-gift", id, recipientId: peer.id, amount: rawAmount,
+        activityId: typeof args.activity_id === "string" ? args.activity_id : undefined,
+        revision: typeof args.revision === "number" ? args.revision : undefined },
     });
     action.position = { ...bot.position };
     bot.wallet -= rawAmount;

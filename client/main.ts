@@ -1,4 +1,5 @@
 import { faunaIds } from "./modules/mine/fauna-models.ts";
+import { mountFunds } from "./modules/ui/family-funds.ts";
 import {mountTelevision} from "./modules/ui/television.ts";
 import { showJournal } from "./modules/ui/plan-journal.ts";
 import { mountWorkshopItems, toggleAccessory } from "./modules/ui/wardrobe-controls.ts";
@@ -275,7 +276,9 @@ interface ApiState extends WorldRenderSnapshot {
   driverWorld?: string;
   desktopDrivers?: boolean;
   needsProof?:boolean;
-  townLife?: { residentGifts?: ResidentGift[] };
+  townLife?: { residentGifts?: ResidentGift[] } & Pick<import("../src/types.ts").TownLife,"walletLedger"|"goldReceipts">;
+  publicLedger?: import("../src/types.ts").PublicTreasuryEntry[];
+  publicTreasury?: number;
   protocolVersion?: number;
   serverTime?: number;
   exactTime?: number;
@@ -1588,6 +1591,7 @@ function bootstrap(): void {
   const elClock = document.getElementById("hud-clock")!;
   const elWeather = document.getElementById("hud-weather")!;
   const elGold = document.getElementById("hud-gold")!;
+  const refreshFunds = mountFunds(elGold,()=>latestState);
   const elGoldVal = document.getElementById("hud-gold-val") ?? elGold;
   const elGoldIcon = document.getElementById("hud-gold-icon") as HTMLImageElement | null;
   if (elGoldIcon) {
@@ -2019,6 +2023,7 @@ function bootstrap(): void {
 
   // ---------- 统一聊天通道（user_chat）与本地碎碎念面板（bot_trace）状态 ----------
   let chatMessages: ChatMessageItem[] = [];
+  let lastReceiptKey = "";
   const chatSeenSeq = new Set<number>();
   let chatLoadedBotId: string | null = null;
   let chatLoadingBotId: string | null = null;
@@ -2124,7 +2129,12 @@ function bootstrap(): void {
   function renderChatMessages(scrollToBottom = false): void {
     updateChatHeaderAndStatus();
     if (!elChatMessages) return;
-    const visible = chatMessages.filter(m => m.role !== "aside" || asideFilter?.checked !== false);
+    const scope = desiredChatScope();
+    const receipts = (latestState?.townLife?.goldReceipts ?? [])
+      .filter(r => !r.error && (scope === "all" || r.fromId === scope || r.toId === scope))
+      .map(r => ({ at:r.at, receipt:r }));
+    const visible = [...chatMessages.filter(m => m.role !== "aside" || asideFilter?.checked !== false),
+      ...receipts].sort((a,b)=>a.at-b.at);
     if (!visible.length) {
       elChatMessages.innerHTML = `<div class="comm-empty">${latestState?.chatMode === "fake" && !latestState.externalResidents?.length ? "这里是模拟体验，居民只会按规则回应。连接 AI 后，就能聊聊今天的打算。" : "和居民聊聊吧。来信不会打断手上的事。"}</div>`;
       return;
@@ -2132,6 +2142,11 @@ function bootstrap(): void {
     const showBotTag = isChatAggregated();
     elChatMessages.innerHTML = visible
       .map((msg) => {
+        if ("receipt" in msg) {
+          const r = msg.receipt;
+          const label = botDisplayName(r.fromId) + " → " + botDisplayName(r.toId);
+          return `<div class="chat-aside transfer-receipt"><div><small>${escapeHtml(label)} · ${formatClock(r.at)}</small><b>${r.amount} G　已到账</b>${r.note ? " · "+escapeHtml(r.note) : ""}</div></div>`;
+        }
         if (msg.role === "aside") {
           const actor = latestState?.bots?.find(b => b.id === msg.botId);
           const head = actor && dialogueHead(actor.id, actor.appearance);
@@ -3261,6 +3276,7 @@ function bootstrap(): void {
       });
       const previousWish=latestState?.meteor;
       latestState = data;
+      renderer.characters.expeditionIds=new Set([...explorers(false),...explorers(true)]);
       if(data.daySettlement)document.getElementById("sky-meteor")?.remove();
       if(!data.daySettlement && data.meteor && (previousWish?.day!==data.meteor.day||previousWish.time!==data.meteor.time)
         && ["farm","north_annex","town","beach","lake","forest","mountain"].includes(renderer.getViewMode())
@@ -3805,6 +3821,7 @@ function bootstrap(): void {
   }
 
   function updateHud(s: ApiState): void {
+    refreshFunds();
     const seasonText = SEASON_CN[s.season] ?? s.season;
     const weekdayText = s.calendar?.weekdayLabel
       ?? ["周一", "周二", "周三", "周四", "周五", "周六", "周日"][((Math.max(1, s.day) - 1) % 7)];
@@ -4025,6 +4042,11 @@ function bootstrap(): void {
 
     renderBotTabContent(s, bot);
     renderCommunityHud(s);
+    const receiptKey = JSON.stringify(s.townLife?.goldReceipts ?? []);
+    if (receiptKey !== lastReceiptKey) {
+      lastReceiptKey = receiptKey;
+      renderChatMessages(false);
+    }
     if (bot) {
       const chatScope = desiredChatScope(bot.id) ?? "__default__";
       if (chatLoadedBotId !== chatScope && chatLoadingBotId !== chatScope) {
@@ -4859,6 +4881,8 @@ function bootstrap(): void {
       const needWater = Math.max(0, tilled - watered);
       const growing = plots.filter((p) => p.crop).length;
       const ready = plots.filter((p) => p.crop?.ready).length;
+      const forecasts = new Set(plots.flatMap(p=>p.crop?.forecast
+        ? [(p.map==="farm_greenhouse"?"温室":"露天")+(p.crop.name??p.crop.id)+"："+p.crop.forecast] : []));
       const bin = st.shippingBin ?? [];
       const binTotal = bin.reduce((sum, it) => sum + (it.subtotal ?? 0), 0);
       const binCount = bin.reduce((sum, it) => sum + (it.count ?? 0), 0);
@@ -4881,6 +4905,7 @@ function bootstrap(): void {
             <div class="hb-card">
               <div class="hb-card-top"><span>田间实况</span><span class="hb-pill${ready > 0 ? " done" : needWater > 0 ? " warn" : ""}">${ready > 0 ? `待收 ${ready}` : needWater > 0 ? `待浇水 ${needWater}` : "已照料"}</span></div>
               <div class="hb-card-sub">生长中 ${growing} 格 · 今日已浇水 ${watered}/${tilled}</div>
+              ${[...forecasts].map(line=>`<div class="hb-card-sub crop-forecast">${escapeHtml(line)}</div>`).join("")}
             </div>
             <div class="hb-card">
               <div class="hb-card-top"><span>今夜出货箱结算</span><span class="hb-pill${binTotal > 0 ? " done" : ""}">${binTotal} G</span></div>
@@ -6142,11 +6167,61 @@ function bootstrap(): void {
     exitInterior();
   });
 
+  function explorers(tree:boolean){
+    const rooms=tree?latestState?.dreamRooms:latestState?.mineRooms;
+    return [...new Set(rooms?.flatMap(r=>r.people.map(p=>p.id)))];
+  }
+  function watchResident(id?:string){
+    if(!id||!latestState||!renderer.characters.expeditionIds.has(id))return false;
+    if(followEnabled)setFollow(false);
+    liveMineBotId=null;
+    const cur=renderer.getViewMode();
+    if(cur!=="mine")lastNonMineView=cur;
+    stopWatching();
+    watchMine={bot:id};
+    syncMineRoom(latestState);
+    if(watchMine)switchViewMode("mine");
+    return true;
+  }
+  const gate=document.createElement("button");
+  gate.type="button";
+  gate.id="expedition-gate";
+  gate.hidden=true;
+  gate.style.cssText="position:fixed;z-index:6;transform:translate(-50%,-100%);min-height:38px;padding:5px 12px;border:2px solid #663b1e;border-radius:6px;background:#fff1ce;color:#225d50;font:inherit;white-space:nowrap;box-shadow:0 3px #643a20;cursor:pointer";
+  document.body.append(gate);
+  gate.onclick=()=>watchResident(gate.dataset.bot);
+  const anchor=renderer.cameraCtrl.camera.position.clone();
+  const portal={x:0,top:0,bottom:0,radius:0};
+  function updateGate(){
+    const view=renderer.getViewMode(),tree=view==="forest";
+    if((!tree&&view!=="mountain")||document.body.matches(".title-active,.title-pending")||!renderer.characters.expeditionIds.size){
+      gate.hidden=true;return;
+    }
+    const ids=explorers(tree);
+    if(!ids.length){gate.hidden=true;return;}
+    const rect=mount.getBoundingClientRect();
+    anchor.set(tree?35.5:30.5,tree?4:5,tree?27.5:9).project(renderer.cameraCtrl.camera);
+    gate.hidden=Math.abs(anchor.x)>1||Math.abs(anchor.y)>1;
+    const label=(tree?"入梦":"井下")+" "+ids.length+" 人 · 围观";
+    if(gate.textContent!==label)gate.textContent=label;
+    gate.dataset.bot=ids.find(id=>id===selectedBotId)??ids[0]!;
+    portal.x=rect.left+rect.width*(1+anchor.x)/2;
+    portal.top=rect.top+rect.height*(1-anchor.y)/2;
+    anchor.set(tree?38:33,0,tree?29:11).project(renderer.cameraCtrl.camera);
+    portal.bottom=rect.top+rect.height*(1-anchor.y)/2;
+    portal.radius=Math.max(24,Math.abs(rect.left+rect.width*(1+anchor.x)/2-portal.x));
+    const pad=gate.offsetWidth/2+8;
+    gate.style.left=Math.max(pad,Math.min(innerWidth-pad,portal.x))+"px";
+    gate.style.top=Math.max(gate.offsetHeight+8,portal.top+22)+"px";
+  }
+
   elBtnMineView?.addEventListener("click", () => {
+    if(watchResident(explorers(false)[0]))return;
     openMinePlaybackForBot();
   });
 
   elBtnWorldTreeView?.addEventListener("click", () => {
+    if(watchResident(explorers(true)[0]))return;
     openMinePlaybackForBot(undefined, "wt_roots");
   });
 
@@ -6222,13 +6297,7 @@ function bootstrap(): void {
     const id=(e.target as Element).closest<HTMLElement>("[data-watch-room]")?.dataset.watchRoom;
     if(id&&latestState){
       closeBotDetailModal();
-      liveMineBotId=null;
-      const cur=renderer.getViewMode();
-      if(cur!=="mine")lastNonMineView=cur;
-      stopWatching();
-      watchMine={bot:id};
-      syncMineRoom(latestState);
-      if(watchMine)switchViewMode("mine");
+      watchResident(id);
       return;
     }
     const btn = (e.target as HTMLElement | null)?.closest<HTMLButtonElement>("[data-open-mine-playback]");
@@ -6345,6 +6414,7 @@ function bootstrap(): void {
 
   const focusBot = (botId?: string) => {
     const targetId = botId ?? getActiveBotId();
+    if(watchResident(targetId))return;
     const actor = renderer.characters.getActorState(targetId);
     if (!actor) return;
     pinnedViewByUser = false;
@@ -6466,6 +6536,7 @@ function bootstrap(): void {
     const botId = target.getAttribute("data-select-bot");
     if (botId) {
       selectBot(botId);
+      watchResident(botId);
     }
   });
 
@@ -9187,6 +9258,9 @@ function bootstrap(): void {
   renderer.renderer.domElement.addEventListener("click", (e) => {
     if (document.body.classList.contains("title-active") || document.body.classList.contains("title-pending")) return;
     if (renderer.cameraCtrl.wasDragging() || !latestState) return;
+    if(!gate.hidden){
+      if(Math.abs(e.clientX-portal.x)<portal.radius&&e.clientY>=portal.top&&e.clientY<=portal.bottom&&watchResident(gate.dataset.bot))return;
+    }
     if(renderer.pickTV(e.clientX,e.clientY)){
       elExitPortalTip.classList.remove("show");
       if(latestState.television)tvPlayer.open(latestState.television);
@@ -9425,6 +9499,7 @@ function bootstrap(): void {
       }
     }
     renderer.render(dt, elapsedSec);
+    updateGate();
     if (firstFrame && latestState) {
       firstFrame = false;
       requestAnimationFrame(() => window.dispatchEvent(new Event("valley:first-frame")));

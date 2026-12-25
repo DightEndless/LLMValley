@@ -169,6 +169,7 @@ export function hubUpgradeCost(currentLevel: number, world?: AutomationTeam): {
   };
 }
 
+import { postWallet } from "./wallet-ledger.ts";
 function deductUpkeepAcrossBots(world: GameWorld, amount: number): boolean {
   if (amount <= 0) return true;
   const bots = [...world.bots.values()].sort((a, b) => b.wallet - a.wallet);
@@ -179,6 +180,7 @@ function deductUpkeepAcrossBots(world: GameWorld, amount: number): boolean {
     if (left <= 0) break;
     const pay = Math.min(bot.wallet, left);
     bot.wallet -= pay;
+    postWallet(world,bot.id,-pay,"自动化维护费");
     left -= pay;
   }
   return true;

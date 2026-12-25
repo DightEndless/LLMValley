@@ -99,7 +99,7 @@ export function phoneLink(
           return deny();
         }
         if(remote && (path==="/api/timeline" || path==="/api/comm/stream"))return deny();
-        const read = /^\/api\/(health|state|item-notes|timeline|trace|chat|interiors|maps|map\/[a-z]+|town|forest|mountain|beach|lake|npcs\/roster|comm\/stream|bots)$/.test(path);
+        const read = /^\/api\/(health|state|item-notes|timeline|trace|decisions|chat|interiors|maps|map\/[a-z]+|town|forest|mountain|beach|lake|npcs\/roster|comm\/stream|bots)$/.test(path);
         const play = /^\/api\/(chat|pause|resume|speed|catchup|appearance|reflection|designer|save|day-settlement\/(plan|continue|settings)|heart-event\/dismiss)$/.test(path);
         const asset = /^\/(?!api\/|v1\/)/.test(path) && !path.includes("..") && !path.includes("\\") && !path.startsWith("//");
         if (!(req.method === "GET" && (read || asset)) &&

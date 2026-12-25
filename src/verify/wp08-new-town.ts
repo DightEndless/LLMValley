@@ -87,7 +87,8 @@ test("缺省单居民是真实新世界，旧 bot 唤醒不残留", () => {
   assert.equal(world.queue.filter((event) => event.type === "day_end").length, 1);
   assert.equal(world.events.filter((event) => event.type === "resident_arrived").length, 1);
   assert.equal(world.npcs.size, 18);
-  assert.deepEqual(bot(world).bag, [{ id:"parsnip", name:"防风草种子", kind:"seed", count:6 }, { id:"bread", name:"面包", kind:"food", count:2 }]);
+  assert.deepEqual(bot(world).bag, [{ id:"parsnip", name:"防风草种子", kind:"seed", count:6 }, { id:"bread", name:"面包", kind:"food", count:2 },
+    {id:"pea_shoot",name:cropById("pea_shoot")!.seedName,kind:"seed",count:6}]);
   assert.deepEqual(bot(town(undefined)).persona, bot(world).persona);
   assert.equal(Object.getPrototypeOf(world), Object.prototype);
   assert.equal("residentSocial" in world, false);
@@ -127,7 +128,8 @@ for (const initialSeason of ["spring", "summer", "autumn", "winter"] satisfies S
         .sort((a, b) => a.seedBuyPrice - b.seedBuyPrice).slice(0, 5);
       const seedId = {spring:"parsnip",summer:"radish",autumn:"bok_choy",winter:"winter_turnip"}[initialSeason];
       const [seed, food] = bot(world).bag;
-      assert.equal(bot(world).bag.length, 2);
+      const quick = {spring:"pea_shoot",summer:"water_spinach",autumn:"lettuce",winter:null}[initialSeason];
+      assert.deepEqual(bot(world).bag.slice(2),quick?[{id:quick,name:cropById(quick)!.seedName,kind:"seed",count:6}]:[]);
       assert.deepEqual(seed, {id:seedId,name:cropById(seedId)!.seedName,kind:"seed",count:6});
       assert.ok(cropById(seedId)?.seasons.includes(initialSeason));
       assert.deepEqual([food?.id, food?.kind, food?.count], ["bread", "food", 2]);
@@ -334,6 +336,7 @@ test("原型键、继承值、访问器、函数、符号和循环输入被安�
 
 test("重复创建确定性一致且互相隔离，不改变共享目录", (t) => {
   t.mock.method(Date, "now", () => 1800000000000);
+  t.mock.method(Math, "random", () => 0.42);
   const catalog = structuredClone(crops());
   const input = { economy: "cozy", initialFields:"planted", initialSeason: "winter", residents: roster() };
   const first = town(input);

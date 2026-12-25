@@ -47,7 +47,9 @@ import { tickAquacultureAtDawn } from "./aquaculture.ts";
 import { tickFarmGreenhouseAtDawn } from "./greenhouse.ts";
 import { normalizeAutomationState, runAutomationAtDawn } from "./automation.ts";
 import { PUBLIC_TREASURY_OWNER, creditPublicTreasury } from "./public-treasury.ts";
-import { FODDER_GRASS_DEF, effectiveGrowDays } from "./fertilizer.ts";
+import { FODDER_GRASS_DEF } from "./fertilizer.ts";
+import { paymentFacts, postWallet } from "./wallet-ledger.ts";
+import { growthThreshold } from "./crop-forecast.ts";
 import { cropById, itemDisplayName } from "../data/game-data.ts";
 import { FISHING_SPOTS } from "../data/waterfront.ts";
 import { fishingSpotDecay, rollFishing, techniqueName, type FishingSetup } from "../data/fish.ts";
@@ -58,8 +60,8 @@ import { RESOURCE_NODES } from "../data/uplands.ts";
 import { addItemsToBag, addToBag, itemSellPrice } from "./inventory.ts";
 import { gatheringItems } from "./gathering.ts";
 import {routes,type Area} from "./outings.ts";
-import {advanceShallow,settle,retreat,survey,type Intent} from "./shallow.ts";
-import {divideOre,resolveGuard,MineTurns,type OpenMineSession} from "./shallow-turn.ts";
+import {advanceShallow,predictableMine,validate,settle,retreat,survey,type Intent} from "./shallow.ts";
+import {busy as mineBusy,divideOre,resolveGuard,MineTurns,type OpenMineSession} from "./shallow-turn.ts";
 import {sighting} from "../data/sightings.ts";
 import {notice} from "./valley-notes.ts";
 import { captureImmediateResources, commitResourcePlan, pruneResourceTimeline, resourceItemKey } from "./resource-timeline.ts";
@@ -100,6 +102,7 @@ import { isInteriorMap } from "../data/interiors.ts";
 import { draftDiary, draftMonth, draftWeek, type DiaryWriter, type MonthlyWriter, type WeeklyWriter } from "./diary.ts";
 import { captureDayPrefix, SEASON_LABEL, WEATHER_LABEL } from "./day-prefix.ts";
 import { createResident } from "./residents.ts";
+import { observeBroadcast } from "./shared-activities.ts";
 import { advanceTV, finishTV, playing } from "./television.ts";
 import { rollDailyWeather } from "./weather.ts";
 import { reflectSelf } from "./growth.ts";
@@ -206,6 +209,7 @@ function driverInbox(world: GameWorld, id: string) {
 }
 
 interface Prefetch {
+  expedition?:string;
   watching?: boolean;
   retryAt?: number;
   retried?: boolean;
@@ -650,9 +654,8 @@ export class GameWorld implements World {
       if (!native && (!internal || this.externallyDriven(wake.bot))) {mark("disabled-or-seat");continue;}
       if (unreadUserMessages(this, wake.bot).length) {mark("user");continue;}
       const bot = this.bots.get(wake.bot);
-      // 矿区路线在动作完成时才推进；提前询问会拿到上一站的 revision。
-      if (this.queue.some(e => e.type === "action_done" && e.bot === wake.bot &&
-        e.at <= wake.at && (e.action.target === "shallow_trip" || e.action.args?.action === "dream"))) {mark("adventure");continue;}
+      if(bot&&this.queue.some(e=>e.type==="action_done"&&e.bot===bot.id&&e.at<=wake.at&&
+         !this.canProjectLeg(bot,e.action))){mark("adventure");continue;}
       const job = this.prefetches.get(wake.bot);
       const retry=job?.wake===wake && job.discarded && job.finished && job.retryAt!==undefined;
       if(job && !retry && (job.wake===wake || !job.finished)){if(job.wake!==wake)mark("busy");continue;}
@@ -727,9 +730,31 @@ export class GameWorld implements World {
     }), { agent: this.opts.agent });
   }
 
+  private canProjectLeg(b:Bot,a:Action){
+    if(a.target==="shallow_trip"){
+      const i=a.args?.intent as Intent,z=this.townLife.shallow;
+      return !!z&&!!i&&(!i.repeat||i.repeat===1)&&predictableMine(z,b,i);
+    }
+    if(a.args?.action!=="dream")return true;
+    const run=this.townProjects?.worldTree?.dream?.run,p=run?.players[b.id],key=String(a.args.key);
+    if(!run||!p||p.waiting||!dreamOptions(this,b).some(o=>o.key===key))return false;
+    if(key.endsWith(":leave"))return true;
+    if(!/^\d+:\d+:(?:v\d+:)?\d+$/.test(key))return false;
+    const room=run.paths[p.step]?.[Number(key.split(":").at(-1))];
+    return !!room&&(run.cleared.includes(room.name)||!!room.rest&&!room.enemy&&!room.event&&!room.relic);
+  }
+
+  private expeditionState(b:Bot){
+    const z=this.townLife.shallow,m=z?.miners[b.id],run=this.townProjects?.worldTree?.dream?.run;
+    return JSON.stringify([this.day,b.position,b.energy,b.hp,b.bag,b.wallet,m?.rev,m?.at,m?.team,m?.request,
+      z&&m&&survey(z,b,this.time),run?.players[b.id],run?.cleared,run&&dreamOptions(this,b),
+      driverInbox(this,b.id),this.townLife.activityInbox?.filter(x=>x.botId===b.id)]);
+  }
+
   private startPrefetch(bot: Bot, wake: Wakeup): void {
     const started=performance.now();
     const track=(job:Prefetch,kind:string)=>{
+      job.expedition=expected;
       this.prefetches.set(bot.id,job);
       this.decision(wake,"start",kind);
       const finish=()=>this.decision(wake,"finish",job.discarded?"cancelled":
@@ -740,6 +765,19 @@ export class GameWorld implements World {
     const snapshot = this.decisionView(wake.at);
     // 已排期的普通动作结果是确定的；先补进预想日志，结算后仍须逐字核对真实提示词。
     const projected = snapshot.bots.get(bot.id)!;
+    let expected:string|undefined;
+    for(const a of actions){
+      if(a.until>wake.at||a.target!=="shallow_trip"&&a.args?.action!=="dream")continue;
+      // Only the isolated world gets the projected settlement. Never publish its events.
+      snapshot.time=a.until;
+      const copy=structuredClone(a);
+      if(a.target==="shallow_trip")snapshot.finishGathering(bot.id,copy);
+      else snapshot.finishDream(projected,copy);
+      snapshot.recordDayAction(bot.id,copy);
+      snapshot.time=wake.at;
+      projected.currentAction=undefined;
+      expected=snapshot.expeditionState(projected);
+    }
     for (const action of actions) {
       if (action.until > this.time && action.until <= wake.at && !action.interaction &&
         !["fish", "forage", "mine"].includes(action.type)) {
@@ -816,7 +854,9 @@ export class GameWorld implements World {
   advanceClock(to: number) {
     if (to <= this.time) return;
     for (const bot of this.bots.values()) { advanceTV(bot,this.time,to); digest(bot, this.time, to); }
+    const from = this.time;
     this.time = to;
+    observeBroadcast(this,from);
   }
 
 
@@ -923,10 +963,26 @@ export class GameWorld implements World {
     throw new Error(`[world] 事件循环达上限 ${GUARD_MAX}，可能存在无限调度`);
   }
 
+  private finishDream(completingBot:Bot,action:Action){
+      const { key, cost, memo } = action.args!;
+      if (typeof key === "string" && typeof cost === "number") {
+        const result = completingBot.energy >= cost ? chooseDream(this, completingBot, key,action.startedAt) : undefined;
+        if (result !== undefined) {
+          if (!key.includes(":event:")) completingBot.energy -= cost;
+          if (!/:(leave|retreat|enter)$/.test(key) && !key.includes(":event:shop:") && !key.includes(":event:aside:"))
+            grantResearchXp(this,completingBot,"adventure",key.includes(":event:")?8:5);
+          if (typeof memo === "string") writeDreamJournal(this, completingBot, memo);
+        }
+        action.desc = result ?? "梦境选项已变化或体力不足，重新查看当前选择。";
+        remember(completingBot, this.time, action.desc, 5);
+      }
+  }
+
   private async handle(ev: SimEvent): Promise<void> {
     const completingBot = ev.type === "action_done" ? this.bots.get(ev.bot) : undefined;
     if (ev.type === "action_done" && completingBot && ev.action.greeting && !ev.action.interrupted)
       publishGreeting(this, completingBot, ev.action.greeting);
+    const walletBefore = completingBot?.wallet;
     const recordCompletion = completingBot ? captureImmediateResources(this, completingBot) : undefined;
     if (ev.type === "action_done" && ev.action.interaction) {
       const bot = this.bots.get(ev.bot);
@@ -938,18 +994,7 @@ export class GameWorld implements World {
     }
     if (ev.type === "action_done" && completingBot && !ev.action.interrupted &&
         ev.action.target === "world_tree" && ev.action.args?.action === "dream") {
-      const { key, cost, memo } = ev.action.args;
-      if (typeof key === "string" && typeof cost === "number") {
-        const result = completingBot.energy >= cost ? chooseDream(this, completingBot, key,ev.action.startedAt) : undefined;
-        if (result !== undefined) {
-          if (!key.includes(":event:")) completingBot.energy -= cost;
-          if (!/:(leave|retreat|enter)$/.test(key) && !key.includes(":event:shop:") && !key.includes(":event:aside:"))
-            grantResearchXp(this,completingBot,"adventure",key.includes(":event:")?8:5);
-          if (typeof memo === "string") writeDreamJournal(this, completingBot, memo);
-        }
-        ev.action.desc = result ?? "梦境选项已变化或体力不足，重新查看当前选择。";
-        remember(completingBot, this.time, ev.action.desc, 5);
-      }
+      this.finishDream(completingBot,ev.action);
     }
     recordCompletion?.();
     if (ev.type === "action_done" && completingBot) {
@@ -976,6 +1021,16 @@ export class GameWorld implements World {
     }
     pruneResourceTimeline(this);
     if (ev.type === "action_done") {
+      const action = ev.action;
+      if (!action.interrupted && action.interaction?.kind !== "resident-gold-gift") {
+        const delta = action.resourceChanges?.reduce((sum,change) => {
+          const v = change.values?.wallet;
+          return change.botId === ev.bot && change.committed && v ? sum + v.after - v.before : sum;
+        },0) ?? 0;
+        const immediate = completingBot && walletBefore !== undefined && !action.args?.partyRunId ? completingBot.wallet - walletBefore : 0;
+        postWallet(this,ev.bot,delta + immediate,action.desc ?? action.type,
+          action.interaction?.kind === "farm-treasury-donate");
+      }
       this.recordDayAction(ev.bot, ev.action);
       if (completingBot && !ev.action.interrupted && ev.action.completionAside) {
         const aside = appendAside(this, completingBot, ev.action.completionAside);
@@ -1012,6 +1067,7 @@ export class GameWorld implements World {
         this.residentSocial.schedule(ev.bot);
         // 当前动作已随时钟更新；钓鱼与采集结果已结算。
         const bot = this.bots.get(ev.bot);
+        if(bot&&ev.action.target==="shallow_trip"&&!ev.action.interrupted)this.continueDig(bot,ev.action);
         if (bot && ev.action.type === "sleep" && !ev.action.interrupted) {
           bot.asleep = true;
           bot.currentAction = undefined;
@@ -1247,6 +1303,30 @@ export class GameWorld implements World {
     bot.bag = bot.bag.filter((stack) => stack.count > 0);
   }
 
+  private continueDig(b:Bot,a:Action){
+    const old=a.args?.intent as Intent,z=this.townLife.shallow,m=z?.miners[b.id];
+    if(!z||!m?.at||old.choice!=="dig"||!old.repeat||old.repeat===1||m.rev!==old.revision+1||
+       b.lastMineReport?.encounters.length||b.inConversation||b.asleep||unreadUserMessages(this,b.id).length||
+       this.townLife.socialInbox?.some(x=>x.botId===b.id)||this.townLife.activityInbox?.some(x=>x.botId===b.id)||
+       !this.queue.some(e=>e.type==="wakeup"&&e.bot===b.id&&e.at===this.time+1&&!e.interrupted))return;
+    const intent:Intent={choice:"dig",cycle:old.cycle,revision:m.rev,departure:this.time,
+      repeat:old.repeat==="until_empty"?old.repeat:old.repeat-1,minEnergy:old.minEnergy};
+    const c=validate(z,b,intent);
+    if(typeof c==="string"||!predictableMine(z,b,intent)||mineBusy(this,b,intent))return;
+    const plan=this.decisionPlan(this.time,b);
+    if(!plan.hasBudget(c.minutes+30)||meetingDeparture(this,b,this.time)<this.time+c.minutes+30)return;
+    // Check actual stack capacity with this leg's reservation before scheduling.
+    const trial=structuredClone(b);
+    if(settle(structuredClone(z),trial,structuredClone(intent),this.time+c.minutes).error!==undefined)return;
+    const action=plan.push({type:"mine",target:"shallow_trip",args:{intent},desc:c.label,minutes:c.minutes,energyCost:c.energy});
+    action.position={...b.position};
+    this.cancelWakeups(b.id);
+    this.schedule({type:"action_done",bot:b.id,action,at:action.until});
+    b.nextWakeAt=action.until+1;
+    this.schedule({type:"wakeup",bot:b.id,at:b.nextWakeAt});
+    this.syncCurrentActions();
+  }
+
   private finishGathering(botId: string, action: Action): void {
     if(action.target==="shallow_trip"){
       const z=this.townLife.shallow,b=this.bots.get(botId);
@@ -1428,6 +1508,7 @@ export class GameWorld implements World {
         member.hp = 15;
         const fee = Math.min(member.wallet, 50);
         member.wallet -= fee;
+        postWallet(this,member.id,-fee,"组队下矿救治");
         member.position = { map: "farm", ...FARM_HOUSE_DOOR };
         const text = `${outcome.report.summary}，被送回农舍门口并花去 ${fee} G 救治`;
         outcome.report.summary = text;
@@ -1769,6 +1850,7 @@ export class GameWorld implements World {
     }
     try {
       const job = this.prefetches.get(botId);
+      if(job?.expedition&&job.expedition!==this.expeditionState(bot))this.discardPrefetch(botId,"expedition-changed");
       const driver = this.drivers.get(botId);
       if (driver) {
         const cancel = new AbortController();
@@ -1973,7 +2055,16 @@ export class GameWorld implements World {
 
     // 先结算换季与过期肥料（肥料持续 28 天，不随换季清空），再把昨天的浇水折算给仍在地里的作物（温室内跨季不枯萎）。
     const seasonChanged = this.season !== prevSeason;
-    const greenhouseTier = this.townProjects?.farmGreenhouse?.tier ?? 0;
+    if ((newDay - 1) % DAYS_PER_SEASON === 20) {
+      const current = SEASON_LABEL[this.season];
+      const next = SEASON_LABEL[seasonForDay(newDay + 8, this.townProfile?.initialSeason)];
+      for (const recipient of this.bots.keys()) {
+        if (this.mailbox?.some(m => m.day === newDay && m.fromId === "farm_calendar" && m.recipient === recipient)) continue;
+        enqueueMail(this, { day:newDay, recipient, fromId:"farm_calendar", fromName:"镇农事服务站",
+          subject:`${current}季农事提醒｜${next}季快到了`,
+          body:`${current}季的最后一天是28日。进入${next}季时，不适应新季节的露天作物会枯萎。播种前记得算算还剩几天，也给新种子留点预算。温室里的作物不受换季影响，可以放心照料。` });
+      }
+    }
     let withered = 0;
     for (const plot of this.farm.plots) {
       if (plot.fertilizer && plot.fertilizer.expiresDay < newDay) {
@@ -1991,10 +2082,7 @@ export class GameWorld implements World {
           crop.daysWatered += trained(this,"farming_ranch","sprout")?1.25:1;
           if (def) {
             // 再生中的作物已经长成，不退回幼苗阶段；支持随时施催熟肥缩短生长天数；3 阶温室额外提速 25%。
-            const baseEff = effectiveGrowDays(def.growDays, plot, newDay);
-            const effDays = plot.map === "farm_greenhouse" && greenhouseTier >= 3
-              ? Math.max(1, Math.round(baseEff * 0.75))
-              : baseEff;
+            const effDays = growthThreshold(this,def.growDays,plot,newDay);
             const stage = Math.floor(crop.daysWatered * 4 / effDays);
             crop.stage = Math.min(4, Math.max(crop.stage, stage));
           }
@@ -2204,6 +2292,7 @@ export class GameWorld implements World {
     this.log("narration", logText);
     this.pushEvent({ type: "shipping_settled", category: "daily", baseScore: 15, text: logText });
     for (const { bot, amount, summary } of byBot.values()) {
+      postWallet(this,bot.id,amount,"出货箱 · " + summary.join("、"));
       remember(bot, this.time, `出货箱结算到账 ${amount} G（${summary.join("、")}）`, 7);
     }
   }
@@ -2261,7 +2350,8 @@ export class GameWorld implements World {
         const text = bot.assistantDiary?.day === this.day ? bot.assistantDiary.text : await this.writeMemory("日记", bot, draft.text,
           this.opts.diaryWriter && (() => this.opts.diaryWriter!(draft, { ...resident, reflect: (args:Record<string,unknown>)=>{ reflection=args; } })));
         if (reflection) reflectSelf(bot,this.day,(this.day*1440)-1,reflection);
-        const entry = { ...draft, text };
+        const missing = paymentFacts(this,bot.id).filter(f=>!text.includes(f));
+        const entry = { ...draft, text: missing.length ? text+"\n账本核对："+missing.join("；") : text };
         delete bot.assistantDiary;
         bot.diary.push(entry);
         this.opts.onDiaryWritten?.(bot, entry);

@@ -77,7 +77,8 @@ export function mountTelevision(){
       dialog.querySelector("h2")!.textContent=s.title;
       dialog.querySelector("p")!.textContent=s.body;
     }
-    dialog.querySelector("footer")!.textContent="正在和 "+s.viewers.join("、")+" 一起观看";
+    const clock=[Math.floor(s.until/60)%24,s.until%60].map(n=>String(n).padStart(2,"0")).join(":");
+    dialog.querySelector("footer")!.textContent=s.viewers.join("、")+(s.viewers.length>1?" 一起看":" 在看")+" · "+clock+" 播完";
   };
   return {update,close:()=>dialog.close(),open:(s:Broadcast)=>{if(!dialog.open)dialog.showModal();update(s)}};
 }
