@@ -6,6 +6,14 @@ import { workPose, type WorkPose } from "../character/work-motion.ts";
 const ease = T.MathUtils.smoothstep;
 export const beats = { first:.365, counter:.565, finish:.785, ore:.684, recovery:.24 };
 
+// The arena choreography uses a 5.1 s score. Only live spectators retime it.
+export function encounterSeconds(enemy:string,won:boolean,losses:number[],rounds=0){
+  if(enemy==="chimney_wild")return 5.1; // sea dragon has a separate timed camera
+  if(enemy.startsWith("boss_"))return 6.6;
+  if(!won||rounds>=5||losses.some(n=>n>=15))return 5.1;
+  return losses.some(n=>n>0)?4.2:3.4;
+}
+
 // One encounter is an aggregate report, not a per-hit log. Only one reaction
 // carries the reported HP change; a lost encounter has no finishing flourish.
 export function minePose(step:ApiMinePlaybackStep, p:number, won:boolean) {
@@ -75,4 +83,30 @@ export function pulseTrail(body:"human"|"crab"|"orca") {
   mesh.name = "mine:pulse:"+body;
   mesh.visible = false;
   return mesh;
+}
+
+// Hold only the first contact of each volley. Recover before the next slot
+// so party size never shifts the counter, HP reveal or end of the report.
+export function battleContacts(members:readonly {totalHpLost:number;fainted?:boolean}[],won:boolean){
+  const hits:{at:number;slot:number;kind:"open"|"counter"|"finish";hold:number}[]=[];
+  const victim=members.findIndex(m=>m.totalHpLost>0);
+  for(const kind of ["open","finish"] as const){
+    if(kind==="finish"&&!won)break;
+    let lead=true;
+    members.forEach((m,slot)=>{
+      if(kind==="finish"&&m.fainted)return;
+      hits.push({at:.68+.14*slot+3.56*(kind==="open"?beats.first:beats.finish),slot,kind,
+        hold:lead?(kind==="finish"?.068:.044):0});
+      lead=false;
+    });
+  }
+  if(victim>=0)hits.push({at:2.7,slot:victim,kind:"counter",hold:.052});
+  return hits.sort((a,b)=>a.at-b.at);
+}
+export function contactTime(age:number,hits:ReturnType<typeof battleContacts>){
+  for(const {at,hold} of hits){
+    const t=age-at;
+    if(hold&&t>=0&&t<.14)return at+.14*Math.max(0,t-hold)/(.14-hold);
+  }
+  return age;
 }

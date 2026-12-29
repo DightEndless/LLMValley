@@ -33,7 +33,7 @@ const maps = {
 const buildings: Record<string, string> = {
   house: "农舍", shipping_bin: "出货箱", cottage_north: "北侧小屋", cottage_west: "西侧小屋",
   house_west_1: "西北民居", house_west_2: "西南民居", house_east_1: "东北民居", house_east_2: "东坡民居",
-  lighthouse: "灯塔", fish_hut: "渔夫小屋", forest_cabin: "森林木屋", mine_entrance: "矿洞入口",
+  lighthouse: "灯塔", lake_boathouse: "湖边废屋（不可进入）", fish_hut: "渔夫小屋", forest_cabin: "森林木屋", mine_entrance: "矿洞入口",
 };
 const ground: Record<string, string> = {
   grass: "#b8ce99", forest_floor: "#a5c296", plaza: "#ead8b7", cobble: "#c7c1ae",

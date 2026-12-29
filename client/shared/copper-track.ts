@@ -1,4 +1,8 @@
 export type Point = {x:number;z:number};
+export function shoreVein(k:number){
+  const side=k<2?-1:1;
+  return {x:side*4.06,z:[1.34,4.52,1.78,4.22][k]!,stand:side*2.94,yaw:side*Math.PI/2};
+}
 export type GalleryRecord={
   layout:ReturnType<typeof copperLayout>;track:Track;
   before:number[][];after:number[][];

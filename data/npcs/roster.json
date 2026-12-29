@@ -78,10 +78,26 @@
         },
         {
           "from": 390,
+          "to": 415,
+          "map": "town",
+          "place": "shop_general",
+          "activity": "在店外查验春耕种子包裹",
+          "zone": "yard"
+        },
+        {
+          "from": 415,
+          "to": 440,
+          "map": "town",
+          "place": "shop_general",
+          "activity": "抱回春耕种子包裹，整理货架",
+          "zone": "counter"
+        },
+        {
+          "from": 440,
           "to": 510,
           "map": "town",
           "place": "shop_general",
-          "activity": "清点春耕种子到货与核对账目",
+          "activity": "核对春耕种子到货账目",
           "zone": "counter"
         },
         {
@@ -563,10 +579,26 @@
         },
         {
           "from": 390,
+          "to": 415,
+          "map": "town",
+          "place": "shop_general",
+          "activity": "在店外查验春耕种子包裹",
+          "zone": "yard"
+        },
+        {
+          "from": 415,
+          "to": 440,
+          "map": "town",
+          "place": "shop_general",
+          "activity": "抱回春耕种子包裹，整理货架",
+          "zone": "counter"
+        },
+        {
+          "from": 440,
           "to": 510,
           "map": "town",
           "place": "shop_general",
-          "activity": "清点春耕种子到货与核对账目",
+          "activity": "核对春耕种子到货账目",
           "zone": "counter"
         },
         {
@@ -5593,7 +5625,7 @@
       },
       {
         "id": "npc_07_hint_5",
-        "condition": "当玩家已首通山区矿洞 12 层获得『奇异种子』，且尚未鉴定（`worldTree.seedIdentified === false`）时",
+        "condition": "当居民随身携带『奇异种子』，且图书馆尚未鉴定、世界树尚未种下时",
         "line": "你在矿洞海底热泉深处找到的那枚『奇异种子』表面有古老的暗金叶脉纹……只要咱们馆的北翼藏书室翻修好了，你可以随时来找我查阅孤本《拉拉米古树考》，替它鉴定真名。",
         "systemHint": "【系统提示】持有『奇异种子』且完成『翻新石砖图书馆』后，可在石砖图书馆找薇拉免费鉴定解锁【世界树种子】。"
       }

@@ -24,6 +24,26 @@ export function familiarExperts(world: GameWorld, bot: Bot) {
     .map(n => n.name + "·" + expertise[n.id]);
 }
 
+export function livestockKnowledgeRecall(world: GameWorld, bot: Bot): string[] {
+  const seenLesson = (id: string) =>
+    Boolean(bot.neighborLessons?.some((l) => l.key === id)) ||
+    [...world.npcs.values()].some((n) => n.memoryCounters[bot.id]?.seenHints?.includes(id));
+  const out: string[] = [];
+  if (bot.knowledge.has("tv:animals")) {
+    out.push("电视《养鸡的第一天》：鸡用低矮围栏、牛要半高围栏；先给牧草留块地；围栏成年隔天产蛋奶，正式鸡舍牛棚天天收");
+  }
+  if (seenLesson("pen")) {
+    out.push("街坊提过：低矮围栏能养两只鸡，每天喂食，成年后隔天捡蛋");
+  }
+  if (seenLesson("hay")) {
+    out.push("街坊提过：牧草种子在麦金百货和牧场都有，自己种比总买饲料省钱");
+  }
+  if (bot.knowledge.has("book:watt-workshop")) {
+    out.push("《瓦特工坊手记》：蛋奶可进蛋黄酱机、奶酪机加工增值");
+  }
+  return out;
+}
+
 type Topic = [string, RegExp, number[], RegExp, string];
 function topics(): Topic[] {
   const koi = FISH.find(f => f.id === "fish_moon_koi")!;
@@ -146,8 +166,11 @@ function isHintRelevant(world: GameWorld, npc: NpcState, bot: Bot, hint: NpcTuto
   const learnedCount = (bot.learnedRecipes ?? []).length;
 
   // 复合条件中的“尚未”并不指未种树。
-  if (hint.id === "npc_16_hint_2") return !wtPlanted && !!tp.libraryAppraisals?.includes("strange_seed") &&
-    bot.bag.some(item=>item.id==="strange_seed" && item.count>0);
+  if (hint.id === "npc_07_hint_5" || hint.id === "npc_16_hint_2") {
+    const appraised = tp.libraryAppraisals?.includes("strange_seed") ?? false;
+    return !wtPlanted && appraised === (hint.id === "npc_16_hint_2") &&
+      bot.bag.some(item=>item.id==="strange_seed" && item.count>0);
+  }
   if (hint.id === "npc_16_hint_3") return wtPlanted && wtStage<7;
   if (hint.id === "npc_18_hint_3") return wtPlanted && wtStage>=2 &&
     bot.bag.some(item=>item.count>0 && ["root_dew","world_tree_resin","lumen_feather"].includes(item.id));

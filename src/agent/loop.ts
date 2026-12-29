@@ -448,6 +448,14 @@ export function makeAgentRunner(opts: AgentOptions): AgentRunner {
             }
             break;
           }
+          const lastInteraction = plan.actions.at(-1)?.interaction;
+          const waitingSeek = call.name === "go" && lastInteraction?.kind === "resident-seek" && lastInteraction.waiting === true;
+          if (!chatOnly && result.ok && waitingSeek) {
+            restoreUnrepliedIncoming();
+            emitTrace("summary", "等候收尾", plan.cursor, "已安排等候，将在碰面或超时后继续决定", true, summaryUsage());
+            opts.onTurn?.({ turn: turns, bot, response, results, usage: response.usage });
+            return { nextWakeIn: 1 };
+          }
           if (!chatOnly && result.ok && (call.name==="watch_tv" || call.name==="eat" ||
               plan.actions.at(-1)?.args?.action==="dream" || plan.actions.at(-1)?.target==="shallow_trip") && result.scheduled) {
             restoreUnrepliedIncoming();

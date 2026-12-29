@@ -1,7 +1,9 @@
+import { craftFixture } from "./workshops.ts";
+import { pantry, grocerCounter } from "../grocery.ts";
 import {picture,type Broadcast} from "../ui/television.ts";
 import { chairYaw } from "../character/life-motion.ts";
 import {partitionDoorGaps} from "../../shared/interior-geometry.ts";
-import { partitionLimits, interiorVisualFootprints } from "../../shared/interior-geometry.ts";
+import { partitionLimits, interiorVisualFootprints, usableWidth } from "../../shared/interior-geometry.ts";
 // ============================================================
 // 3D 剖面体素室内场景构建器（Interior Cutaway Diorama）
 //
@@ -16,7 +18,7 @@ import { partitionLimits, interiorVisualFootprints } from "../../shared/interior
 
 import * as THREE from "../../vendor/three.module.min.js";
 import { VoxelBuilder, seededRand, pick } from "../../engine/voxel-builder.ts";
-import { floorTile, flowerBed, furnish, kitchenUpgrade, roomCharacter, weave } from "./details.ts";
+import { homeColors, floorTile, flowerBed, furnish, kitchenUpgrade, roomCharacter, weave } from "./details.ts";
 import { appendOrganicDioramaBase, buildBespokeShell } from "./architecture.ts";
 
 export type InteriorParentMap = "farm" | "town" | "beach" | "forest";
@@ -239,7 +241,7 @@ function appendFloorAndFoundation(
   // 1. 按室外生态拼接不规则自然托盘（替换矩形黑块底座）
   appendOrganicDioramaBase(vb, bp, rand);
 
-  // 检测卫生间区域：以马桶/淋浴所在位置向外扩展至最近的隔断墙与外墙，铺满整间纯白瓷砖
+  // 以马桶和淋浴为起点，划定湿区铺装范围。
   const bathFixtures = (bp.furniture ?? []).filter(
     (f) => f.type === "toilet" || f.type === "shower",
   );
@@ -284,12 +286,18 @@ function appendFloorAndFoundation(
       const checker = (gx + gz) % 2 === 0;
       let col = 0xc29263;
       if (bathBox && gx >= bathBox.x0 && gx < bathBox.x1 && gz >= bathBox.y0 && gz < bathBox.y1) {
-        // 卫生间纯白防滑瓷砖
-        col = checker ? 0xf7f8f8 : 0xe9eeee;
+        col = homeColors[bp.id] ? homeColors[bp.id]![1] - (checker ? 0 : 0x090907)
+          : bp.id==="house" ? (checker?0x85aaa2:0x799f99)
+          : bp.id==="in_watermill" ? (checker?0x497d7c:0x568986)
+          : bp.id==="in_shop_blacksmith" ? (checker?0x656164:0x746e69)
+          : bp.id==="in_shop_carpenter" ? (checker?0xa87547:0xb9814a)
+          : bp.id==="in_forest_cabin" ? (checker?0x595953:0x65615b) : bp.id==="in_beach_hut"
+          ? [0x78958d,0x708e88,0x849e92,0x799991][(gx*7+gz*3+gx*gz)%4]!
+          : checker ? 0xf7f8f8 : 0xe9eeee;
       } else if (bp.id === "house" && gx < 6 && gz < 8) {
         // 农舍西北厨餐区：暖米陶砖格纹地板，自然区分生活区
         col = checker ? 0xe5d7be : 0xd3c2a6;
-      } else if (bp.id === "house" && gx >= 10 && gz < 5) {
+      } else if (bp.id === "house" && (W===26 ? gx>=18 && gz<11 : gx>=10 && gz<5)) {
         // 农舍东北独立卧室：深暖木板
         col = gz % 2 === 0 ? (checker ? 0xab7c4e : 0xa17246) : checker ? 0x996b40 : 0xa27448;
       } else if (bp.floor === "wood") {
@@ -313,6 +321,11 @@ function appendFloorAndFoundation(
       }
       const bath = bathBox && gx >= bathBox.x0 && gx < bathBox.x1 && gz >= bathBox.y0 && gz < bathBox.y1;
       const kitchen = bp.id === "house" && gx < 6 && gz < 8;
+      if(bp.id==="in_shop_blacksmith" && gx<12){
+        const distance=Math.hypot(gx-3.5,gz-2);
+        col=distance<2.7?(checker?0x53494a:0x5d5050):distance<4.6?(checker?0x756661:0x786e68):col;
+      }
+      if(bp.id==="in_watermill" && gx<12) col=checker?0x946440:0x8b6042;
       floorTile(vb, gx, gz, col, !bath && !kitchen && (bp.floor === "wood" || bp.floor === "planks"));
     }
   }
@@ -509,6 +522,7 @@ function appendCutawayWallsAndDoor(
 
   const winW = themePal.greenhouseGlass ? 2.1 : 1.36;
   const northSlots =
+    bp.id === "house" ? (W === 26 ? [15.98,21.5] : []) :
     W >= 12 ? [W * 0.24, W * 0.5, W * 0.76] : W >= 8 ? [W * 0.3, W * 0.7] : [W * 0.5];
   for (const cx of northSlots) {
     if (cx - winW * 0.5 < 0.7 || cx + winW * 0.5 > W - 0.7) continue;
@@ -565,7 +579,11 @@ export function appendFurniture(
       vb.block(x + 0.02, 0.84, z + 0.02, w - 0.04, 0.12, d - 0.04, topCol);
       // 正面装饰踢脚与木条
       vb.block(x + 0.04, 0, z + d - 0.06, w - 0.08, 0.12, 0.05, trimCol, { skipBottom: true });
-      // 台面上的小道具（收银秤/酒杯/点心罐）
+      if (bp.id === "in_shop_general" && w >= 5) {
+        grocerCounter(vb, x, cz);
+        break;
+      }
+      if (bp.id === "in_shop_flower") break;
       vb.block(x + 0.20, 0.96, cz - 0.14, 0.28, 0.24, 0.24, 0x4b4e57);
       vb.block(x + 0.24, 1.20, cz - 0.10, 0.20, 0.08, 0.16, 0xe8c45e);
       if (w >= 2.0) {
@@ -588,23 +606,34 @@ export function appendFurniture(
       // 桌面
       vb.block(x + 0.04, 0.68, z + 0.04, w - 0.08, 0.11, d - 0.08, topCol);
       // 桌上小物（麦金百货自动渲染为面包烘焙展示台，其余房间放桌旗蜡烛）
+      if (homeColors[bp.id] || bp.theme === "clinic" || bp.id === "in_shop_tavern" || bp.id === "in_shop_flower") break;
       if (bp.theme === "market") {
         // 格纹烘焙布 + 烤盘上的金黄圆面包、法棍、可颂与浆果司康
         vb.block(x + 0.14, 0.795, z + 0.14, w - 0.28, 0.025, d - 0.28, 0xf2e6d0, { skipBottom: true });
         vb.block(x + 0.22, 0.825, z + 0.22, w - 0.44, 0.04, d - 0.44, 0x5c4636, { skipBottom: true }); // 烘烤托盘
-        const loaves = Math.max(2, Math.floor((w - 0.5) / 0.52));
-        for (let i = 0; i < loaves; i++) {
-          const lx = x + 0.34 + i * ((w - 0.76) / Math.max(1, loaves - 1));
-          // 前排圆面包 / 可颂
-          vb.block(lx - 0.14, 0.87, cz + 0.10, 0.28, 0.16, 0.24, i % 2 === 0 ? 0xd9933b : 0xe3a84b);
-          vb.block(lx - 0.10, 1.03, cz + 0.13, 0.20, 0.06, 0.18, 0xc97b2c);
-          // 后排长法棍 / 浆果司康
-          vb.block(lx - 0.16, 0.87, cz - 0.34, 0.32, 0.13, 0.22, i % 2 === 0 ? 0xc87d32 : 0xd68c52);
-          if (i % 2 === 1) {
-            vb.block(lx - 0.05, 1.00, cz - 0.27, 0.10, 0.05, 0.08, 0xb83850); // 浆果点缀
+        if (w >= 3) {
+          // 后排垫高，前排留出价签。商品使用 architecture 的原生物品网格。
+          vb.box(cx, .965, cz - .37, w - .49, .20, .73, 0x975335);
+          for (const row of [-1, 1]) {
+            const top = row < 0 ? 1.065 : .865;
+            for (const dx of [-.82, 0, .82]) {
+              vb.box(cx + dx, top + .013, cz + row * .37, .765, .026, .64, 0xffe4ac);
+              vb.box(cx + dx, top + .03, cz + row * .37 + .33, .78, .06, .045, 0xc58546);
+            }
           }
+          for (let i = 0; i < 13; i++) {
+            vb.box(cx + (i - 6) * .21, .73, z + d - .04, .21, .19, .045, i % 2 ? 0xb74136 : 0xffedcb);
+          }
+          for (const dx of [-.82, 0, .82]) {
+            vb.box(cx + dx, .84, cz + .79, .36, .18, .05, 0x543424);
+            vb.box(cx + dx, .84, cz + .82, .30, .13, .02, 0xffefbf);
+            vb.box(cx + dx, .84, cz + .836, .16, .03, .015, 0x995335);
+          }
+        } else {
+          vb.box(cx, .945, cz - .38, 1, .16, .16, 0xd39556);
+          for (const s of [-1, 1]) vb.box(cx + s * .57, .945, cz - .38, .14, .07, .07, 0x713a22);
         }
-      } else if (bp.theme !== "library") {
+      } else if (bp.theme !== "library" && bp.theme !== "hall") {
         if (w >= 1.5) {
           vb.block(cx - 0.22, 0.795, z + 0.10, 0.44, 0.025, d - 0.20, 0xd9c7a3, { skipBottom: true });
         }
@@ -617,7 +646,7 @@ export function appendFurniture(
 
     case "chair": {
       const wood = 0x7e5332;
-      const cushion = pick([0xc96c52, 0x6f9672, 0xd8a852, 0x6d8aa8], rand());
+      const cushion = bp.theme==="hall" ? 0x365677 : bp.theme==="library" ? 0x476447 : pick([0xc96c52, 0x6f9672, 0xd8a852, 0x6d8aa8], rand());
       const cw = Math.min(0.62, w - 0.14);
       const cd = Math.min(0.62, d - 0.14);
       const sx = cx - cw * 0.5;
@@ -647,7 +676,9 @@ export function appendFurniture(
 
     case "bed": {
       const frame = 0x734b2c;
-      const blanket = pick([0xc85c4d, 0x5c85a6, 0x729c68, 0xc98b44, 0x8f6aa8], rand());
+      const blanket = homeColors[bp.id] ? homeColors[bp.id]![w === 1 ? 1 : 0] : bp.id==="house" ? (x>21?0xb55040:0x327976) :
+        bp.id==="in_watermill"?0x26757b:bp.id==="in_shop_blacksmith"?0x983935:bp.id==="in_shop_carpenter"?0x53764a:
+        bp.id==="in_beach_hut" ? 0x367b89 : pick([0xc85c4d, 0x5c85a6, 0x729c68, 0xc98b44, 0x8f6aa8], rand());
       const pillow = 0xf7f3eb;
       const sheet = 0xede6d8;
       // 床架与床头板
@@ -672,6 +703,27 @@ export function appendFurniture(
     }
 
     case "bookshelf": {
+      if(bp.id==="in_library" && d>w){
+        // 长书架两端保留木封板，书脊沿长边朝向阅览区。
+        const dir = cx<8 ? 1 : -1;
+        const face = cx+dir*(w/2-.08);
+        vb.box(cx,1.02,cz,w-.22,2.04,d-.16,0x523325);
+        for(const end of [z+.1,z+d-.1]){
+          vb.box(cx,1.02,end,w-.08,2.04,.16,0x744729);
+          for(const y of [.32,1,1.68]) vb.box(cx,y,end+.086,w-.44,.56,.038,0x915e35);
+        }
+        for(let i=0;i<=4;i++) vb.box(cx,.06+i*.486,cz,w-.07,.083,d-.11,0x976339);
+        for(let i=0;i<3;i++){
+          const start=z+.2+i*1.2;
+          if(i)vb.box(face,1,start-.045,.18,2,.09,0xb88448);
+          for(let row=0;row<4;row++)for(let j=0;j<8;j++){
+            const u=start+.07+j*.137,y=.102+row*.486,h=.26+rand()*.126;
+            vb.box(face,y+h/2,u,.15,h,.123,pick([0x7c3731,0x38565c,0x4c673f,0xac763c,0x573638],rand()));
+            vb.box(face+dir*.08,y+.09,u,.02,.027,.1,0xe0b971);
+          }
+        }
+        break;
+      }
       const wood = bp.theme === "clinic" ? 0xdbe5e2 : 0x6f492c;
       const backCol = bp.theme === "clinic" ? 0xc2d4ce : 0x4f331e;
       const sh = 2.05;
@@ -705,29 +757,46 @@ export function appendFurniture(
             }
           }
         }
+      } else if (bp.id === "in_town_hall") {
+        for(let row=0;row<4;row++){
+          const y=levels[row]!+.08;
+          const count = row<2 ? w+1 : w*4;
+          const pitch=innerW/count;
+          for(let i=0;i<count;i++){
+            const u=cx+(i+.5-count/2)*pitch;
+            const drawer=row<2;
+            const col=drawer?0x344961:[0x486478,0x824434,0x977948][Math.floor(i/3)%3]!;
+            vb.box(u,y+.19,lip-.17,pitch-.022,.38,.36,col);
+            vb.box(u,y+.24,lip+.02,drawer?.31:.12,.12,.03,drawer?0xc29b58:0xf2e4bf);
+            vb.box(u,y+.24,lip+.04,drawer?.22:.065,.043,.02,drawer?0xffecc3:0x37404c);
+            if(drawer)vb.box(u,y+.10,lip+.04,.19,.035,.08,0xe3be78);
+          }
+        }
       } else if (bp.theme === "clinic") {
-        // 诊所专属：白色药剂瓶与草药标本柜
-        const medCols = [0x7bd4c2, 0x8ec8f5, 0xf2a3b3, 0xf2e8cf, 0x9bd68b];
+        // 下层分药抽屉，上层按剂型分组。
         for (let row = 0; row < 4; row++) {
-          const baseY = levels[row]! + 0.08;
-          for (let bx = x + 0.22; bx + 0.16 < x + 0.16 + innerW; bx += 0.26) {
-            if (rand() > 0.2) {
-              vb.block(bx, baseY, lip - .17, .17, .24, .17, pick(medCols, rand()), { skipBottom: true });
-              vb.box(bx + .085, baseY + .27, lip - .085, .13, .075, .13, 0x507972);
+          const base = levels[row]! + .08;
+          const count = row < 2 ? 6 : 12;
+          const pitch = innerW / count;
+          for (let i = 0; i < count; i++) {
+            const u = cx + (i + .5 - count / 2) * pitch;
+            if (row < 2) {
+              vb.box(u, base+.2, lip-.15, pitch-.024,.39,.32, (i+row)%2 ? 0x397974 : 0x427f77);
+              vb.box(u, base+.24, lip+.024,.25,.13,.035,0xd3a761);
+              vb.box(u, base+.24, lip+.047,.18,.068,.02,0xffefd2);
+              vb.box(u, base+.11, lip+.042,.14,.044,.07,0x203e42);
+            } else {
+              const amber = (Math.floor(i/3)+row)%2 === 0;
+              const h = amber ? .245 : .19;
+              vb.box(u,base+h/2,lip-.12,.19,h,.19,amber ? 0x97532c : 0x387f78);
+              vb.box(u,base+h+.036,lip-.12,.12,.072,.12,amber ? 0xd79d52 : 0xf6edd7);
+              vb.box(u,base+h*.5,lip-.019,.16,.099,.02,0xf9edcf);
+              vb.box(u,base+h*.5,lip-.005,.08,.026,.014,0x825e45);
             }
           }
         }
       } else if (bp.theme === "market") {
-        // 百货专属：琳琅满目的面包/果酱/蔬果货架
-        const goodsCols = [0xe8b058, 0xd45b4e, 0x67a855, 0xf2d46b, 0xc97b42, 0x87b5e0];
-        for (let row = 0; row < 4; row++) {
-          const baseY = levels[row]! + 0.08;
-          for (let bx = x + 0.22; bx + 0.24 < x + 0.16 + innerW; bx += 0.34) {
-            if (rand() > 0.12) {
-              vb.block(bx, baseY, lip - .24, 0.24, 0.22 + rand() * 0.08, 0.24, pick(goodsCols, rand()), { skipBottom: true });
-            }
-          }
-        }
+        pantry(vb, x, lip, w, levels);
       } else {
         const bookCols = [0xc95248, 0x4f7da8, 0x64945e, 0xdba448, 0x8d639e, 0xc77746, 0x4f8c87];
         for (let row = 0; row < 4; row++) {
@@ -799,7 +868,9 @@ export function appendFurniture(
       // 下层工具隔板与厚木工作台面
       vb.block(x + 0.14, 0.24, z + 0.14, w - 0.28, 0.08, d - 0.28, 0x875c38);
       vb.block(x + 0.03, 0.78, z + 0.03, w - 0.06, 0.14, d - 0.06, topCol);
+      if (bp.id === "in_shop_flower_greenhouse" || bp.id === "in_shop_tavern") break;
       // 台钳与木料工具
+      if(bp.id==="in_beach_hut" || bp.id==="in_forest_cabin") break;
       vb.block(x + 0.14, 0.74, z + d - 0.05, 0.24, 0.16, 0.12, 0x535a66);
       vb.block(x + 0.20, 0.92, cz - 0.12, Math.min(0.65, w * 0.4), 0.08, 0.20, 0xd8b482, { skipBottom: true });
       vb.block(x + w - 0.42, 0.92, cz - 0.10, 0.24, 0.10, 0.14, 0x6e7580, { skipBottom: true });
@@ -811,7 +882,7 @@ export function appendFurniture(
       vb.block(x + 0.05, 0, z + 0.05, w - 0.10, 0.54, d - 0.10, 0x8a5e3b, { skipBottom: true });
       vb.block(x + 0.02, 0.50, z + 0.02, w - 0.04, 0.08, d - 0.04, 0xa8784e);
       vb.block(x + 0.12, 0.52, z + 0.12, w - 0.24, 0.10, d - 0.24, 0x4f3828, { skipBottom: true });
-      flowerBed(vb, f);
+      flowerBed(vb, f, bp.id === "in_shop_flower_greenhouse");
       break;
     }
 
@@ -830,6 +901,7 @@ export function appendFurniture(
     }
 
     case "crate": {
+      if(bp.id==="in_beach_hut") break;
       // 按占地格数平铺储物木箱（严格垂直分层杜绝顶面/底面 Z-fighting，宽格额外叠放小箱）
       const cols = Math.max(1, Math.round(w));
       const rows = Math.max(1, Math.round(d));
@@ -883,6 +955,7 @@ export function appendFurniture(
         [0x9c7b46, 0xefe5cc, 0x6b8768],
       ];
       const [borderCol, innerCol, centerCol] =
+        bp.id==="in_beach_hut" ? [0x255663,0x87b6ae,0xffdaa1] as const :
         palettes[bp.theme] ?? homePalettes[hashString(bp.id) % homePalettes.length]!;
       vb.block(x + 0.04, 0, z + 0.04, w - 0.08, 0.032, d - 0.08, borderCol, { skipBottom: true });
       if (w > 0.6 && d > 0.6) {
@@ -938,10 +1011,21 @@ export function appendFurniture(
     }
 
     case "partition": {
+      if(bp.id==="in_coast_light"){
+        // A fitted backboard against the curved tower, within the partition footprint.
+        for(let i=0;i<8;i++){
+          const u=x+(i+.5)*w/8;
+          vb.box(u,1.02,z+.52,w/8-.005,2.04,1.04,i%2?0x785438:0x815d40);
+          vb.box(u,1.52,z+1.048,w/8-.018,.76,.034,i%2?0x326267:0x376c71);
+        }
+        for(const h of [1.1,1.97])vb.box(cx,h,z+1.06,w,.082,.075,0xc69752);
+        vb.box(cx,2.055,z+.55,w+.04,.09,1.06,0x593b29);
+        break;
+      }
       // 真正的室内房间隔墙：自动延伸接牢外墙与 L 型拐角，严格分层堆叠杜绝共面闪烁
       const wallCol = parseHexColor(bp.wallColor, 0xe8d8be);
-      const wainscot = bp.theme === "tavern" ? 0x6b452d : bp.theme === "workshop" ? 0x665445 : 0x8a603e;
-      const trim = bp.theme === "tavern" ? 0x4b2e1b : 0x5c3d24;
+      const wainscot = bp.theme === "clinic" ? 0x89aea5 : bp.theme === "tavern" ? 0x6b452d : bp.theme === "workshop" ? 0x665445 : 0x8a603e;
+      const trim = bp.theme === "clinic" ? 0x386760 : bp.theme === "tavern" ? 0x4b2e1b : 0x5c3d24;
       const partH = 3.05;
       const thick = 0.36;
       const isHoriz = w >= d;
@@ -1063,10 +1147,49 @@ export function appendFurniture(
     }
 
     case "shower": {
+      if(bp.id==="in_forest_cabin" || bp.id==="in_shop_carpenter"){
+        for(let i=0;i<9;i++){
+          const width=i===0||i===8?.53:i===1||i===7?.78:.95;
+          const depth=z+.06+i*.11;
+          vb.box(cx,.28,depth,width,.56,.112,0x824b2e);
+          for(const side of [-1,1]){
+            const u=cx+side*(width-.095)/2;
+            vb.box(u,.34,depth,.1,.68,.106,i%2?0xba7942:0xd69a55);
+            for(const y of [.15,.48])vb.box(u,y,depth,.12,.055,.12,0x4c4643);
+          }
+          if(i===0||i===8)vb.box(cx,.61,depth,width,.14,.105,0xc3864f);
+          else vb.box(cx,.56,depth,width-.17,.035,.11,0x659a91);
+        }
+        vb.box(cx,1.19,z-.08,.94,1.28,.14,0x71472e);
+        vb.box(cx,1.07,z+.03,.09,.8,.09,0xce9957);
+        vb.box(cx,1.43,z+.15,.1,.09,.31,0xce9957);
+        for(let i=0;i<6;i++)vb.box(cx-.08,.045,z+1.11+i*.13,1,.085,.11,i%2?0x925f37:0xb88454);
+        break;
+      }
       // 1×1 淋浴间：瓷砖防滑底盘 + 地漏 + 后背瓷砖板 + 铜管花洒与冷热龙头 + 半透明磨砂玻璃隔板
-      const tray = 0xedf2f2;
-      const trayRim = 0xcfdcde;
-      const tileBack = 0xdceaea;
+      const seaside = bp.id==="in_beach_hut";
+      const tray = seaside ? 0x35484b : 0xedf2f2;
+      const trayRim = seaside ? 0x62422d : 0xcfdcde;
+      const tileBack = homeColors[bp.id]?.[1] ?? (seaside ? 0x513822 : bp.id==="in_watermill"?0x336867:bp.id==="in_shop_blacksmith"?0x514548:0xdceaea);
+      if(seaside){
+        for(let i=0;i<6;i++){
+          vb.box(x+.14+i*.144,1.18,z+.115,.132,2.2,.026,i%2?0x9a613d:0xb37b50);
+          vb.box(x+.174+i*.13,.158,cz+.04,.106,.064,.69,i%2?0xb87944:0xd49961);
+          vb.box(cx-.18,.032,z+1.14+i*.118,.93,.056,.098,i%2?0xaa7044:0xc18a51);
+        }
+        vb.box(cx,2.27,z+.094,.94,.08,.15,0x583729);
+        for(const y of [.18,1.92])vb.box(x+.07,y,cz,.09,.095,.84,0x684328);
+        for(let i=0;i<5;i++)vb.box(x+.07,1.05,z+.18+i*.15,.065,1.72,.085,0x99653c);
+        for(const offset of [1.1,2.02]){
+          vb.box(x+.9,.8,z+offset,.085,1.6,.08,0x6e452c);
+          vb.box(x+.81,.064,z+offset,.34,.11,.12,0x774a31);
+        }
+        vb.box(x+.86,1.55,z+1.56,.12,.065,1.02,0xc29048);
+        for(let i=0;i<2;i++){
+          vb.box(x+.8,1.19,z+1.32+i*.43,.09,.8-i*.17,.36,i?0xffdb98:0x2c686e);
+          vb.box(x+.74,.88+i*.09,z+1.32+i*.43,.044,.058,.36,0xffe9bf);
+        }
+      }
       const brass = 0xd4ad5a;
       const pipe = 0xb89448;
       // 淋浴底盘与地漏
@@ -1082,8 +1205,10 @@ export function appendFurniture(
       vb.block(cx - 0.13, 1.88, z + 0.36, 0.26, 0.08, 0.26, brass);
       emissiveVb.block(cx - 0.09, 1.855, z + 0.40, 0.18, 0.02, 0.18, 0xbfe8f2);
       // 侧边半透明玻璃屏风（放在 ghostVb，既显淋浴隔间又不遮挡视角）
-      ghostVb.block(x + 0.04, 0.10, z + 0.08, 0.06, 1.88, 0.86, 0xcce8ee);
-      vb.block(x + 0.04, 1.96, z + 0.08, 0.07, 0.05, 0.86, 0x8ea6ad);
+      if(!seaside){
+        ghostVb.block(x + 0.04, 0.10, z + 0.08, 0.06, 1.88, 0.86, 0xcce8ee);
+        vb.block(x + 0.04, 1.96, z + 0.08, 0.07, 0.05, 0.86, 0x8ea6ad);
+      }
       // 沐浴露小瓶架
       vb.block(x + 0.66, 1.04, z + 0.12, 0.24, 0.04, 0.12, 0x9cb3b8);
       vb.block(x + 0.69, 1.08, z + 0.14, 0.08, 0.16, 0.08, 0x76b89c);
@@ -1112,7 +1237,7 @@ export function appendFurniture(
     }
 
     case "sofa": {
-      if(bp.id==="house"){
+      if(bp.id==="house"||bp.id==="in_forest_cabin"){
         vb.block(x+.04,0,z+.07,w-.08,.28,.86,0x664027);
         for(let i=0;i<3;i++)vb.block(x+.13+i*.92,.28,z+.05,.88,.22,.65,0x5c9084);
         vb.block(x+.06,.27,z+.7,w-.12,.69,.23,0x39655f);
@@ -1128,7 +1253,7 @@ export function appendFurniture(
         clinic: [0x7eb0a5, 0xf2f7f5],
         greenhouse: [0x7a9e74, 0xf5e5b8],
       };
-      const [fabric, pillow] = sofaColors[bp.theme] ?? [0xa66350, 0xebd7b2];
+      const [fabric, pillow] = homeColors[bp.id] ?? (bp.id==="in_beach_hut" ? [0x315369,0xfac56c] as const : sofaColors[bp.theme] ?? [0xa66350, 0xebd7b2]);
       const fabricDark = 0x5c382c;
       const wood = 0x5e3c23;
       const pad = 0.06;
@@ -1167,7 +1292,7 @@ export function appendFurniture(
     }
 
     case "desk": {
-      const wood = 0x7b5130;
+      const wood = bp.theme === "clinic" ? 0x326964 : 0x7b5130;
       const top = 0xa87648;
       // 左侧抽屉柜 + 右侧桌腿 + 桌面
       vb.block(x + 0.06, 0, z + 0.08, Math.min(0.48, w * 0.36), 0.72, d - 0.16, wood, { skipBottom: true });
@@ -1182,6 +1307,7 @@ export function appendFurniture(
     }
 
     case "barrel": {
+      if(bp.id==="in_beach_hut") break;
       // 按占地格数排满橡木酒桶（严格垂直分段，零共面闪烁）
       const cols = Math.max(1, Math.round(w));
       const rows = Math.max(1, Math.round(d));
@@ -1206,12 +1332,53 @@ export function appendFurniture(
 }
 
 /** 构建完整的 3D 剖面室内场景，返回 THREE.Group 与资源释放函数 */
+// One floor mask per shop. Max blending keeps adjoining cabinets from doubling the shade.
+function addShopShade(group: THREE.Group, bp: InteriorBlueprint) {
+  const density = 20, width = bp.width * density, height = bp.height * density;
+  const pixels = new Uint8Array(width * height * 4);
+  function stamp(x:number, z:number, w:number, d:number, radius:number, strength:number) {
+    const right = Math.min(width, Math.ceil((x+w+radius)*density));
+    const end = Math.min(height, Math.ceil((z+d+radius)*density));
+    for (let j=Math.max(0, Math.floor((z-radius)*density)); j<end; j++) {
+      for (let i=Math.max(0, Math.floor((x-radius)*density)); i<right; i++) {
+        const u=(i+.5)/density, v=(j+.5)/density;
+        const distance=Math.hypot(Math.max(x-u,0,u-x-w), Math.max(z-v,0,v-z-d));
+        const index=((height-1-j)*width+i)*4+3;
+        const falloff=Math.max(0,1-distance/radius);
+        pixels[index]=Math.max(pixels[index]!, strength*falloff*falloff);
+      }
+    }
+  }
+  stamp(0,0,bp.width,.12,.68,105);
+  for (const x of [0,bp.width-.12]) stamp(x,0,.12,bp.height,.62,96);
+  for (const {type,x,y:z,w,h} of bp.furniture) {
+    if (type==="table") {
+      stamp(x+.19,z+.19,w-.38,h-.38,.58,65);
+      for (const u of [x+.08,x+w-.20]) for (const v of [z+.08,z+h-.20])
+        stamp(u,v,.12,.12,.26,144);
+    } else if (["counter","bookshelf","partition","stove","crate","wardrobe"].includes(type)) {
+      stamp(x+.06,z+.06,w-.12,h-.12,.48,125);
+    }
+  }
+  const map=new THREE.DataTexture(pixels,width,height);
+  map.minFilter=map.magFilter=THREE.LinearFilter;
+  map.needsUpdate=true;
+  const material=new THREE.MeshBasicMaterial({map,transparent:true,depthWrite:false});
+  material.addEventListener("dispose",()=>map.dispose());
+  const shade=new THREE.Mesh(new THREE.PlaneGeometry(bp.width,bp.height),material);
+  shade.rotation.x=-Math.PI/2;
+  shade.position.set(bp.width/2,.004,bp.height/2);
+  group.add(shade);
+}
+
 export function buildInteriorScene(blueprint: InteriorBlueprint): InteriorSceneHandle {
+  const rand = seededRand(hashString(`${blueprint.id}:${blueprint.theme}:${blueprint.width}x${blueprint.height}`));
+  // The east boundary column is reserved for collision, not usable floor.
+  blueprint = { ...blueprint, width: usableWidth(blueprint) };
   const group = new THREE.Group();
   group.name = `interior:${blueprint.id}`;
   group.userData.npcCollisionFootprints = interiorVisualFootprints(blueprint);
 
-  const rand = seededRand(hashString(`${blueprint.id}:${blueprint.theme}:${blueprint.width}x${blueprint.height}`));
   const themePal = getThemePalette(blueprint.theme);
 
   const solidVb = new VoxelBuilder();
@@ -1233,10 +1400,15 @@ export function buildInteriorScene(blueprint: InteriorBlueprint): InteriorSceneH
   const mansion=blueprint.id==="house"&&blueprint.width===26;
   for (const f of blueprint.furniture ?? []) {
     if(mansion && ((f.type==="bookshelf"&&f.y===10)||(f.type==="counter"&&f.y===13)||(f.type==="table"&&f.y===12)))continue;
-    appendFurniture(solidVb, emissiveVb, ghostVb, f, blueprint, rand);
-    furnish(solidVb, blueprint, f);
+    if(blueprint.theme==="workshop" && craftFixture(solidVb,emissiveVb,blueprint,f))continue;
+    // 北墙一格用于嵌入式储物，保留原床位与洗漱交互点。
+    const placed = homeColors[blueprint.id] && f.y > 1 && ["shower","washstand","toilet"].includes(f.type)
+      ? { ...f, y: f.y - .34 } : f;
+    appendFurniture(solidVb, emissiveVb, ghostVb, placed, blueprint, rand);
+    furnish(solidVb, blueprint, placed);
   }
 
+  if (blueprint.id.startsWith("in_shop_") || blueprint.id==="in_watermill") addShopShade(group, blueprint);
   roomCharacter(solidVb, emissiveVb, blueprint, shell.wallH);
   let screen:THREE.Mesh|undefined, broadcast:InteriorSceneHandle["broadcast"];
   let tvMap:THREE.CanvasTexture|undefined;
@@ -1345,6 +1517,12 @@ export function buildInteriorScene(blueprint: InteriorBlueprint): InteriorSceneH
     }
   }
 
+  if (blueprint.theme === "greenhouse") {
+    const nursery = blueprint.id === "in_shop_flower_greenhouse";
+    const taskLight = new THREE.PointLight(nursery ? 0xffefbf : 0xffce93, 2.5, 6, 1.55);
+    taskLight.position.set(7, 2.58, 4.55);
+    group.add(taskLight);
+  }
   const update = (elapsedSec: number): void => {
     for (const cb of shell.animCallbacks) {
       cb(elapsedSec);

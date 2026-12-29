@@ -1,3 +1,4 @@
+import { MonsterRig } from "./monster-rig.ts";
 import * as THREE from "../../vendor/three.module.min.js";
 import { VoxelBuilder } from "../../engine/voxel-builder.ts";
 
@@ -14,14 +15,16 @@ export function faunaModel(id: string) {
   const body = new THREE.Group();
   root.add(body);
   body.scale.setScalar(id === "boss_crystal_golem" ? .107 : id.startsWith("boss_") ? .094 : .075);
+  const rig=new MonsterRig(body);
   let v = new VoxelBuilder();
+  let torso=v;
   const box = (x:number,y:number,z:number,w:number,h:number,d:number,c:number) => {
     v.box(x,y,z,w,h,d,c);
   };
   function bake() {
-    const mesh = v.toMesh({castShadow:true,receiveShadow:true,roughness:.78});
+    const mesh = torso.toMesh({castShadow:true,receiveShadow:true,roughness:.78});
     body.add(mesh);
-    v = new VoxelBuilder();
+    torso=v = new VoxelBuilder();
     return mesh;
   }
   const ink=0x282239, ivory=0xfff4cf;
@@ -49,10 +52,12 @@ export function faunaModel(id: string) {
       eyes(2.5,10,4.6);
       for(let i=-2;i<=2;i++){
         const h=i%2?4:6;
+        v = rig.part("tendril",i*2.4,8,0);
         box(i*2.4,8-h/2,0,1.3,h,1.5,cap);
         box(i*2.4+.5,8-h,0,1.8,1.5,2,rim);
       }
       if(moon){
+        v = torso;
         box(0,14,0,4,1,1,rim);
         pair(s=>{
           box(s*2,15,0,1.4,2,1,rim);
@@ -60,7 +65,6 @@ export function faunaModel(id: string) {
           box(s*5,7,3,1,2,1,ivory);
         });
       }
-      root.userData.pose=(t:number)=>{body.position.y=.1*Math.sin(t*3)};
       break;
     }
     case "frost_spider":
@@ -69,10 +73,13 @@ export function faunaModel(id: string) {
       eyes(1.6,5,5.15);
       shard(0,7,-2,4,0x6dceff,0xc6ffff);
       pair(s=>{
+        v = rig.part("jaw",s,3.7,5);
         box(s,2.7,5,1,2,1,ivory);
+        v = torso;
         box(s*3,6,5,.8,.8,.5,0xff648e);
         for(let i=0;i<4;i++){
           const x=6+(i%3?2:0), z=i*3-5;
+          v = rig.part("leg",s*3,5,z);
           box(s*(x+3)/2,5,z,x-2,1.6,1.6,0x719fd4);
           box(s*x,3,z,1.4,6,1.4,0x374877);
           box(s*x,5.7,z,2,2,2,0x9eeaff);
@@ -99,12 +106,12 @@ export function faunaModel(id: string) {
         wing.position.set(1.5*s,7,0);
         wing.name="fin"+s;
       });
-      root.userData.pose=(t:number)=>pair(s=>{body.getObjectByName("fin"+s)!.rotation.y=s*.6*Math.sin(9*t)});
-      return root;
+      return rig.bind(root,id);
     case "ice_wild":
     case "tide_wild": {
       const ice=id==="ice_wild", skin=ice?0x79cfe1:0x556876, fin=ice?0xff839f:0xff7843;
       box(0,3,-1,6,4,10,skin);
+      v = rig.part("head",0,3,2);
       box(0,5,4,9,5,6,skin);
       box(0,3,5,8,2,5,ivory);
       eyes(3,5,7.1);
@@ -119,11 +126,13 @@ export function faunaModel(id: string) {
         });
       }
       for(let i=0;i<4;i++){
+        v = rig.part("tail",0,3,-5);
         box(i,3,-6-i*2,4-i,3,3,skin);
         if(!ice) shard(0,5,-i*2,4-i*.65,fin,0xffce68);
       }
       pair(s=>{
-        for(const z of [-4,2])box(s*3,1,z,3,2,3,skin);
+        for(const z of [-4,2])rig.part("leg",s*3,2,z).box(s*3,1,z,3,2,3,skin);
+        v = rig.part("head",0,3,2);
         if(ice) for(let i=0;i<3;i++)box(s*(5+i*.5),4+i*2,3,2+i*.5,1.3,1.4,fin);
         box(s*3,4,7.4,1.5,.5,.4,fin);
       });
@@ -141,9 +150,12 @@ export function faunaModel(id: string) {
       box(6,3.5,-1.3,1.5,1.6,.5,0xffca50);
       pair(s=>{
         box(s*2,5,5,1.6,3,1.5,0xffa674);
+        v = rig.part("claw",s*3,3,4);
         box(s*4,2,6,3,3,3,0xff9162);
+        v = torso;
         for(const z of [-2,1,3])box(s*4,1,z,3,2,1.3,0xcb5750);
       });
+      v = torso;
       eyes(2,6,5.7);
       break;
     case "boss_frost_crab":
@@ -152,13 +164,16 @@ export function faunaModel(id: string) {
       box(0,11,0,12,2,9,0x739fea);
       for(let i=-2;i<=2;i++)shard(i*2.25,11,-1,7-Math.abs(i)*2,0x40bddd,0xb9ffff);
       pair(s=>{
+        v = torso;
         box(s*3,7,5.3,3,1,1,0xffbb56);
         box(s*2,5,5.5,1.4,2,1,ivory);
         box(s*4,8.5,5.5,5,1,1,0x85faff);
         for(let i=0;i<3;i++){
+          v = rig.part("leg",s*6,4,-5+i*3);
           box(s*8,4,-5+i*3,6,2,2,0x506fad);
           box(s*11,2,-5+i*3,2,4,2,0x26305a);
         }
+        v = rig.part("claw",s*6,6,4);
         box(s*8,6,5,5,3,3,0x44679b);
         box(s*11,7,7,6,5,5,0x397cc2);
         box(s*11,6,9.5,5,1,1,0x80eeff);
@@ -167,7 +182,6 @@ export function faunaModel(id: string) {
         box(s*9,10,7,2,3,3,0x84edff);
         box(s*9.5,12,7,1.4,1.5,2,ivory);
       });
-      root.userData.pose=(t:number)=>{body.rotation.y=.06*Math.sin(t*2)};
       break;
     case "magma_wisp":
       box(0,7,0,8,6,7,0xef5031);
@@ -175,12 +189,12 @@ export function faunaModel(id: string) {
       box(0,4,0,5,3,6,0xffdb69);
       eyes(2,7,4);
       for(let i=-1;i<=1;i++)shard(i*2,9,0,5+i-(i?2:0),0xff8426,0xffd863);
-      pair(s=>box(s*5,7,0,2,3,2,0xffbf4a));
-      root.userData.pose=(t:number)=>{body.position.y=.12*Math.sin(4*t)};
+      pair(s=>rig.part("orb",s*5,7,0).box(s*5,7,0,2,3,2,0xffbf4a));
       break;
     case "obsidian_guard":
       box(0,1,0,11,2,7,0x413851);
       for(const [x,z,h] of [[-3,0,8],[3,-1,10],[0,2,6]] as const){
+        v = rig.part("stem",x,1,z);
         box(x,h/2,z,3,h,3,0x885761);
         box(x,h-1,z,3.5,1,3.5,ivory);
         box(x,h+1,z,2,3,2,0xff905f);
@@ -190,12 +204,14 @@ export function faunaModel(id: string) {
       break;
     case "arch_wild":
       box(0,1,0,6,2,13,0xab463b);
+      v = rig.part("head",0,2,4);
       box(0,3,5,5,3,4,0xff995e);
       pair(s=>{
         box(s*2,5,6,1,4,1,0xffb36a);
         box(s*2,7,6,2,2,2,ink);
         box(s*2,7,7,.8,.8,.4,ivory);
       });
+      v = rig.part("shell",0,2,-2);
       box(0,6,-2,7,8,8,ink);
       box(0,6,-2,6,6,10,0x583348);
       box(0,6,-2,6,10,6,0x583348);
@@ -207,13 +223,19 @@ export function faunaModel(id: string) {
       break;
     case "reef_wild":
       for(let i=0;i<6;i++){
+        v = rig.part("segment",0,4,5-i*2);
         box(0,5-Math.abs(i-2)*.7,5-i*2,6-i*.7,4-i*.4,2.2,i%2?0xffaba2:0xffd4be);
         pair(s=>box(s*1.6,1.8,5-i*2,.6,2.8,.6,0xf6867d));
+        v=torso;
       }
       pair(s=>{
+        v = rig.part("segment",0,4,5);
         box(s*1.6,4,9,.45,.5,7,0xf57073);
+        v = rig.part("segment",0,4,-5);
         box(s*2,2,-6,3,1,4,0xff8e80);
+        v = rig.part("segment",0,4,5);
         box(s*2,5,6,1,1,1,ivory);
+        v=torso;
       });
       break;
     case "chimney_wild": {
@@ -231,12 +253,15 @@ export function faunaModel(id: string) {
         if(i===3||i===8) pair(s=>box(s*w*.65,-1,0,w*.65,1.4,4,0x433550));
         const segment=bake();
         segment.position.set(0,4.4+1.8*Math.sin(i*.53),7-i*2);
+        segment.name="spine";
         spine.push(segment);
       }
       box(0,6,10,10,7,7,0x453551);
       box(0,4,14,8,4,5,ink);
+      v = rig.part("jaw",0,3,12);
       box(0,2,14,7,1,5,0x795361);
       pair(s=>{
+        v = torso;
         box(s*3,7,13.5,2.6,1.35,.6,0xff953a);
         box(s*3,8,13.5,4,1,1.2,ink);
         box(s*4,10,9,2,4,3,0x968395);
@@ -259,11 +284,13 @@ export function faunaModel(id: string) {
       }
       for(let i=0;i<11;i++){
         const x=6+2*Math.sin(i*.47)-i*.55,z=-3+Math.sin(i*.65);
+        v = rig.part("neck",0,4,-3);
         box(x,4+i,z,6,4,6,skin);
         box(x,4+i,z+3,4,1.1,1,0xffab54);
         box(x+3,4+i,z,3,1.8,2,ember);
         box(x+4.5,4+i,z,.8,1.4,1.5,0xffbd59);
       }
+      v = torso;
       bake();
       box(0,0,0,11,7,9,skin);
       box(0,2,0,10,4,8,0x963942);
@@ -284,11 +311,8 @@ export function faunaModel(id: string) {
       for(let i=-1;i<=1;i++)shard(2*i,4,0,i?2:4,ember,ivory);
       const head=bake();
       head.position.set(-2,16,-1);
-      root.userData.pose=(t:number)=>{
-        head.position.y=16+.42*Math.sin(t*2);
-        head.rotation.y=.12*Math.sin(t*1.7);
-      };
-      return root;
+      head.name="wyrm-head";
+      return rig.bind(root,id);
     }
     case "camp_wild":
     case "cave_slime": {
@@ -297,14 +321,17 @@ export function faunaModel(id: string) {
       box(0,1,0,12,2,9,rim);
       box(0,3.6,0,11,5.2,9.6,base);
       box(0,4,0,12,4,7,base);
+      v = rig.part("crest",0,6,0);
       box(0,6.8,0,9,2,7.5,top);
       box(-.6,8,0,6,1,5,top);
       pair(s=>{
+        v = torso;
         box(s*5,1.25,3,4,2.4,4,base);
         box(s*4,3.8,4.86,1.4,.6,.35,gold?0xf78248:0xffae97);
       });
       eyes(2.4,4.9,4.9);
       box(0,4,4.9,1.2,.44,.35,ink);
+      v = rig.part("crest",0,6,0);
       box(-3,7.2,3.8,2,.8,.26,shine);
       box(-1.5,8.5,1.2,2,.21,1,shine);
       if(gold) {
@@ -312,10 +339,10 @@ export function faunaModel(id: string) {
         box(3.6,6.8,3.85,.55,2,.3,shine);
         box(3.6,6.8,3.86,1.7,.55,.31,shine);
       } else {
+        v = torso;
         box(-2,1.6,4.86,1.8,1.4,.35,0x587982);
         box(.2,1.4,4.86,1.3,1,.35,0x86a195);
       }
-      root.userData.pose=(t:number)=>{body.scale.y=.075+.005*Math.sin(t*3)};
       break;
     }
     case "rock_beetle":
@@ -323,17 +350,22 @@ export function faunaModel(id: string) {
       box(0,4,5,8,4,4,0x433044);
       pair(s=>{
         for(const z of [-4,0,4]){
+          v = rig.part("leg",s*4,2,z);
           box(s*5.4,2,z,3,1.6,1.7,0x633943);
           box(s*6.7,1,z+.4,1.5,2,2.5,ink);
         }
+        v = rig.part("shell",s*.4,5,-1);
         box(s*2.65,5.4,-1,5,4,10,0xb95632);
         box(s*2.3,7.6,-1,4,1.5,8,0xe28242);
         box(s*2.1,8.5,-1,2.6,.55,5,0xffbb66);
         box(s*5.25,5,-1,.45,1,8,0x64bfaa);
+        v = torso;
         box(s*2.4,4.3,7,2,1,.6,0xffdf76);
+        v = rig.part("jaw",s*3,3,6);
         box(s*3,2.6,7.9,1.5,1.5,3,0xf3ae66);
         box(s*2.25,3,9,1.5,1.5,1,ivory);
       });
+      v = torso;
       box(0,6,5,9,1.4,4,0xdf7840);
       box(0,7,6,1.5,4,1.6,0x843c30);
       box(0,9,6,3.5,1,1.6,0xffac52);
@@ -362,11 +394,7 @@ export function faunaModel(id: string) {
         wing.position.set(3*s,7,0);
         wing.name="wing"+s;
       });
-      root.userData.pose=(t:number)=>{
-        body.position.y=.115*Math.sin(t*6);
-        pair(s=>{body.getObjectByName("wing"+s)!.rotation.z=s*.56*Math.sin(t*12)});
-      };
-      return root;
+      return rig.bind(root,id);
     }
     case "copper_wild":
       box(0,3,0,10,6,8,0x603f46);
@@ -377,8 +405,10 @@ export function faunaModel(id: string) {
       box(0,6.2,6,2.7,1.6,1.4,0xef8581);
       eyes(2.7,7,4.3,1.5);
       pair(s=>{
+        v = rig.part("arm",s*4,4,3);
         box(s*4.6,3,4,3,3,3,0xd69072);
         for(let i=-1;i<=1;i++)box(s*4.6+i,2,6,.83,1.5,i?2:2.7,ivory);
+        v = torso;
         box(s*4,8,-1,2,2,2,0x533640);
         box(s*3,1,-3,4,2,4,0x65423c);
       });
@@ -392,9 +422,12 @@ export function faunaModel(id: string) {
       box(0,2.4,0,10,2.6,8,0x73697a);
       pair(s=>{
         box(s*2,5,3.6,1.4,2,.5,0xffdb72);
+        v = rig.part("arm",s*4.5,5,0);
         box(s*5.7,4,0,3,3,5,0x9991a1);
+        v = torso;
         box(s*3,1,1,3,2,4,0x51495c);
       });
+      v = rig.part("crest",-2,9,0);
       box(-2,10,0,2,2,2,0x789649);
       box(-3.5,11,0,3,1,2,0xb6d461);
       box(-1,11.5,0,1.5,2,1.6,0x96bc57);
@@ -413,18 +446,22 @@ export function faunaModel(id: string) {
       box(0,8,4.3,3,3,.7,0x1999bf);
       box(0,8,4.4,1.6,4.4,.65,0x339ad5);
       pair(s=>{
+        v=torso;
         box(s*3,2,0,4,4,5,ink);
         box(s*3,1,1,5,2,6,light);
         box(s*4,9,3,4,3,2,light);
         box(s*3,10,4,2,1,.6,0xa495a8);
         box(s*3,7,3.6,1.6,1.2,.5,0x399ab7);
         box(s*4.3,7.6,3.6,1,1,.5,glow);
+        v = rig.part("arm",s*6,10,0);
         box(s*7,11,3.6,5.6,1.3,.9,0x94889f);
         box(s*9.7,11,0,1.2,1.3,7,0x94889f);
         shard(s*8.3,12,2.3,2.7,0x356abc,0x72caff);
         shard(s*6.3,12,2.5,1.9,0x3877c7,glow);
+        v = torso;
         box(s*3,2.4,3,3,1.8,1.3,stone);
         box(s*3,2.4,3.7,1,.45,.3,glow);
+        v = rig.part("arm",s*6,10,0);
         box(s*7,10,0,5,5,7,stone);
         box(s*7,12,0,6,2,7,light);
         for(let i=-1;i<=1;i++) shard(s*(7+i*1.9),12,i, i===0?(s<0?7:5):3.5,0x369bcc,glow);
@@ -437,6 +474,7 @@ export function faunaModel(id: string) {
         box(s*5.3,3.7,3,1.7,2.3,3,0x665a79);
         for(let i=-1;i<=1;i++)box(s*8+i*1.8,3,4,1.55,3,1.5,light);
       });
+      v = torso;
       bake();
       box(0,8,4.8,1.8,2,.5,glow);
       box(0,8,5.1,.85,1.3,.2,0xeaffff);
@@ -445,9 +483,9 @@ export function faunaModel(id: string) {
       root.userData.pose=(t:number)=>{
         core.emissiveIntensity=.4+.35*Math.sin(t*2.4);
       };
-      return root;
+      return rig.bind(root,id);
     }
   }
-  bake();
-  return root;
+  if(id!=="reef_wild")bake();
+  return rig.bind(root,id);
 }

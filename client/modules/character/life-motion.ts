@@ -50,7 +50,7 @@ export function lifeKind(activity: string, step?: RenderActionStep): LifeKind | 
 }
 
 // Presentation anchors only. Navigation and action range stay on the walkable tile.
-export function roomSpots(furniture: readonly InteriorFurniture[], sharedHouse = false, upgraded=false): RestSpot[] {
+export function roomSpots(furniture: readonly InteriorFurniture[], sharedHouse = false, upgraded=false, hearthSofa=false): RestSpot[] {
   const spots: RestSpot[] = [];
   for (const piece of furniture) {
     const f=piece;
@@ -61,7 +61,7 @@ export function roomSpots(furniture: readonly InteriorFurniture[], sharedHouse =
         spots.push({ bed:true, x:x+dx, z:f.y+1, height:clinic ? .72 : .6, yaw:0 });
     } else if (f.type === "sofa") {
       if(sharedHouse)for(let i=0;i<f.w;i++)spots.push({bed:false,x:f.x+i+.5,z:z-.08,height:.5,yaw:Math.PI});
-      else spots.push({ bed:false, x, z:z+.14, height:.5, yaw:0 });
+      else spots.push({ bed:false, x, z:z+(hearthSofa?-.08:.14), height:.5, yaw:hearthSofa?Math.PI:0 });
     } else if (f.type === "chair") {
       const yaw = chairYaw(f, furniture);
       spots.push({ bed:false, x:x+.07*Math.sin(yaw), z:z+.07*Math.cos(yaw), height:.57, yaw });

@@ -4,6 +4,7 @@ import { makeAgentRunner } from "../agent/loop.ts";
 import { executeTool } from "../agent/tools.ts";
 import { commandSharedActivity, observeSharedActivityAction, sharedActivitiesFor } from "../core/shared-activities.ts";
 import { finishResidentExchange } from "../core/resident-exchange.ts";
+import { socialFacts } from "../core/resident-social.ts";
 import { residentPosition } from "../core/resident-presence.ts";
 import { executeResidentSocialTool } from "../core/resident-social.ts";
 import { deserializeWorld, serializeWorld } from "../core/save.ts";
@@ -104,6 +105,8 @@ test("碰面当场付460G后离开，旧等候不能再报扑空", async () => {
   a.position = {map:"farm",x:4,y:4};
   await through(world,start+55);
   assert.match(wait.desc ?? "",/已与.+碰面/);
+  assert.equal(socialFacts(world,b).已结束的合作记录.length,1);
+  assert.deepEqual(socialFacts(world,b).今日金币交接,["已收到阿青的460G"]);
   await through(world,start+60);
   assert.equal(activity.status,"completed");
 });
@@ -1078,4 +1081,52 @@ test("三人档空计划连续查看不耗尽整轮模型预算", async () => {
   await runner(bot,world,plan,{});
   assert.equal(calls,3);
   assert.equal(plan.actions.length,0);
+});
+
+test("等人作为计划结束点：不预排后续催款或转账，取消活动时提前结束等候", async () => {
+  const world = fresh();
+  const [a, b] = bots(world);
+  const start = world.time;
+  const activity = propose(world, "gathering", undefined, start + 60);
+  agree(world, activity);
+  await through(world, start);
+
+  // 模型在同一批里试图先等 60 分钟再催款和转账：必须在等候处收尾，后续工具不执行
+  let calls = 0;
+  b.wallet = 500;
+  const runner = makeAgentRunner({
+    llm: async () => {
+      calls++;
+      return {
+        content: null,
+        toolCalls: [
+          { id: "1", name: "go", arguments: { place: a.id, activity_id: activity.id, wait_minutes: 60 } },
+          { id: "2", name: "talk", arguments: { to: [a.id], text: "怎么还没付460G？" } },
+          { id: "3", name: "transfer_gold", arguments: { target: a.id, amount: 100, operation_id: "after-wait-1" } },
+        ],
+      };
+    },
+  });
+  const plan = new ActionPlan(world.time, 180);
+  const res = await runner(b, world, plan, {});
+  assert.equal(calls, 1);
+  assert.equal(res.nextWakeIn, 1);
+  assert.equal(plan.actions.some((act) => act.type === "talk"), false);
+  assert.equal(b.wallet, 500);
+  const wait = plan.actions.at(-1)!;
+  assert.equal(wait.type, "idle");
+  assert.equal(wait.interaction?.kind, "resident-seek");
+  assert.equal(wait.interaction.waiting, true);
+
+  // 取消活动时，等候提前结束且不会误报碰面
+  world.schedule({ type: "action_done", at: wait.until, bot: b.id, action: wait });
+  world.schedule({ type: "wakeup", at: wait.until + 1, bot: b.id });
+  const cancelled = executeTool({ world, bot: a, plan: new ActionPlan(world.time, 60) }, "shared_activity", {
+    action: "cancel", id: activity.id, revision: activity.revision, reason: "临时改期",
+  });
+  assert.ok(cancelled.ok, String(cancelled.error));
+  assert.equal(wait.until, world.time);
+  assert.equal(b.nextWakeAt, world.time);
+  finishResidentExchange(world, b, wait);
+  assert.match(wait.desc ?? "", /已取消/);
 });

@@ -2,11 +2,15 @@
 export interface Rect {x:number;y:number;w:number;h:number}
 interface Fixture extends Rect {id:string;type:string;blocking?:boolean}
 interface Room {id:string;width:number;height:number;furniture:readonly Fixture[]}
+export function usableWidth(bp:Room) {
+  return (bp.id==="in_beach_hut" || bp.id==="in_forest_cabin") && bp.width===16 ? 15 : bp.width;
+}
 export function partitionLimits(f:Fixture,bp:Room) {
   const horizontal=f.w>=f.h, cx=f.x+f.w/2, cy=f.y+f.h/2;
   let lo=horizontal?f.x:f.y, hi=lo+(horizontal?f.w:f.h);
   if(lo<=1.05)lo=.12;
-  if(hi>=(horizontal?bp.width:bp.height)-1.05)hi=(horizontal?bp.width:bp.height)-.12;
+  const extent=horizontal?usableWidth(bp):bp.height;
+  if(hi>=extent-1.05)hi=extent-.12;
   for(const op of bp.furniture.filter(p=>p.type==='partition'&&p.id!==f.id)) {
     if(horizontal) {
       if(op.h<=op.w||cy<op.y-.6||cy>op.y+op.h+.6)continue;
@@ -79,7 +83,7 @@ export function interiorVisualFootprints(bp:Room): Rect[] {
   if(bp.id==='in_library') out.push({x:10.35,y:3.3,w:.36,h:.36},
     {x:bp.width*.72-.05,y:1.9,w:.7,h:.2},
     {x:5.8,y:bp.height-1.1,w:.48,h:.48},{x:10.2,y:bp.height-1.1,w:.48,h:.48});
-  if(bp.id==='in_watermill')out.push({x:.45,y:.45,w:.85,h:.85},{x:14,y:3.8,w:.85,h:1.6});
+  if(bp.id==='in_watermill')out.push({x:.45,y:.45,w:.85,h:.85});
   if(bp.id==='house')out.push({x:12.15,y:1.05,w:.7,h:.65});
   return out;
 }

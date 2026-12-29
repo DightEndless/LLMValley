@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { buildContext } from "../agent/context.ts";
 import { findResident, planResidentGift, residentVisit, type ResidentVisit } from "../agent/resident-exchange-tools.ts";
 import { executeTool, type ToolCtx } from "../agent/tools.ts";
 import { finishResidentExchange } from "../core/resident-exchange.ts";
@@ -664,4 +665,58 @@ test("WP06 活动结束才迟到，completed 使用赴约已完成而非虚假�
     assert.equal(seekEvent(world).type, completed ? "resident_seek_completed" : "resident_seek_late");
     assert.match(seekEvent(world).text, completed ? /活动已完成/ : /迟到/);
   }
+});
+
+test("WP06 队友预约未来取物前，普通上下文与 look 仍按当前时刻显示储物箱有货，尝试同取明确提示已被预约", async () => {
+  const { world, a, b } = fresh(async (bot, current, plan) => {
+    if (bot.id === a.id) {
+      plan.push({ type: "idle", minutes: 45, desc: "先干农活" });
+      assert.equal(executeTool(ctx(current, bot, plan), "take", { item: "鲤鱼", count: 1 }).ok, true);
+    }
+    return { nextWakeIn: 120 };
+  });
+  a.position = { map: "house", x: 11, y: 3 };
+  b.position = { map: "house", x: 12, y: 2 };
+  world.farm.chest = [{ id: "fish_carp", name: "鲤鱼", kind: "fish", count: 1 }];
+  await world.thinkFor(a.id);
+
+  // 06:00（远早于队友 06:48 实际取鱼）：b 的普通上下文和 look 仍看见鲤鱼×1
+  assert.match(buildContext(b, world), /农舍储物箱（1\/\d+）：鲤鱼×1/);
+  const looked = executeTool(ctx(world, b), "look", {});
+  assert.ok(looked.ok);
+  assert.ok((looked.chest as Array<{ name: string; count: number }>).some((it) => it.name === "鲤鱼" && it.count === 1));
+
+  // 若 b 在此刻尝试取走同一条鱼：不能重复取走，也不虚报「储物箱里没有」，而是提示已被队友提前安排取走
+  const conflict = executeTool(ctx(world, b), "take", { item: "鲤鱼", count: 1 });
+  assert.equal(conflict.ok, false);
+  assert.match(String(conflict.error), /已被队友提前安排取走/);
+  assert.equal(b.bag.some((it) => it.id === "fish_carp"), false);
+
+  // 到点实际取走后：b 再看上下文与 look 准确变为 0
+  const takeDone = world.queue.findLast((ev) => ev.type === "action_done" && ev.bot === a.id)!;
+  await through(world, takeDone.at);
+  assert.doesNotMatch(buildContext(b, world), /鲤鱼×1/);
+  const lookedAfter = executeTool(ctx(world, b), "look", {});
+  assert.equal((lookedAfter.chest as Array<{ name: string }>).some((it) => it.name === "鲤鱼"), false);
+});
+
+test("WP06 双方已面对面且无前置动作时，当面送礼同轮即返回已送达回执且不重复交付", async () => {
+  let giftRes: ToolResult | undefined;
+  const { world, a, b } = fresh(async (bot, current, plan) => {
+    giftRes = executeTool(ctx(current, bot, plan), "give", { to: b.name, item: "礼物", count: 1 });
+    assert.equal(giftRes.ok, true);
+    assert.equal(giftRes.delivered, true);
+    assert.match(String(giftRes.交接状态), /已当面交给/);
+    assert.equal(amount(b.bag), 1);
+    return { nextWakeIn: 120 };
+  });
+  a.bag = [item(2)];
+  await world.thinkFor(a.id);
+  assert.equal(giftRes?.delivered, true);
+  assert.equal(amount(a.bag), 1);
+  assert.equal(amount(b.bag), 1);
+  const done = world.queue.find((ev) => ev.type === "action_done" && ev.bot === a.id)!;
+  await through(world, done.at);
+  assert.equal(amount(b.bag), 1);
+  assert.equal(world.townLife.residentGifts?.length, 1);
 });

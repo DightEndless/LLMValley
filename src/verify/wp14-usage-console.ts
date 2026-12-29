@@ -75,6 +75,29 @@ test("WP-14: summarizeUsageFromLogs 准确汇总居民与模型 Token、缓存�
   }
 });
 
+test("用量覆盖区分零值、未回报、外部返回，排除失败和重复快照", () => {
+  const dir = mkdtempSync(join(tmpdir(), "lv-coverage-"));
+  try {
+    const rows = [
+      {type:"llm_call", botId:"a", model:"demo", response:{}},
+      {type:"llm_call", botId:"b", model:"demo", response:{usage:{promptTokens:0, completionTokens:0}}},
+      {type:"driver_result", botId:"c", model:"agent", ok:true},
+      {type:"driver_result", botId:"c", model:"agent", ok:false},
+      {type:"usage_totals", totals:{calls:1}},
+    ];
+    writeFileSync(join(dir,"session-demo.jsonl"), rows.map(r=>JSON.stringify(r)).join("\n"));
+    const report = summarizeUsageFromLogs(dir);
+    assert.equal(report.total.calls,1);
+    assert.equal(report.total.missingUsage,1);
+    assert.equal(report.total.externalResults,1);
+    assert.equal(report.byResident.find(r=>r.botId==="a")?.missingUsage,1);
+    assert.equal(report.byModel.find(r=>r.model==="demo")?.calls,1);
+    assert.equal(report.sessions[0]?.externalResults,1);
+  } finally {
+    rmSync(dir,{recursive:true,force:true});
+  }
+});
+
 test("WP-14: GET /api/usage 与 POST /api/control/shutdown 接口端到端可用", async () => {
   const srv = await startServer({ port: 0, live: false, startPaused: true });
   const addr = srv.address();

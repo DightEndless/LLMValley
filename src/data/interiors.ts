@@ -312,14 +312,15 @@ export const INTERIORS: Readonly<Record<InteriorMapId, InteriorBlueprint>> = {
       // 左右两间独立病房（左门洞 x=3,y=5；右门洞 x=12,y=5）
       ["partition", 4, 1, 1, 5], ["partition", 1, 5, 2, 1],
       ["partition", 11, 1, 1, 5], ["partition", 13, 5, 2, 1],
-      ["clinic_bed", 1, 2, 2, 3], ["clinic_bed", 13, 2, 2, 3],
+      ["clinic_bed", 1, 1, 2, 3], ["clinic_bed", 13, 1, 2, 3],
       // 左下独立诊所洗手间（门洞 x=4,y=8..9，竖墙 h=2，洗手台与马桶贴隔墙并排）
-      ["partition", 4, 6, 1, 2],
+      ["partition", 4, 6, 1, 2], ["partition", 1, 9, 3, 1],
       ["washstand", 1, 6, 1, 1], ["toilet", 2, 6, 1, 1],
       // 中央诊疗挂号区（药柜、诊桌、医生椅、煎药茶水角）
       ["bookshelf", 6, 1, 4, 1], ["tea_stove", 5, 1, 1, 1], ["potted_plant", 10, 1, 1, 1],
       ["desk", 6, 3, 4, 1], ["chair", 7, 2, 1, 1], ["chair", 8, 4, 1, 1],
-      // 右下候诊沙发与绿植
+      // 候诊阅读角：边柜与沙发并排，前方留出通道
+      ["table", 11, 7, 1, 1], ["rug", 11, 8, 3, 2],
       ["sofa", 12, 7, 3, 1], ["potted_plant", 14, 9, 1, 1],
       ["rug", 6, 6, 4, 3],
     ],
@@ -341,12 +342,13 @@ export const INTERIORS: Readonly<Record<InteriorMapId, InteriorBlueprint>> = {
       // 左侧锻造工坊（大锻炉、铁砧、淬火桶、工具工作台、接待柜台、矿料木箱）
       ["fireplace", 2, 1, 4, 2], ["anvil", 3, 4, 2, 1], ["barrel", 1, 4, 1, 2],
       ["workbench", 8, 1, 3, 1], ["counter", 8, 3, 3, 1],
-      ["crate", 1, 8, 2, 2], ["crate", 9, 8, 2, 2], ["rug", 4, 6, 4, 3],
+      ["crate", 1, 8, 2, 2], ["crate", 9, 8, 2, 2], ["rug", 15, 7, 2, 1],
       // 右上独立卫生间（北墙一字并排：洗手台 + 马桶 + 淋浴）
       ["washstand", 14, 1, 1, 1], ["toilet", 15, 1, 1, 1], ["shower", 16, 1, 1, 1],
       // 右下铁匠卧室与餐角（单人床与衣柜并排贴北侧隔墙，不遮挡床尾）
       ["wardrobe", 15, 5, 1, 1], ["bed", 16, 5, 1, 2],
       ["tea_stove", 13, 10, 1, 1], ["table", 14, 9, 2, 1], ["chair", 14, 8, 1, 1],
+      ["chair", 10, 5, 1, 1],
     ],
     stations: [[6, 3], [8, 5]],
   }),
@@ -365,7 +367,7 @@ export const INTERIORS: Readonly<Record<InteriorMapId, InteriorBlueprint>> = {
       ["partition", 14, 7, 3, 1],
       // 左侧机械工坊（水车角落留空、铁砧、精密工作台、蓝图桌、书架、零件箱桶）
       ["anvil", 2, 2, 2, 1], ["bookshelf", 5, 1, 3, 1], ["desk", 9, 1, 2, 2], ["chair", 10, 3, 1, 1],
-      ["workbench", 5, 3, 3, 1], ["barrel", 1, 7, 2, 2], ["crate", 9, 8, 2, 2], ["rug", 4, 6, 4, 3],
+      ["workbench", 4, 3, 4, 1], ["barrel", 1, 7, 2, 2], ["crate", 9, 8, 2, 2], ["rug", 15, 3, 2, 1],
       // 右上工程师卧室与茶餐区（单人床靠东墙 + 衣柜 + 茶炉餐桌）
       ["bed", 15, 1, 2, 2], ["wardrobe", 13, 1, 1, 1],
       ["tea_stove", 16, 5, 1, 1], ["table", 14, 5, 2, 1], ["chair", 14, 4, 1, 1],
@@ -390,13 +392,13 @@ export const INTERIORS: Readonly<Record<InteriorMapId, InteriorBlueprint>> = {
       // 左上独立卫生间（北墙一字并排：淋浴 + 马桶 + 洗手台）
       ["shower", 1, 1, 1, 1], ["toilet", 2, 1, 1, 1], ["washstand", 3, 1, 1, 1],
       // 左下木匠卧室与餐茶角（床与衣柜并排，不放床尾）
-      ["bed", 1, 6, 2, 2], ["wardrobe", 3, 6, 1, 1],
+      ["bed", 1, 5, 2, 2], ["wardrobe", 3, 5, 1, 1],
       ["tea_stove", 1, 10, 1, 1], ["table", 2, 9, 2, 1], ["chair", 3, 8, 1, 1],
       // 右侧木工坊（锯木台、图纸柜台、书架、绘图桌、木料箱桶）
       ["workbench", 7, 1, 3, 2], ["bookshelf", 11, 1, 3, 1], ["desk", 14, 1, 3, 2], ["chair", 15, 3, 1, 1],
-      ["counter", 10, 4, 4, 1], ["workbench", 7, 7, 3, 2],
+      ["counter", 10, 4, 4, 1], ["workbench", 6, 7, 5, 2],
       ["crate", 14, 6, 2, 2], ["barrel", 15, 8, 2, 2], ["potted_plant", 7, 10, 1, 1],
-      ["rug", 10, 6, 3, 3],
+      ["rug", 1, 7, 2, 1],
     ],
     stations: [[11, 3], [9, 5]],
   }),
@@ -434,11 +436,11 @@ export const INTERIORS: Readonly<Record<InteriorMapId, InteriorBlueprint>> = {
       ["tea_stove", 6, 1, 1, 1], ["bookshelf", 7, 1, 2, 1],
       ["table", 6, 3, 2, 2], ["chair", 8, 3, 1, 1],
       // 南部私人书房与阅读区（书架在后、沙发在前）
-      ["bookshelf", 1, 5, 3, 1], ["sofa", 1, 7, 3, 1],
-      ["desk", 10, 6, 3, 1], ["chair", 11, 7, 1, 1], ["potted_plant", 12, 8, 1, 1],
+      ["bookshelf", 10, 5, 3, 1], ["sofa", 10, 7, 3, 1],
+      ["desk", 1, 6, 3, 1], ["chair", 2, 7, 1, 1], ["potted_plant", 1, 8, 1, 1],
       ["rug", 5, 6, 4, 2],
     ],
-    stations: [[4, 5], [10, 5]],
+    stations: [[4, 5], [9, 6]],
   }),
 
   // ============================================================
@@ -593,7 +595,7 @@ export const INTERIORS: Readonly<Record<InteriorMapId, InteriorBlueprint>> = {
     fixtures: [
       ["washstand", 4, 1, 1, 1], ["bookshelf", 5, 1, 4, 1],
       ["desk", 5, 3, 3, 1], ["chair", 6, 4, 1, 1],
-      ["bed", 10, 2, 2, 2], ["crate", 10, 6, 2, 1],
+      ["partition", 10, 1, 2, 1], ["bed", 10, 2, 2, 2], ["crate", 10, 6, 2, 1],
       ["tea_stove", 4, 7, 1, 1], ["barrel", 2, 7, 1, 2],
       ["rug", 5, 5, 4, 3],
     ],
@@ -615,7 +617,9 @@ export const INTERIORS: Readonly<Record<InteriorMapId, InteriorBlueprint>> = {
       // 中央简朴炉灶餐桌与休息长椅
       ["tea_stove", 4, 1, 1, 1], ["counter", 5, 1, 2, 1],
       ["table", 5, 3, 3, 2], ["chair", 4, 3, 1, 1], ["chair", 8, 3, 1, 1],
-      ["sofa", 5, 7, 3, 1], ["rug", 4, 5, 5, 3],
+      // 靠西休息角，正门向北留出通往餐桌和卧室的过道
+      ["sofa", 4, 6, 3, 1], ["rug", 3, 7, 4, 2],
+      ["crate", 3, 6, 1, 1], ["potted_plant", 10, 5, 1, 1],
       // 右上卫生间（北墙一字并排：洗手台 + 马桶 + 淋浴）
       ["washstand", 12, 1, 1, 1], ["toilet", 13, 1, 1, 1], ["shower", 14, 1, 1, 1],
       // 右下简朴单人卧（单人床与小衣柜并排贴北隔墙，去掉书架，视野通透）
@@ -635,11 +639,11 @@ export const INTERIORS: Readonly<Record<InteriorMapId, InteriorBlueprint>> = {
       // 右下独立卫生间（门洞 x=11,y=8..9 开在走道排，竖墙 h=2 遮挡器具排）
       ["partition", 12, 6, 3, 1], ["partition", 11, 6, 1, 2],
       // 西侧巡林工作区（书架、工作台、补给木箱）
-      ["bookshelf", 1, 1, 3, 1], ["workbench", 1, 2, 3, 2], ["crate", 1, 8, 2, 2], ["potted_plant", 4, 9, 1, 1],
+      ["workbench", 1, 1, 3, 2], ["crate", 1, 8, 2, 1], ["potted_plant", 4, 8, 1, 1],
       // 中央壁炉餐厨区
       ["fireplace", 5, 1, 3, 1], ["tea_stove", 8, 1, 1, 1],
-      ["table", 5, 4, 3, 2], ["chair", 4, 4, 1, 1], ["chair", 8, 4, 1, 1],
-      ["sofa", 5, 7, 3, 1], ["rug", 4, 6, 5, 3],
+      ["table", 1, 5, 2, 2], ["chair", 3, 5, 1, 1],
+      ["sofa", 5, 5, 3, 1], ["rug", 4, 2, 5, 4],
       // 右上卧室（单人床靠东墙 + 衣柜并排）
       ["bed", 13, 1, 2, 2], ["wardrobe", 11, 1, 2, 1],
       // 右下独立卫生间（北墙一字并排：洗手台 + 马桶 + 淋浴）

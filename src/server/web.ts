@@ -1214,7 +1214,10 @@ export async function delegateResident(state: ServerState, target:string, exe:st
     const started=Date.now();
     log("driver_wake",{ahead});
     const committed=Promise.withResolvers<void>();
+    const turnId = native.used + 1;
+    const socialObs: import("./resident-mcp.ts").DriverSocialObs = { shown: [], repliedThreads: [] };
     const draft: import("./resident-mcp.ts").DraftTurn = {ahead,compact,agy:!!runner && !trial,
+      turnId, socialObs,
       onCommitted:runner && !trial ? committed.resolve : undefined,
       context, proactive: () => state.llmConfig?.proactiveChat !== false,
       vision: state.llmConfig?.vision === true, npc: state.npcCaller?.(),
@@ -1229,6 +1232,7 @@ export async function delegateResident(state: ServerState, target:string, exe:st
     native.used++;
     native.status = ahead ? "正在预想下一步" : "正在安排生活";
     let failed=false;
+    let errorMessage="";
     try {
       if (runner) {
         const prompt=compact && !trial ? (await import("./agy-turn.ts")).stagedPrompt : undefined;
@@ -1250,6 +1254,7 @@ export async function delegateResident(state: ServerState, target:string, exe:st
       log("driver_ready",{durationMs:Date.now()-started});
       return draft.intent;
     } catch (error) {
+      errorMessage = error instanceof Error ? error.message : String(error ?? "");
       if (!signal.aborted) {
         failed=true;
         native.status = error instanceof Error ? error.message : "客户端异常";
@@ -1257,7 +1262,30 @@ export async function delegateResident(state: ServerState, target:string, exe:st
       }
     } finally {
       endpoints.delete("Bearer " + key);
-      if(failed || signal.aborted || !draft.intent) log(failed?"driver_error":"driver_cancel",{durationMs:Date.now()-started,status:native.status});
+      const endReason = draft.intent ? "committed"
+        : failed && /超时|timeout/i.test(errorMessage) ? "timeout"
+        : failed && /未收到计划/.test(errorMessage) ? "no_plan"
+        : failed ? "error"
+        : signal.aborted ? "aborted"
+        : native.stopped ? "stopped" : "cancelled";
+      const shownThreads = [...new Set(socialObs.shown.map((s) => s.threadId))];
+      const unrepliedThreads = shownThreads.filter((tid) => !socialObs.repliedThreads.includes(tid));
+      const socialStatus = shownThreads.length === 0
+        ? "no_calls"
+        : unrepliedThreads.length === 0
+          ? "replied"
+          : endReason === "committed"
+            ? "seen_unreplied"
+            : "interrupted_before_reply";
+      log("driver_social_obs", {
+        turnId,
+        ahead,
+        endReason,
+        socialStatus,
+        shown: socialObs.shown,
+        repliedThreads: socialObs.repliedThreads,
+      });
+      if(failed || signal.aborted || !draft.intent) log(failed?"driver_error":"driver_cancel",{durationMs:Date.now()-started,status:native.status,endReason});
       endpoint.close();
     }
   },trial ? undefined : async signal=>{

@@ -193,6 +193,7 @@ export class VoxelFarmRenderer {
   private interiorBlueprints = new Map<string, InteriorBlueprint>();
   private currentShow?:WorldRenderSnapshot["television"];
   private interiorHandles = new Map<string, InteriorSceneHandle>();
+  private rangerHome?: boolean;
   private builtBuildingIds = new Set<string>();
   private lastFarmBuildings: BuildingSpec[] = [];
   private exhibits:string[]=[];
@@ -225,6 +226,8 @@ export class VoxelFarmRenderer {
   private lastWeather = "sunny";
   private lastSeason = "spring";
   private displayTime = 360;
+  private deliveryParcel?: THREE.Object3D;
+  private deliveryCollected = false;
 
   private readonly raycaster = new THREE.Raycaster();
   private readonly groundPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
@@ -664,6 +667,8 @@ export class VoxelFarmRenderer {
   /** 同步后端最新状态（按需重建静态场景/建筑，高效刷新作物与角色） */
   syncState(snap: WorldRenderSnapshot, smoothTime: number): void {
     this.displayTime = smoothTime;
+    this.deliveryCollected = !!snap.npcs?.some(n=>n.id==="npc_01" && n.deliveryCollected);
+    if(this.deliveryParcel) this.deliveryParcel.visible=!this.deliveryCollected;
     this.mapHandles.town?.setClock?.(smoothTime);
     this.lastWeather = snap.weather?.type ?? "sunny";
     this.lastSeason = snap.season ?? "spring";
@@ -762,6 +767,13 @@ export class VoxelFarmRenderer {
           timeline: n.timeline,
         }))
       : [];
+    if (Array.isArray(snap.npcs)) {
+      const home = npcStates.some(n => n.id === "npc_16" && n.map === "in_forest_cabin");
+      const cabin = this.interiorHandles.get("in_forest_cabin");
+      if (home && this.rangerHome === false && cabin && this.viewMode === "in_forest_cabin")
+        cabin.group.userData.homecoming = true;
+      this.rangerHome = home;
+    }
     const actors = [...snap.bots, ...npcStates].map(actor => {
       const line = snap.recentDialogues?.findLast(d => d.fromId === actor.id && d.at <= smoothTime && smoothTime - d.at <= 5);
       return line ? {...actor,speech:{text:line.text,at:line.at}} : actor;
@@ -1207,6 +1219,7 @@ export class VoxelFarmRenderer {
     const viewMode = this.viewMode;
     if (viewMode === "mine") {
       this.mineScene.update(dt, elapsedSec);
+      this.mineScene.frameBay(this.cameraCtrl.camera);
       this.scene.background=this.mineScene.getBackgroundColor();
     } else if (isInteriorMapId(viewMode)) {
       this.interiorHandles.get(this.viewMode)?.update?.(elapsedSec);
@@ -1224,6 +1237,9 @@ export class VoxelFarmRenderer {
       if (viewMode !== "farm" && viewMode !== "north_annex") {
         this.mapHandles[viewMode]?.update(elapsedSec);
       }
+      const region = this.mapBlueprints[viewMode as BlueprintMapId];
+      if(viewMode==="north_annex")this.weather.setPrecipitationBounds(40,26+this.annexNorthShift,this.annexNorthShift);
+      else this.weather.setPrecipitationBounds(region?.width??this.farmWidth,region?.height??this.farmHeight);
       this.weather.update(dt, elapsedSec, this.lastWeather, this.atmosphere.nightGlow, this.lastSeason);
       if (this.viewMode === "farm") {
         if (this.cameraCtrl.showingValley) {
@@ -1261,6 +1277,10 @@ export class VoxelFarmRenderer {
     this.clearGroup(root);
     const handle = buildTownFromBlueprint(this.mapBlueprints[mapId], season, this.atmosphere);
     this.mapHandles[mapId] = handle;
+    if(mapId==="town"){
+      this.deliveryParcel=handle.group.getObjectByName("shop_general:delivery");
+      if(this.deliveryParcel) this.deliveryParcel.visible=!this.deliveryCollected;
+    }
     if (mapId === "forest" || mapId === "mountain") this.syncResources(mapId);
     handle.setClock?.(this.displayTime);
     this.worldDynamics.bindProjects(mapId,handle.renovations,handle.pier);

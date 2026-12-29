@@ -13,6 +13,28 @@ export function growthThreshold(world: GameWorld, base: number, bed: Bed, day: n
     ? Math.max(1, Math.round(days * 0.75)) : days;
 }
 
+export function outdoorHarvestCountInSeason(world: GameWorld, id: string): number {
+  const def = id === FODDER_GRASS_DEF.id ? FODDER_GRASS_DEF : cropById(id);
+  if (!def || !def.seasons.includes(world.season)) return 0;
+  const step = trained(world, "farming_ranch", "sprout") ? 1.25 : 1;
+  const regrow = "regrowDays" in def ? def.regrowDays : null;
+  let harvests = 0;
+  let growth = 0;
+  for (let day = world.day + 1; ; day++) {
+    const season = seasonForDay(day, world.townProfile?.initialSeason);
+    if (!def.seasons.includes(season)) break;
+    growth += step;
+    const needed = harvests === 0 ? def.growDays : regrow;
+    if (!needed) break;
+    if (growth >= growthThreshold(world, needed, {}, day)) {
+      harvests++;
+      if (!regrow) break;
+      growth = 0;
+    }
+  }
+  return harvests;
+}
+
 export function harvestForecast(world: GameWorld, id: string, bed: Bed = {}) {
   const def = id === FODDER_GRASS_DEF.id ? FODDER_GRASS_DEF : cropById(id);
   if (!def) return "生长期未知";

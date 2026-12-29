@@ -85,7 +85,7 @@ function awake(world: GameWorld, bot: Bot): boolean {
 function record(world: GameWorld, bot: Bot, action: Action, type: string, text: string): void {
   action.desc = text;
   world.log("action", text, bot.name);
-  world.pushEvent({ type, category: "daily", baseScore: 15, bot: bot.name, text });
+  world.pushEvent({ type, category: "daily", baseScore: 15, bot: bot.name, botId: bot.id, text });
   remember(bot, world.time, text, 6);
 }
 
@@ -110,13 +110,13 @@ export function finishResidentExchange(world: GameWorld, bot: Bot, action: Actio
   const data = action.interaction;
   if (data?.kind !== "resident-gift" && data?.kind !== "resident-gold-gift" && data?.kind !== "resident-seek") return false;
   if (data.kind === "resident-gold-gift") {
+    settleEscrowTime(world, bot, action);
     if (data.settled) return true;
     const peer = world.bots.get(data.recipientId);
     const near = peer && withinHandoverRange(endpoint(world, bot, action), residentPosition(world, peer));
     const reason = action.interrupted ? "赠金交接中断" : !peer || peer.id === bot.id ? "接收居民不可用"
       : !near ? "对方已经离开，未能当面交接"
       : !awake(world, bot) ? "送出者正在休息，未能交接" : undefined;
-    settleEscrowTime(world, bot, action);
     const amount = Math.max(0, Math.floor(data.amount));
     if (reason || !peer || amount <= 0) {
       if (amount > 0) bot.wallet += amount;
@@ -140,6 +140,7 @@ export function finishResidentExchange(world: GameWorld, bot: Bot, action: Actio
     return true;
   }
   if (data.kind === "resident-gift") {
+    settleEscrowTime(world, bot, action);
     if (data.settled) return true;
     const peer = world.bots.get(data.recipientId);
     const near = peer && withinHandoverRange(endpoint(world, bot, action), residentPosition(world, peer));
@@ -148,7 +149,7 @@ export function finishResidentExchange(world: GameWorld, bot: Bot, action: Actio
       // 完成边界上下一件专注工作可能已经开始；不把它误当成本次交接失败。
       : !awake(world, bot) ? "送出者正在休息，未能交接"
       : !canReceiveResidentGift(world, peer, data.items) ? "对方背包空间不足" : undefined;
-    settleEscrowTime(world, bot, action);
+    const creditPeer = !reason && peer ? captureImmediateResources(world, peer) : undefined;
     if (reason || !peer || !addItemsToBag(peer, data.items)) {
       const refund = deliverLoot(world, bot, data.items, "未送达礼物退还");
       data.settled = true;
@@ -158,6 +159,7 @@ export function finishResidentExchange(world: GameWorld, bot: Bot, action: Actio
       world.discardAllPrefetches();
       return true;
     }
+    creditPeer?.();
     data.settled = true;
     data.delivered = true;
     const gifts = world.townLife.residentGifts ??= [];

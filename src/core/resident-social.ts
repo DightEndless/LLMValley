@@ -3,7 +3,11 @@ import type { GameWorld } from "./world.ts";
 import { canHear, canReply, finishInteraction } from "./town-life.ts";
 import { residentAction, residentPosition, residentSocialMode } from "./resident-presence.ts";
 import { remember } from "./memory.ts";
+import { MINUTES_PER_DAY } from "../types.ts";
+import { formatClock } from "./time.ts";
 import { yieldWater } from "./watering-schedule.ts";
+import { projectResources } from "./resource-timeline.ts";
+import { paymentFacts } from "./wallet-ledger.ts";
 import { commandSharedActivity } from "./shared-activities.ts";
 
 export const MAX_AUTO_REPLIES = 2;
@@ -111,9 +115,57 @@ function leaveLeisure(world: GameWorld, bot: Bot, receivedAt: number) {
   return true;
 }
 
+// Only settled, attributable actions. Plans, conversation and other residents' logs
+// are not evidence about what this resident actually did.
+const factualEvents = new Set([
+  "day_action:harvest", "day_action:plant", "day_action:till", "day_action:water",
+  "day_action:take", "day_action:store", "day_action:ship", "day_action:shop",
+  "day_action:craft", "day_action:eat", "machine_collection", "fishing_result",
+  "forage_result", "mine_result", "resident_gift", "resident_gold_gift",
+]);
+
+// A social turn can run in the middle of a reserved shopping or farm plan.
+function present(world: GameWorld, bot: Bot) {
+  return projectResources(world).bots.get(bot.id) ?? bot;
+}
+
+export function socialSnapshot(world: GameWorld, bot: Bot) {
+  return world.snapshot({...bot,...present(world,bot)});
+}
+
+export function socialFacts(world: GameWorld, bot: Bot, keyword = "", limit = 8) {
+  const current = present(world,bot);
+  const completed = (world.townLife.sharedActivities ?? []).flatMap(a => {
+    const last = a.history.at(-1);
+    if (!a.participants.includes(bot.id) || a.status !== "completed" || last?.status !== "completed" ||
+        last.at > world.time || last.at < world.time - 3 * MINUTES_PER_DAY) return [];
+    const peers = a.participants.filter(id => id !== bot.id).map(id => world.bots.get(id)?.name ?? "室友");
+    const text = `第${Math.floor(last.at / MINUTES_PER_DAY)+1}天 ${formatClock(last.at)} 和${peers.join("、")}完成「${a.title}」`;
+    return text.includes(keyword) ? [{at:last.at,text}] : [];
+  });
+  const actions: string[] = [];
+  for (let i = world.events.length - 1; i >= 0 && actions.length < limit; i--) {
+    const e = world.events[i]!;
+    if (e.botId !== bot.id || e.at > world.time || !factualEvents.has(e.type)) continue;
+    if (e.at < world.time - 3 * MINUTES_PER_DAY || !e.text.includes(keyword)) continue;
+    actions.push(`第${Math.floor(e.at / MINUTES_PER_DAY) + 1}天 ${formatClock(e.at)} ${e.text.slice(0, 140)}`);
+  }
+  return {
+    钱包G: current.wallet,
+    背包: current.bag.map(item => `${item.name}×${item.count}`),
+    今日金币交接: paymentFacts(world,bot.id).filter(text=>text.includes(keyword)).slice(-limit),
+    已结束的合作记录: completed.sort((a,b)=>a.at-b.at).slice(-limit).map(x=>x.text),
+    本人已完成: actions.reverse(),
+  };
+}
+
 export function executeResidentSocialTool(world: GameWorld, bot: Bot, messages: readonly ResidentSocialMessage[],
   name: string, args: Record<string, unknown>, activityNotices: readonly SharedActivityNotice[] = []): ToolResult {
-  const result = (extra: Record<string, unknown>): ToolResult => ({ ok: true, time_cost_minutes: 0, now: world.snapshot(bot), ...extra });
+  const result = (extra: Record<string, unknown>): ToolResult => ({ ok: true, time_cost_minutes: 0, now: socialSnapshot(world,bot), ...extra });
+  if (name === "check_my_facts") {
+    const keyword = typeof args.keyword === "string" ? args.keyword.trim() : "";
+    return result({ facts: socialFacts(world, bot, keyword, 20) });
+  }
   if (name === "shared_activity" && (args.action === "propose" || args.action === "yield_water")) {
     if (residentSocialMode(world, bot) !== "chat_while_working") {
       return result({ ok: false, error: "现在需要专注或休息，稍后再邀请" });
@@ -277,7 +329,9 @@ export class ResidentSocialScheduler {
     const bot = world.bots.get(botId);
     const hasDialogue = residentInbox(world, botId).length > 0;
     const hasActivity = residentActivityInbox(world, botId).length > 0;
-    if (!bot || (!hasDialogue && !hasActivity) || this.pending.has(botId)) return;
+    // External assistants read the inbox on their own turn. start() cannot
+    // run the internal social agent while waiting for them.
+    if (!bot || bot.waitForAssistant || (!hasDialogue && !hasActivity) || this.pending.has(botId)) return;
     const mode = residentSocialMode(world, bot);
     if (mode === "sleep") return;
     const at = mode === "defer" ? residentAction(world, bot)!.until : world.time + 1;

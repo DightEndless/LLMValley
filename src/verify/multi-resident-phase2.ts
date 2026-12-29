@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { draftDiary } from "../core/diary.ts";
+import { socialFacts } from "../core/resident-social.ts";
 import { normalizePantry } from "../core/culinary.ts";
 import { harvestForecast } from "../core/crop-forecast.ts";
 import { buildLiveContext } from "../agent/context.ts";
@@ -141,6 +142,7 @@ test("异地转账：余额不足、重载重试和同额新付款", () => {
   payer.wallet = 297;
   assert.match(String(transfer("a").error), /163/);
   assert.equal(payer.wallet, 297);
+  assert.deepEqual(socialFacts(world,receiver).今日金币交接,[]);
   assert.match(draftDiary(world,payer).text,/460G未完成/);
   assert.doesNotMatch(draftDiary(world,receiver).text,/460G/);
   payer.wallet = 920;
@@ -150,6 +152,7 @@ test("异地转账：余额不足、重载重试和同额新付款", () => {
   world = new GameWorld(deserializeWorld(JSON.parse(JSON.stringify(serializeWorld(world)))), silentOpts);
   assert.ok(transfer("b").ok);
   assert.equal(world.bots.get("bot_2")!.wallet, 460);
+  assert.deepEqual(socialFacts(world,world.bots.get("bot_2")!).今日金币交接,["已收到甲的460G"]);
   assert.match(draftDiary(world,world.bots.get("bot_2")!).text,/已收到甲的460G/);
   assert.match(buildLiveContext(world.bots.get("bot_1")!,world),/已付给乙460G/);
   assert.ok(transfer("c").ok);
@@ -179,8 +182,12 @@ test("春21每人一信，跨季预测与实际枯萎、温室结算一致", asy
   await advanceToNextDay(world);
   assert.equal(last!.crop?.stage,4);
   late!.wateredToday = indoor!.wateredToday = true;
+  const resident = world.bots.get("bot_1")!;
+  resident.personalGoal = {title:"第一茬",next:"明早看防风草",startedDay:1,updatedDay:28};
   await advanceToNextDay(world);
   assert.equal(late!.crop,undefined);
+  assert.match(buildLiveContext(resident,world),/第一茬.*明早看防风草/);
+  assert.equal(resident.personalGoal.updatedDay,28);
   assert.equal(indoor!.crop?.stage,4);
   assert.deepEqual(letters(), [...world.bots.keys()]);
 });

@@ -44,6 +44,11 @@ export function buildFishTrapMesh(hasCatch: boolean): THREE.Group {
   const vb = new VoxelBuilder();
   vb.block(-0.34, -0.06, -0.26, 0.68, 0.28, 0.52, 0x8a643d);
   vb.block(-0.28, 0.22, -0.20, 0.56, 0.08, 0.40, 0x5c758a); // 网盖
+  for(let i=-2;i<=2;i++){
+    vb.box(.10*i,.304,0,.024,.021,.42,0xcba77b);
+    vb.box(0,.304,.082*i,.57,.021,.018,0x393d42);
+  }
+  for(const x of [-.23,.23])vb.box(x,.10,0,.055,.26,.54,0x523e32);
   vb.block(0.24, 0.22, 0.16, 0.16, 0.22, 0.16, 0xd9483b); // 红白浮标
   vb.block(0.24, 0.36, 0.16, 0.16, 0.10, 0.16, 0xf2f4f7);
   g.add(vb.toMesh({ castShadow: true, receiveShadow: true, roughness: 0.85 }));
@@ -75,6 +80,11 @@ export function buildAquaculturePenMesh(tier: number, isSea: boolean): THREE.Gro
     vb.block(ox + 1.98, 0.02, 0.22, 0.22, 0.18, 1.76, frameCol);
     // 养殖水网内圈
     vb.block(ox + 0.24, -0.02, 0.24, 1.72, 0.08, 1.72, isSea ? 0x2f7d9c : 0x3b8a82);
+    for(let j=1;j<8;j++){
+      const p=.24+j*.215;
+      vb.box(ox+p,.067,1.1,.022,.02,1.72,0x386364);
+      vb.box(ox+1.1,.066,p,1.72,.021,.022,0x527c7d);
+    }
     // 四角浮筒
     for (const [bx, bz] of [[ox, 0], [ox + 1.98, 0], [ox, 1.98], [ox + 1.98, 1.98]] as const) {
       vb.block(bx - 0.04, 0.18, bz - 0.04, 0.30, 0.16, 0.30, tier >= 3 ? 0xe8b84b : 0xd95842);
@@ -90,6 +100,8 @@ export function buildCrateMesh(hasItems: boolean): THREE.Group {
   vb.block(-0.42, 0, -0.34, 0.84, 0.64, 0.68, 0x996b3d, { skipBottom: true });
   vb.block(-0.44, 0.14, -0.36, 0.88, 0.08, 0.72, 0x4b5563);
   vb.block(-0.44, 0.44, -0.36, 0.88, 0.08, 0.72, 0x4b5563);
+  for(let j=-2;j<=2;j++)vb.box(j*.157,.744,0,.14,.025,.55,hasItems?0x84b4c5:0x9b7543);
+  for(const x of [-.34,.34])vb.box(x,.32,0,.072,.65,.706,0xb88852);
   vb.block(-0.36, 0.64, -0.28, 0.72, 0.10, 0.56, hasItems ? 0x5ba3c9 : 0x855a30);
   g.add(vb.toMesh({ castShadow: true, receiveShadow: true, roughness: 0.85 }));
   return g;
@@ -100,7 +112,10 @@ export function buildLakeBeaconMesh(): THREE.Group {
   const vb = new VoxelBuilder();
   vb.block(-0.18, 0, -0.18, 0.36, 0.34, 0.36, 0x5c626b, { skipBottom: true });
   vb.block(-0.08, 0.34, -0.08, 0.16, 1.90, 0.16, 0x3b4048);
-  vb.block(-0.22, 2.24, -0.22, 0.44, 0.42, 0.44, 0x4a525e);
+  for(const y of [2.24,2.66])vb.box(0,y,0,.5,.09,.5,0x414f55);
+  for(const x of [-.18,.18])for(const z of [-.18,.18])vb.box(x,2.45,z,.047,.41,.047,0xc79142);
+  vb.box(0,2.76,0,.33,.12,.33,0x337372);
+  for(const y of [.49,1.94,2.11])vb.box(0,y,0,.22,.065,.22,0xd5ac67);
   g.add(vb.toMesh({ castShadow: true, receiveShadow: true, roughness: 0.7 }));
 
   const bulb = new THREE.Mesh(
@@ -331,19 +346,19 @@ export class WorldDynamicsSystem {
       const n = Math.min(4, Math.max(1, lakeTrap.level));
       for (let i = 0; i < n; i++) {
         const trap = buildFishTrapMesh(lakeTrap.readyCount > 0 && i === 0);
-        trap.position.set(26.4 + i * 1.4, -0.05, 19.8 + (i % 2) * 1.1);
+        trap.position.set(25.6 + i * 1.18, -0.05, 20.46 + (i % 2) * .48);
         this.lakeGroup.add(trap);
         this.bobItems.push(trap);
       }
     }
     if (lakeTrap?.lakeBeaconDone) {
       const beacon = buildLakeBeaconMesh();
-      beacon.position.set(31.6, 0.05, 18.2);
+      beacon.position.set(31.6, 0.05, 17.26);
       this.lakeGroup.add(beacon);
     }
     if ((aqua?.tier ?? 0) >= 1) {
       const pen = buildAquaculturePenMesh(aqua!.tier, false);
-      pen.position.set(19.2, -0.02, 17.4);
+      pen.position.set(17.4, -0.02, 17.4);
       this.lakeGroup.add(pen);
       this.bobItems.push(pen);
 

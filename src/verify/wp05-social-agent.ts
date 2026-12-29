@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { makeAgentRunner, type AgentOptions } from "../agent/loop.ts";
 import { MAX_RESIDENT_SOCIAL_TURNS, RESIDENT_SOCIAL_TOOL_SCHEMAS } from "../agent/resident-social.ts";
+import { executeResidentSocialTool, socialFacts } from "../core/resident-social.ts";
 import { makeFarmerLLM, makeScriptedLLM } from "../ai/fake-llm.ts";
 import type { ChatMessage, ToolCall } from "../ai/llm.ts";
 import { ActionPlan, GameWorld, type AgentTurnContext } from "../core/world.ts";
@@ -144,7 +145,7 @@ test("fake farmer 社交分支只听指定发言、只回复居民，保留真�
   for (const secret of ["UNREAD_PLAYER_SECRET", "UNHEARD_EARLIER_TURN", "OTHER_PRIVATE", "PEER_PRIVATE", "FUTURE_MEMORY"]) {
     assert.ok(!prompt.includes(secret), secret);
   }
-  assert.deepEqual(RESIDENT_SOCIAL_TOOL_SCHEMAS.map((tool) => tool.function.name), ["reply_resident", "end_topic", "queue_intent", "done"]);
+  assert.deepEqual(RESIDENT_SOCIAL_TOOL_SCHEMAS.map((tool) => tool.function.name), ["reply_resident", "end_topic", "queue_intent", "check_my_facts", "done"]);
   assert.equal(requests.length, 2);
   assert.equal(f.thread.turns.length, 3);
   assert.equal(f.thread.turns.at(-1)!.speakerId, f.bot.id);
@@ -390,4 +391,61 @@ test("接话中指定田块和不等分工，只提议不代为确认",async()=>
   assert.equal(a.responses[f.peer.id]!.status,"pending");
   assert.deepEqual(a.objectives.map(o=>o.count),[3,5]);
   assert.equal(a.fieldWork!.plotIds.length,8);
+});
+
+test("后台核实按此刻而非未来出售后的余额与背包；跨日空包仍可查收成", () => {
+  const {world,bot,peer} = fixture({llm:async()=>({content:"",toolCalls:[]})});
+  const at=world.time;
+  world.pushEvent({type:"day_action:harvest",botId:bot.id,category:"daily",baseScore:5,text:"收成 豌豆苗×24"});
+  bot.wallet=492;
+  bot.bag=[];
+  world.resourceTimeline=[{order:1,botId:bot.id,startedAt:at,effectiveAt:at+10,committed:true,
+    values:{wallet:{before:300,after:492,smooth:false,operation:"delta"}},
+    bag:[{id:"pea_shoot",kind:"crop",name:"豌豆苗",count:-24}]}];
+  const read=()=>executeResidentSocialTool(world,bot,[],"check_my_facts",{keyword:"豌豆苗"});
+  assert.equal(read().now.wallet,300);
+  assert.deepEqual(socialFacts(world,bot).背包,["豌豆苗×24"]);
+  world.time+=10;
+  world.pushEvent({type:"day_action:shop",botId:bot.id,category:"daily",baseScore:5,text:"卖了 豌豆苗×24"});
+  assert.equal(read().now.wallet,492);
+  assert.deepEqual(socialFacts(world,bot).背包,[]);
+  world.day++;
+  world.time+=1440;
+  assert.equal(socialFacts(world,bot,"豌豆苗").本人已完成.length,2);
+  assert.deepEqual(socialFacts(world,peer,"豌豆苗").本人已完成,[]);
+});
+
+test("豌豆苗案：已收获、随身物品与行程分开；接话可只读核实本人物资", async () => {
+  const prompts: string[] = [];
+  const f = fixture({ llm: async ({ messages }) => {
+    prompts.push(messages.at(-1)!.content!);
+    return { content: "", toolCalls: [prompts.length === 1
+      ? call("check_my_facts", { keyword: "豌豆苗", botId: "social_peer" }) : call("done")] };
+  }});
+  const { world, bot, peer } = f;
+  bot.bag = [{ id: "pea_shoot", name: "豌豆苗", count: 24, kind: "crop" }];
+  peer.bag = [{ id: "pea_shoot", name: "室友私人物品", count: 77, kind: "crop" }];
+  f.thread.turns[1]!.text = "豌豆苗是你收的吗？";
+  const at = world.time;
+  for (const [minutes, field, count] of [[51,1,12],[38,6,6],[22,2,6]] as const) {
+    world.time = at - minutes;
+    world.pushEvent({ type: "day_action:harvest", botId: bot.id, category: "daily", baseScore: 5,
+      text: `收获${field}号田，收成 豌豆苗×${count}` });
+  }
+  world.time = at;
+  for (const [who, text] of [[peer.id,"室友收获豌豆苗"],[bot.id,"收获四季豆"]] as const)
+    world.pushEvent({type:"day_action:harvest",botId:who,category:"daily",baseScore:5,text});
+  world.time++;
+  world.pushEvent({type:"day_action:harvest",botId:bot.id,category:"daily",baseScore:5,text:"未来收获豌豆苗"});
+  world.time = at;
+  const before = physicalState(f);
+  await f.runner(bot, world, f.plan, f.ctx);
+  assert.equal(prompts.length, 2);
+  for (const prompt of prompts) {
+    assert.match(prompt, /豌豆苗×24/);
+    assert.match(prompt, /1号田.*豌豆苗×12.*6号田.*豌豆苗×6.*2号田.*豌豆苗×6/);
+    assert.doesNotMatch(prompt, /室友私人物品|室友收获|未来收获/);
+  }
+  assert.doesNotMatch(prompts[1]!, /四季豆/);
+  assert.deepEqual(physicalState(f), before);
 });

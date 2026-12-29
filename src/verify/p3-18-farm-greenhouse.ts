@@ -15,7 +15,7 @@ import { deserializeWorld, serializeWorld } from "../core/save.ts";
 import { ensureTownProjects } from "../core/town-projects.ts";
 import { ActionPlan, GameWorld, type WorldOptions } from "../core/world.ts";
 import { cropById } from "../data/game-data.ts";
-import { makeWorld } from "../data/init-world.ts";
+import { makeBot, makeWorld } from "../data/init-world.ts";
 import { catalogItem, itemStack } from "../data/items.ts";
 import { toRenderWorld } from "../render/export-state.ts";
 import { MINUTES_PER_DAY } from "../types.ts";
@@ -41,6 +41,25 @@ const ctxOf = (world: GameWorld) => ({
   world,
   bot: world.bots.get("bot_1")!,
   plan: new ActionPlan(world.time, 240),
+});
+
+test("买种前可比较首收、复收、产量和成品基础售价，含反季预订与花种", () => {
+  const world = freshWorld();
+  world.time = 600;
+  ensureTownProjects(world).farmGreenhouse = { tier: 1, inviteMailSent: true };
+  const browse = (place: string) => {
+    const result = executeTool(ctxOf(world), "visit", { place, action: "browse" });
+    assert.equal(result.ok, true, JSON.stringify(result));
+    return result;
+  };
+  const shop = browse("麦金百货");
+  const rows = shop.商品 as { 名称: string; 收成: string; 今日露天播种: string }[];
+  assert.match(rows.find(r => r.名称 === "豌豆苗种子")!.收成, /首收1天.*一次性.*豌豆苗×1.*售价8 G/);
+  const berry = rows.find(r => r.名称 === "草莓种子")!;
+  assert.match(berry.收成, /首收7天.*每4天复收.*草莓×1.*售价50 G/);
+  assert.match(berry.今日露天播种, /成熟/);
+  assert.match(JSON.stringify(shop.反季农作物种子预订), /甜瓜种子[^}]*基础售价/);
+  assert.match(JSON.stringify(browse("语花").商品), /种子[^}]*基础售价/);
 });
 
 async function advanceDawnToDay(world: GameWorld, targetDay: number) {
@@ -224,4 +243,58 @@ test("反季种植防换季枯萎、2 阶自动滴灌避雨、3 阶提速 + 保�
   assert.ok(reloaded.farmUpgrades);
   assert.ok(reloaded.farmUpgrades.includes("farm_greenhouse"));
   assert.equal(reloaded.farm.plots.filter((p) => p.map === "farm_greenhouse").length, 144);
+});
+
+test("金斯利春季首次成功买豆苗按剩余生长期给一次经营闲聊：失败不记、读档不重播、室友独立", () => {
+  const data = makeWorld({ botPersona: persona });
+  data.bots.set("bot_2", makeBot({ id: "bot_2", persona: { ...persona, name: "小双" } }));
+  data.bots.set("bot_3", makeBot({ id: "bot_3", persona: { ...persona, name: "小言" } }));
+  const world = new GameWorld(data, makeOptions());
+  const [b1, b2, b3] = [...world.bots.values()];
+  world.day = 1;
+  world.season = "spring";
+  world.time = 600;
+  for (const b of [b1!, b2!, b3!]) b.position = { map: "in_shop_general", x: 5, y: 5 };
+
+  // 钱不够失败不记
+  b1!.wallet = 4;
+  const failBuy = executeTool({ world, bot: b1!, plan: new ActionPlan(world.time, 240) }, "visit", { place: "麦金百货", action: "buy", item: "豌豆苗种子", count: 2 });
+  assert.equal(failBuy.ok, false);
+  assert.equal(failBuy.金斯利顺口说, undefined);
+
+  // 春 1 批购成功：触发早春草莓经营闲聊一次
+  b1!.wallet = 500;
+  const firstBuy = executeTool({ world, bot: b1!, plan: new ActionPlan(world.time, 240) }, "visit", { place: "麦金百货", action: "buy", item: "豌豆苗种子", count: 4 });
+  assert.equal(firstBuy.ok, true);
+  assert.match(String(firstBuy.金斯利顺口说), /草莓/);
+
+  // 同一居民再买不再重复
+  const secondBuy = executeTool({ world, bot: b1!, plan: new ActionPlan(world.time, 240) }, "visit", { place: "麦金百货", action: "buy", item: "豌豆苗种子", count: 2 });
+  assert.equal(secondBuy.ok, true);
+  assert.equal(secondBuy.金斯利顺口说, undefined);
+
+  // 存读档后不重播，且室友独立
+  const restored = new GameWorld(deserializeWorld(serializeWorld(world)), makeOptions());
+  const [r1, r2, r3] = [...restored.bots.values()];
+  const afterReload = executeTool({ world: restored, bot: r1!, plan: new ActionPlan(restored.time, 240) }, "visit", { place: "麦金百货", action: "buy", item: "豌豆苗种子", count: 1 });
+  assert.equal(afterReload.ok, true);
+  assert.equal(afterReload.金斯利顺口说, undefined);
+
+  // 春 19 日（周五，非公休日）：草莓来不及两收、花椰菜来不及收，仍够种土豆
+  restored.day = 19;
+  restored.season = "spring";
+  restored.time = (restored.day - 1) * MINUTES_PER_DAY + 600;
+  r2!.wallet = 500;
+  const midSpring = executeTool({ world: restored, bot: r2!, plan: new ActionPlan(restored.time, 240) }, "visit", { place: "麦金百货", action: "buy", item: "豌豆苗种子", count: 3 });
+  assert.equal(midSpring.ok, true);
+  assert.match(String(midSpring.金斯利顺口说), /土豆/);
+
+  // 春 24 日（周三，非公休日）：三种都来不及，不硬推且不记
+  restored.day = 24;
+  restored.season = "spring";
+  restored.time = (restored.day - 1) * MINUTES_PER_DAY + 600;
+  r3!.wallet = 500;
+  const lateSpring = executeTool({ world: restored, bot: r3!, plan: new ActionPlan(restored.time, 240) }, "visit", { place: "麦金百货", action: "buy", item: "豌豆苗种子", count: 2 });
+  assert.equal(lateSpring.ok, true);
+  assert.equal(lateSpring.金斯利顺口说, undefined);
 });

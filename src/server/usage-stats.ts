@@ -42,7 +42,10 @@ export const PRICING_PRESETS: Readonly<Record<string, PricingPreset>> = {
 };
 
 export interface UsageBucket {
+  /** Calls with reported usage, including explicitly reported zero. */
   calls: number;
+  missingUsage: number;
+  externalResults: number;
   promptTokens: number;
   cachedPromptTokens: number;
   uncachedPromptTokens: number;
@@ -82,6 +85,8 @@ export interface UsageSummaryReport {
 function emptyBucket(): UsageBucket {
   return {
     calls: 0,
+    missingUsage: 0,
+    externalResults: 0,
     promptTokens: 0,
     cachedPromptTokens: 0,
     uncachedPromptTokens: 0,
@@ -182,7 +187,8 @@ export function summarizeUsageFromLogs(
         if (filter.slot !== undefined && rec.slot !== filter.slot) continue;
         if (filter.since !== undefined && !(Date.parse(String(rec.ts)) >= filter.since)) continue;
         const type = typeof rec.type === "string" ? rec.type : "";
-        if (
+        const external = type === "driver_result" && rec.ok === true;
+        if (!external &&
           type !== "llm_call" &&
           type !== "npc_dialogue" &&
           type !== "npc_call" &&
@@ -193,16 +199,10 @@ export function summarizeUsageFromLogs(
         ) continue;
         const resp = rec.response as Record<string, unknown> | undefined;
         const usage = (resp?.usage ?? rec.usage) as Record<string, unknown> | undefined;
-        if (!usage || typeof usage !== "object") continue;
-
-        const prompt = num(usage.promptTokens ?? usage.inputTokens);
-        const cached = num(usage.cachedPromptTokens ?? usage.cacheReadTokens ?? usage.cachedInputTokens);
-        const completion = num(usage.completionTokens ?? usage.outputTokens);
-        const reasoning = num(usage.reasoningTokens);
-        if (prompt === 0 && completion === 0) continue;
-
-        addUsage(total, prompt, cached, completion, reasoning);
-        addUsage(sessionBucket, prompt, cached, completion, reasoning);
+        const input = usage?.promptTokens ?? usage?.inputTokens;
+        const output = usage?.completionTokens ?? usage?.outputTokens;
+        const reported = [input, output].some(v => typeof v === "number" && Number.isFinite(v) && v >= 0);
+        if (!reported && !external && !["llm_call","npc_llm_call","designer_call","chronicle_call"].includes(type)) continue;
 
         const botId = typeof rec.botId === "string" && rec.botId
           ? rec.botId
@@ -213,6 +213,7 @@ export function summarizeUsageFromLogs(
               : "npc";
         const botName = typeof rec.botName === "string" && rec.botName
           ? rec.botName
+          : external ? "外部驱动 · " + botId
           : botId === "npc"
             ? "NPC 对话"
             : botId === "designer"
@@ -224,7 +225,6 @@ export function summarizeUsageFromLogs(
           resRow = { ...emptyBucket(), botId, botName };
           residents.set(resKey, resRow);
         }
-        addUsage(resRow, prompt, cached, completion, reasoning);
 
         const modelName = typeof rec.model === "string" && rec.model ? rec.model : "unknown";
         let modelRow = models.get(modelName);
@@ -232,9 +232,14 @@ export function summarizeUsageFromLogs(
           modelRow = { ...emptyBucket(), model: modelName };
           models.set(modelName, modelRow);
         }
-        addUsage(modelRow, prompt, cached, completion, reasoning);
+        const cached = num(usage?.cachedPromptTokens ?? usage?.cacheReadTokens ?? usage?.cachedInputTokens);
+        for (const bucket of [total, sessionBucket, resRow, modelRow]) {
+          if (external) bucket.externalResults++;
+          else if (!reported) bucket.missingUsage++;
+          else addUsage(bucket, num(input), cached, num(output), num(usage?.reasoningTokens));
+        }
       }
-      if (sessionBucket.calls > 0) {
+      if (sessionBucket.calls || sessionBucket.missingUsage || sessionBucket.externalResults) {
         finalizeBucket(sessionBucket, preset);
         sessions.push(sessionBucket);
       }

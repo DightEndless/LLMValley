@@ -492,14 +492,14 @@ test("连续来信合并补算，补算再次失效仍按时醒来",async()=>{
   assert.equal(world.time,start+45);
 });
 
-for(const mode of ["电视","逐步下矿","批量下矿","AGY分段"])test("HTTP MCP 收尾："+mode,async t=>{
-  const mine=mode!=="电视";
-  const world=fixture(["小双"]);
+for(const mode of ["电视","逐步下矿","批量下矿","AGY分段","AGY传话","钱包"])test("HTTP MCP 收尾："+mode,async t=>{
+  const mine=mode.includes("下矿") || mode==="AGY分段";
+  const world=fixture(mode==="AGY传话"||mode==="钱包"?["小双","小言"]:["小双"]);
   const bot=world.bots.get("bot_1")!;
   bot.position=mine?{...(await import("../core/mine.ts")).MINE_ENTRANCE_POS}:{map:"house",x:7,y:3};
-  const draft: import("../server/resident-mcp.ts").DraftTurn={ahead:false,compact:mode!=="批量下矿",report:()=>{}};
+  const draft: import("../server/resident-mcp.ts").DraftTurn={ahead:false,compact:mode!=="批量下矿"&&mode!=="钱包",report:()=>{}};
   let updated=false,submitted=false;
-  if(mode==="AGY分段"){
+  if(mode.startsWith("AGY")){
     draft.agy=true;
     draft.context={watchMessages:()=>()=>{const changed=updated;updated=false;return changed;}};
     draft.onCommitted=()=>{submitted=true;};
@@ -520,6 +520,31 @@ for(const mode of ["电视","逐步下矿","批量下矿","AGY分段"])test("HTT
     return fail ? null : JSON.parse((r.content as {text:string}[])[0]!.text);
   };
 
+  if(mode==="AGY传话"||mode==="钱包"){
+    const at=world.time;
+    const peer=world.bots.get("bot_2")!;
+    peer.wallet=492;
+    world.resourceTimeline=[{order:1,botId:peer.id,startedAt:at,effectiveAt:at+10,committed:true,
+      values:{wallet:{before:300,after:492,smooth:false,operation:"delta"}}}];
+    world.townLife.threads.push({id:"ask",participants:[peer.id,bot.id],turns:[
+      {at,speakerId:peer.id,text:"忙完一起去酒馆吧",tone:"friendly",map:"farm"}
+    ]});
+    world.townLife.socialInbox=[{threadId:"ask",botId:bot.id,heardTurns:[0],at}];
+    if(mode==="钱包"){
+      const snapshot=await call("observe");
+      assert.equal(snapshot.家庭资金.居民[1].wallet,300);
+      return;
+    }
+    const begin=await call("begin");
+    assert.match(JSON.stringify(begin.context),/小言 300G/);
+    assert.equal(begin.calls[0].turns[0].text,"忙完一起去酒馆吧");
+    const result=await call("plan",{steps:[{action:"talk",args:{thread_id:"ask",text:"好呀，忙完再一起去"}}],commit:true});
+    assert.ok(result.committed,JSON.stringify(result));
+    const plan=world.decisionPlan();
+    await draft.intent!(world,bot,plan);
+    assert.equal(plan.actions.filter(a=>a.interaction?.kind==="talk").length,1);
+    return;
+  }
   if(mode==="AGY分段"){
     await call("begin");
     updated=true;
@@ -568,4 +593,136 @@ for(const mode of ["电视","逐步下矿","批量下矿","AGY分段"])test("HTT
   await draft.intent!(world,bot,plan);
   if(mine)assert.equal(plan.actions.length,1);
   assert.equal(plan.actions.filter(a=>mine?a.target==="shallow_trip":a.args?.broadcast).length,1);
+});
+
+test("AGY 外部驱动记录匿名社交展示索引、回复线程与结束原因，区分已回复、看过未答与中断未答", async (t) => {
+  async function runCase(driverFn: (url: string, key: string) => Promise<void>) {
+    const town = createTown({
+      driverMode: "fake",
+      initialSeason: "spring",
+      residents: [{ name: "小双", assistantDriver: "agy" }, { name: "小深" }],
+    });
+    if (!town.ok) throw Error(town.error);
+    const world = new GameWorld(town.world, { agent: async () => ({ nextWakeIn: 120 }) });
+    const [b1, b2] = [...world.bots.values()];
+    world.townLife.threads.push({
+      id: "thread_obs_1",
+      participants: [b1!.id, b2!.id],
+      turns: [{ speakerId: b2!.id, text: "私密测试文本不应进日志", at: world.time, tone: "neutral", map: "farm" }],
+    });
+    world.townLife.socialInbox = [{ botId: b1!.id, threadId: "thread_obs_1", heardTurns: [0], at: world.time }];
+
+    const logs: Array<Record<string, unknown>> = [];
+    const s = {
+      world,
+      currentSlot: "test",
+      started: true,
+      running: true,
+      diagnose: (ev: Record<string, unknown>) => { logs.push(ev); },
+    } as ServerState;
+    const server = createServer((req, res) => {
+      const endpoint = s.turnEndpoints?.get(req.headers.authorization!);
+      if (!endpoint) return res.writeHead(403).end();
+      void endpoint.handle(req, res);
+    });
+    await new Promise<void>((ok) => server.listen(0, "127.0.0.1", ok));
+    t.after(() => { stopDelegates(s); server.close(); });
+    const addr = server.address();
+    if (!addr || typeof addr === "string") throw Error();
+    const url = "http://127.0.0.1:" + addr.port + "/mcp";
+
+    await delegateResident(s, b1!.id, "mock", url, true, async (_, mcpUrl, key) => driverFn(mcpUrl, key));
+    await world.step();
+    const obs = logs.findLast((e) => e.type === "driver_social_obs");
+    assert.ok(obs, JSON.stringify(logs));
+    assert.doesNotMatch(JSON.stringify(obs), /私密测试文本/);
+    return obs;
+  }
+
+  // 场景 1：读到来信但提交计划未回复 → seen_unreplied + committed
+  const obs1 = await runCase(async (mcpUrl, key) => {
+    const c = new Client({ name: "fixture", version: "1" });
+    try {
+      await c.connect(new StreamableHTTPClientTransport(new URL(mcpUrl), { requestInit: { headers: { Authorization: "Bearer " + key } } }));
+      await c.callTool({ name: "valley_begin", arguments: {} });
+      await c.callTool({ name: "valley_done", arguments: {} });
+    } finally { await c.close(); }
+  });
+  assert.equal(obs1.endReason, "committed");
+  assert.equal(obs1.socialStatus, "seen_unreplied");
+  assert.deepEqual(obs1.shown, [{ threadId: "thread_obs_1", turns: [0], source: "begin" }]);
+  assert.deepEqual(obs1.repliedThreads, []);
+
+  // 场景 2：读到来信并回复该线程 → replied + committed
+  const obs2 = await runCase(async (mcpUrl, key) => {
+    const c = new Client({ name: "fixture", version: "1" });
+    try {
+      await c.connect(new StreamableHTTPClientTransport(new URL(mcpUrl), { requestInit: { headers: { Authorization: "Bearer " + key } } }));
+      await c.callTool({ name: "valley_begin", arguments: {} });
+      await c.callTool({ name: "valley_talk", arguments: { thread_id: "thread_obs_1", text: "好的马上来" } });
+      await c.callTool({ name: "valley_done", arguments: {} });
+    } finally { await c.close(); }
+  });
+  assert.equal(obs2.endReason, "committed");
+  assert.equal(obs2.socialStatus, "replied");
+  assert.deepEqual(obs2.repliedThreads, ["thread_obs_1"]);
+
+  // 场景 3：读到来信后超时失败 → interrupted_before_reply + timeout
+  const obs3 = await runCase(async (mcpUrl, key) => {
+    const c = new Client({ name: "fixture", version: "1" });
+    try {
+      await c.connect(new StreamableHTTPClientTransport(new URL(mcpUrl), { requestInit: { headers: { Authorization: "Bearer " + key } } }));
+      await c.callTool({ name: "valley_begin", arguments: {} });
+      throw new Error("客户端响应超时");
+    } finally { await c.close(); }
+  });
+  assert.equal(obs3.endReason, "timeout");
+  assert.equal(obs3.socialStatus, "interrupted_before_reply");
+});
+
+test("AGY 外部驱动安排带等候的寻人后返回 end_turn，阻止同轮继续预排过期台词", async (t) => {
+  const town = createTown({
+    driverMode: "fake",
+    initialSeason: "spring",
+    residents: [{ name: "小双", assistantDriver: "agy" }, { name: "小深" }],
+  });
+  if (!town.ok) throw Error(town.error);
+  const world = new GameWorld(town.world, { agent: async () => ({ nextWakeIn: 120 }) });
+  const [b1, b2] = [...world.bots.values()];
+  const s = { world, currentSlot: "test", started: true, running: true } as ServerState;
+  const server = createServer((req, res) => {
+    const endpoint = s.turnEndpoints?.get(req.headers.authorization!);
+    if (!endpoint) return res.writeHead(403).end();
+    void endpoint.handle(req, res);
+  });
+  await new Promise<void>((ok) => server.listen(0, "127.0.0.1", ok));
+  t.after(() => { stopDelegates(s); server.close(); });
+  const addr = server.address();
+  if (!addr || typeof addr === "string") throw Error();
+  const url = "http://127.0.0.1:" + addr.port + "/mcp";
+
+  let verified = false;
+  let driverErr = "";
+  await delegateResident(s, b1!.id, "mock", url, true, async (_, mcpUrl, key) => {
+    const c = new Client({ name: "fixture", version: "1" });
+    try {
+      await c.connect(new StreamableHTTPClientTransport(new URL(mcpUrl), { requestInit: { headers: { Authorization: "Bearer " + key } } }));
+      await c.callTool({ name: "valley_begin", arguments: {} });
+      const goRes = await c.callTool({ name: "valley_go", arguments: { place: b2!.name, wait_minutes: 30 } });
+      assert.ok(!goRes.isError, JSON.stringify(goRes.content));
+      const payload = JSON.parse((goRes.content as Array<{ text: string }>)[0]!.text);
+      assert.equal(payload.end_turn, true, JSON.stringify(payload));
+      assert.equal(payload.next_tool, "valley_done");
+      const blockedTalk = await c.callTool({ name: "valley_talk", arguments: { to: [b2!.name], text: "你人呢？" } });
+      assert.equal(blockedTalk.isError, true, JSON.stringify(blockedTalk));
+      assert.match(JSON.stringify(blockedTalk.content), /valley_done/);
+      await c.callTool({ name: "valley_done", arguments: {} });
+      verified = true;
+    } catch (err) {
+      driverErr = String(err);
+      throw err;
+    } finally { await c.close(); }
+  });
+  await world.step();
+  assert.equal(verified, true, driverErr || s.delegates?.get(b1!.id)?.status);
 });

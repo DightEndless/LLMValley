@@ -199,7 +199,7 @@ export function makeLLMCaller(config: LLMConfig, singleRequest?: AbortSignal): L
   const model = protocol === "openai" ? createOpenAI(settings)(config.model)
     : protocol === "anthropic" ? createAnthropic(settings)(config.model)
     : protocol === "google" ? createGoogleGenerativeAI(settings)(config.model)
-    : createOpenAICompatible({ ...settings, name: "custom", baseURL: config.baseURL }).chatModel(config.model);
+    : createOpenAICompatible({ ...settings, name: "custom", baseURL: config.baseURL, includeUsage: true }).chatModel(config.model);
   const providerOptions: Parameters<typeof generateText>[0]["providerOptions"] =
     effort === "auto" ? undefined
       : protocol === "anthropic" ? { anthropic: { effort } }

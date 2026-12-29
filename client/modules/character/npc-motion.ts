@@ -4,6 +4,9 @@ import { VoxelBuilder } from "../../engine/voxel-builder.ts";
 // Match the current schedule, not merely the workplace: family and off-duty
 // activities often take place in the shop too.
 const duties = {
+  inspectDelivery: ["查验到货", /查验春耕种子包裹/],
+  carryDelivery: ["搬运种子", /抱回春耕种子包裹/],
+  stockDelivery: ["整理货架", /整理货架/],
   npc_01: ["核对账目", /算账|账目|总账|账本|清点|盘货|看店|进货|收购/],
   npc_02: ["擀制面团", /揉面|烘烤|烤制|烘焙|面团|出炉|烤炉|点心柜台/],
   npc_03: ["追蝴蝶", /蝴蝶|追逐|捉虫|草地上玩/],
@@ -25,6 +28,10 @@ const duties = {
 } as const;
 export type Duty = keyof typeof duties;
 export function dutyFor(id: string, activity: string) {
+  if(id==="npc_01"){
+    if(duties.inspectDelivery[1].test(activity)) return "inspectDelivery";
+    if(duties.carryDelivery[1].test(activity)) return "carryDelivery";
+  }
   const key = id as Duty;
   if (Object.hasOwn(duties,key) && duties[key][1].test(activity)) return key;
 }
@@ -63,6 +70,28 @@ export function createDuty(id:Duty) {
     }};
   }
   switch(id) {
+    case "inspectDelivery":
+    case "carryDelivery":
+    case "stockDelivery": {
+      const carry=id==="carryDelivery", inspect=id==="inspectDelivery";
+      if(carry) part(l,[4,1,0,8,5,5,0xc89462],[4,1,0,.76,5.1,5.1,cream],
+        [4,1,0,8.1,5.1,.64,cream],[6,1,2.56,2,1.45,.1,cream],[6,1,2.63,1.3,.3,.1,red]);
+      else if(!inspect) part(r,[0,1,0,2.7,3,.96,cream],[0,2.45,0,2.8,.5,1,jade],[0,1,.5,.8,.9,.1,oak]);
+      return loop(carry?1.15:3.6,p=>{
+        const lift=bump(p,.08,.38,.62,.94);
+        stage.turn=0;
+        if(carry){
+          const h=-4.6+.15*wave(p);
+          at(-4,h,6,4,h,6);stage.look=.12;
+        }else if(inspect){
+          stage.lean=.06+.2*lift;stage.look=.12+.13*lift;
+          at(-3,-4,4+lift,2,-4+5*lift,5+5*lift);
+        }else{
+          stage.look=.36-.4*lift;
+          at(-3,-5+lift,5,3,-5+5*lift,4+3*lift);
+        }
+      });
+    }
     case "npc_01":
     case "npc_11": {
       const stamp=id==="npc_11";

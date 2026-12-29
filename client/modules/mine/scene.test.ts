@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import * as THREE from "../../vendor/three.module.min.js";
-import { DEMO_MINE_REPORTS, MinePlaybackScene, type MineZoneKey } from "./scene.ts";
+import { fordFormation, DEMO_MINE_REPORTS, MinePlaybackScene, type MineZoneKey } from "./scene.ts";
 
 test("战报切区后只保留当前地貌，实战区域不受演示选项影响", () => {
   const scene = new MinePlaybackScene();
@@ -23,4 +23,17 @@ test("战报切区后只保留当前地貌，实战区域不受演示选项影�
   }
   scene.dispose();
   assert.equal(scene.group.getObjectByName("mine:glow"), undefined);
+});
+
+test("暗河断口：碎石精和三名队员的交战位都在左岸",()=>{
+  for(const rx of [6,7,8]){
+    for(const count of [1,2,3]){
+      const bank=fordFormation({x:0,z:0,rx},count);
+      assert.ok(bank.x < -3*rx/7);
+      for(let i=0;i<count;i++){
+        const x=bank.x+Math.sin(bank.angle(i))*2.13;
+        assert.ok(x>=-rx&&x< -2.25*rx/7);
+      }
+    }
+  }
 });

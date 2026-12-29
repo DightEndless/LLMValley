@@ -6692,9 +6692,48 @@ html.paired-view .hud-side-tools .icon-btn {
  html.paired-view body:has(#dialogue-card:not(.collapsed)) .hud-side-tools {display:none!important}
 }
 @media(max-width:1120px), (max-height:520px){
- body.watching-expedition #bot-card {display:none!important}
+ body.watching-expedition:not(.expedition-panels-open) #bot-card {display:none!important}
 }
 @media(max-width:760px), (max-height:520px){
  [data-bdtab="commitments"] .commitment-prefix {display:none}
- body.watching-expedition :is(#community-card,#dialogue-card) {display:none!important}
+ body.watching-expedition:not(.expedition-panels-open) :is(#community-card,#dialogue-card) {display:none!important}
+}
+
+/* 实时探索：保留时间控制、跟随地图与探索操作，不显示地面居民状态。 */
+body:not(.live-expedition) #expedition-panels,
+body.live-expedition:not(.expedition-panels-open) :is(#bot-card,#community-card,#dialogue-card,.almanac-bottom-row),
+body.live-expedition:not(.expedition-panels-open) .hud-top-row > button:not(#btn-pause,#btn-speed-toggle,#expedition-panels) {display:none!important}
+body.live-expedition #expedition-panels {display:inline-flex;white-space:nowrap}
+body.live-expedition #mine-playback-hud {
+  --edge:#84cbb1;
+  background:linear-gradient(105deg,#102426f5,#142128ed)!important;
+  border:1px solid #8ca59a!important;
+  border-left:4px solid var(--edge)!important;
+  border-radius:8px;
+  box-shadow:0 5px 20px #0005;
+  padding:12px 16px;
+  gap:7px;
+}
+body.live-expedition.dream-clash #mine-playback-hud {--edge:#ffb471;background:#321f1cef!important}
+body.live-expedition #mine-hud-title {color:#fff2d6;font-size:17px}
+body.live-expedition #mine-hud-zone {color:var(--edge);border:1px solid currentColor;background:none;font-size:13px}
+body.live-expedition #mine-hud-step {color:#e4f4ea;font-size:15px}
+body.live-expedition #mine-hud-detail {color:#d2dfdc;font-size:14px;line-height:1.45}
+.encounter-vitals:empty {display:none}
+.encounter-vitals>div {display:grid;grid-template-columns:minmax(4em,auto) 1fr auto;align-items:center;gap:12px;color:#fff1d8;font-size:14px}
+.encounter-vitals span:first-child {max-width:9em;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.encounter-vitals span:nth-child(2) {background:#0b1115;height:9px;box-shadow:0 0 0 1px #ffffff38}
+.encounter-vitals i {display:block;height:100%;background:#78d3ac;transition:width .3s ease-out}
+.encounter-vitals b {font-variant-numeric:tabular-nums;color:#95e4c2}
+.encounter-vitals .hurt b {color:#ffb197}
+.encounter-vitals .hurt i {background:#ffac74}
+body.live-expedition #mine-playback-hud:has(.encounter-vitals:not(:empty)) .mine-hud-mid {display:none}
+@media(max-width:760px){
+  body.live-expedition:not(.expedition-panels-open) .hud-top-row {width:fit-content!important;margin-inline:auto;justify-content:center}
+}
+@media(min-width:761px) and (min-height:521px){
+  body.live-expedition #toast {top:16px;max-width:40vw;white-space:normal}
+  body.live-expedition #mine-playback-hud {bottom:24px}
+  body.live-expedition .mine-hud-top {padding-right:112px}
+  body.live-expedition .mine-hud-actions {position:absolute;right:14px;top:8px}
 }

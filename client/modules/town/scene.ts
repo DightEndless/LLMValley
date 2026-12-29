@@ -17,6 +17,7 @@ import { appendPineTree, appendBroadleafTree } from "../props/trees.ts";
 import { addFalls, buildWater } from "../environment/water.ts";
 import { appendVerge } from "../environment/verge.ts";
 import { dressWilds, forestTrail } from "../environment/wilds.ts";
+import { addMeadowDetails } from "../props/understory.ts";
 import { placeResources } from "../environment/resources.ts";
 import { fountainSpray, paveStreet, plazaRose } from "./public-space.ts";
 import { buildClockPlazaRenovationMesh, buildPierRenovationMesh, pierFrame } from "./renovations.ts";
@@ -321,7 +322,19 @@ export function buildTownFromBlueprint(
         else if (y >= dLine) kind = "road_dirt";
         else kind = "rock_floor";
       }
-      if(mapKind==="forest" && kind==="road_dirt" && forestTrail(terrainVb,x,y,ground,season))continue;
+      if(mapKind==="town" && kind==="grass"){
+        const roadside=[ground(x-1,y),ground(x+1,y),ground(x,y-1),ground(x,y+1)]
+          .some(k=>k==="road_cobble"||k==="road_stone");
+        const hash=(x*151+y*71+x*y*11)%31;
+        if(roadside && hash<12){
+          for(let i=0;i<4;i++){
+            const u=x+.23+i*.17,t=y+.3+((i*3+hash)%5)*.107;
+            terrainVb.box(u,.1,t,.2,.16,.18,season==="winter"?0xe1edf2:season==="autumn"?0xab7943:0x66934a);
+            if(i%2 && season!=="winter")terrainVb.box(u,.22,t,.13,.103,.14,hash%2?0xffbc57:0xf4ead2);
+          }
+        }
+      }
+      if(mapKind==="forest" && kind==="road_dirt"  && forestTrail(terrainVb,x,y,ground,season))continue;
       if (mapKind !== "town" || !paveStreet(terrainVb, x, y, kind, ground)) {
         appendTownTile(terrainVb, x, y, kind, season, ground);
       }
@@ -340,6 +353,7 @@ export function buildTownFromBlueprint(
   const water=cells.length?buildWater(cells,mapKind,season,terrainVb):undefined;
   if(water)group.add(water.mesh);
   group.add(terrainVb.toMesh({ castShadow: false, receiveShadow: true, roughness: 0.92 }));
+  addMeadowDetails(group,terrainVb);
 
   // 4. 拼装所有建筑积木并收集动画更新器（水车磨坊 / 灯塔探照光）
   const buildingUpdaters: Array<(elapsedSec: number) => void> = [];

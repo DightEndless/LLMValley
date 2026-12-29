@@ -2,6 +2,7 @@ import { baseItemSellPrice, itemSellPrice } from "./inventory.ts";
 import type { Bot, DailyBuff, Farm, Item, ItemKind, Season, StovePantry, World } from "../types.ts";
 import { cropById, itemDisplayName, itemNameKey } from "../data/game-data.ts";
 import { catalogItem, itemStack } from "../data/items.ts";
+import { FISH } from "../data/fish.ts";
 import { archiveWorn, normalizeAppearance, type StoredAppearance } from "../character/appearance.ts";
 import { extractWardrobeKeys } from "../character/wardrobe-catalog.ts";
 
@@ -838,11 +839,46 @@ export function formatCulinaryIngredients(recipe: CulinaryRecipe): string {
   return seas ? `${main} + 调料[${seas}]` : main;
 }
 
+export function findFishDef(raw: string): (typeof FISH)[number] | undefined {
+  const key = itemNameKey(raw);
+  if (!key) return undefined;
+  return FISH.find((f) => itemNameKey(f.id) === key || itemNameKey(f.name) === key);
+}
+
+function isFishId(id: string): boolean {
+  return FISH.some((f) => f.id === id);
+}
+
+function isFishIngredientSpec(req: CulinaryIngredientSpec): boolean {
+  if (req.kind === "category") return req.itemKind === "fish";
+  if (req.kind === "item") return isFishId(req.id);
+  return req.ids.some(isFishId);
+}
+
+function specAcceptsFish(req: CulinaryIngredientSpec, fishId: string): boolean {
+  if (req.kind === "category") return req.itemKind === "fish";
+  if (req.kind === "item") return req.id === fishId;
+  return req.ids.includes(fishId);
+}
+
+function recipeVariants(recipe: CulinaryRecipe) {
+  return recipe.variants?.length ? recipe.variants : [{ label: "标准", ingredients: recipe.ingredients }];
+}
+
+export function recipeHasFish(recipe: CulinaryRecipe): boolean {
+  return recipeVariants(recipe).some((v) => v.ingredients.some(isFishIngredientSpec));
+}
+
+export function recipeAcceptsFish(recipe: CulinaryRecipe, fishId: string): boolean {
+  return recipeVariants(recipe).some((v) => v.ingredients.some((req) => isFishIngredientSpec(req) && specAcceptsFish(req, fishId)));
+}
+
 /** 原子扣除烹饪原料（支持多变体配方并返回所消耗原料的星级和 ID，用于成品星级计算） */
 export function takeCulinaryIngredients(
   bag: Item[],
   specs: readonly CulinaryIngredientSpec[],
   mode: "manual" | "economy" = "manual",
+  opts?: { fishId?: string },
 ): {
   ok: true;
   nextBag: Item[];
@@ -864,11 +900,17 @@ export function takeCulinaryIngredients(
 
   for (const req of ordered) {
     let left = req.count;
+    const pinnedFish = opts?.fishId && isFishIngredientSpec(req) ? opts.fishId : undefined;
+    if (pinnedFish && !specAcceptsFish(req, pinnedFish)) {
+      missing.push(`${FISH.find((f) => f.id === pinnedFish)?.name ?? pinnedFish}×${left}`);
+      continue;
+    }
     // 优先使用高星食材，且不限制 nonSellable（特价蛋奶可做菜）
     const indices = virtual
       .map((slot, idx) => ({ slot, idx }))
       .filter(({ slot }) => {
         if (slot.count <= 0) return false;
+        if (pinnedFish) return slot.id === pinnedFish;
         if (req.kind === "item") return slot.id === req.id;
         if (req.kind === "anyOf") return req.ids.includes(slot.id);
         return slot.kind === req.itemKind;
@@ -886,7 +928,10 @@ export function takeCulinaryIngredients(
         usedItemMeta.push({ id: slot.id, quality: Math.max(0, Math.min(5, Math.floor(slot.quality ?? 0))) });
       }
     }
-    if (left > 0) missing.push(`${req.label}×${left}`);
+    if (left > 0) {
+      const label = pinnedFish ? (FISH.find((f) => f.id === pinnedFish)?.name ?? pinnedFish) : req.label;
+      missing.push(`${label}×${left}`);
+    }
   }
 
   if (missing.length) return { ok: false, missing };
@@ -920,13 +965,17 @@ function ingredientBasis(item: Item): number {
 export function prepareCookingBatch(
   recipe: CulinaryRecipe, bag: Item[], pantry: StovePantry | undefined,
   mode: "manual" | "economy" = "manual",
+  opts?: { fishId?: string },
 ) {
   const pantryTaken = consumePantrySeasonings(pantry, recipe.seasonings);
   if (!pantryTaken.ok) return { ok: false, reason: "pantry", missing: pantryTaken.missing } as const;
-  const variants = recipe.variants?.length ? recipe.variants : [{ label: "标准", ingredients: recipe.ingredients }];
+  const allVariants = recipeVariants(recipe);
+  const variants = opts?.fishId
+    ? allVariants.filter((v) => v.ingredients.some((req) => isFishIngredientSpec(req) && specAcceptsFish(req, opts.fishId!)))
+    : allVariants;
   const missing: string[] = [];
   for (const variant of variants) {
-    const taken = takeCulinaryIngredients(bag, variant.ingredients, mode);
+    const taken = takeCulinaryIngredients(bag, variant.ingredients, mode, opts);
     if (!taken.ok) {
       const detail = taken.missing.join("、");
       missing.push(recipe.variants?.length ? variant.label + "缺(" + detail + ")" : detail);

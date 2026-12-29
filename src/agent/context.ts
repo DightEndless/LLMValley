@@ -10,7 +10,7 @@ import { waterStatus, wateringSchedule } from "../core/watering-schedule.ts";
 import { fishingBait } from "../data/items.ts";
 import { recall } from "../core/growth.ts";
 import type { Bot, AreaId, Item, Plot, Position, UserChatMessage } from "../types.ts";
-import { formatClock, formatTimeOfDay, periodForDay, DAYS_PER_SEASON, DAYS_PER_WEEK } from "../core/time.ts";
+import { formatClock, formatTimeOfDay, periodForDay, seasonForDay, DAYS_PER_SEASON, DAYS_PER_WEEK } from "../core/time.ts";
 import { recentUserChatHistory, formatIncomingUserMessages } from "../core/comm.ts";
 import { activateRelevantLore } from "../core/notes.ts";
 import { SEASON_LABEL, formatOpenCommitments } from "../core/day-prefix.ts";
@@ -26,7 +26,7 @@ import { livestockSummary } from "../core/livestock.ts";
 import { researchSummary } from "../core/research.ts";
 import { CULINARY_RECIPES, canCookAtFarmhouse, formatCulinaryIngredients, formatPantrySummary, isRecipeUnlocked } from "../core/culinary.ts";
 import { automationSummary } from "../core/automation.ts";
-import { ensureTownProjects, townProjectsSummary, trapForecast } from "../core/town-projects.ts";
+import { ensureTownProjects, goalProjectGapText, townProjectsSummary, trapForecast } from "../core/town-projects.ts";
 import { isMultiResidentWorld, publicTreasuryBalance } from "../core/public-treasury.ts";
 import { cropByName, itemDisplayName } from "../data/game-data.ts";
 import type { GameWorld } from "../core/world.ts";
@@ -212,7 +212,27 @@ export function buildLiveContext(
   }
   // 现在
   if (bot.pocketNote) parts.push("【随身便笺·上次留给自己的念头，以眼下情况为准】" + JSON.stringify(bot.pocketNote));
-  if (bot.personalGoal) parts.push("【我的长期目标】" + JSON.stringify(bot.personalGoal) + "。这是自己的打算，不能据此推断答应过别人。有进展再用 personal_goal 更新。");
+  if (bot.personalGoal) {
+    const goal = bot.personalGoal;
+    const initial = world.townProfile?.initialSeason;
+    const startedSeason = seasonForDay(goal.startedDay, initial);
+    const updatedSeason = seasonForDay(goal.updatedDay, initial);
+    const seasonNote = updatedSeason !== world.season
+      ? `（本目标立于${SEASON_LABEL[startedSeason]}季第${goal.startedDay}天、上次更新于${SEASON_LABEL[updatedSeason]}季，现已进入${SEASON_LABEL[world.season]}季，可按眼下情况继续、改名或放下）`
+      : "";
+    const goalView = extra.chatOnly ? projectResources(world, world.time) : undefined;
+    const goalBot: Bot = goalView?.bots.get(bot.id) ? { ...bot, wallet: goalView.bots.get(bot.id)!.wallet, bag: goalView.bots.get(bot.id)!.bag } : bot;
+    const goalWorld: GameWorld = goalView
+      ? Object.assign(Object.create(world) as GameWorld, { farm: { ...world.farm, chest: goalView.chest } })
+      : world;
+    const projectGap = goalProjectGapText(goalWorld, goalBot, `${goal.title} ${goal.next}`);
+    parts.push(
+      "【我的长期目标】" + JSON.stringify(goal) +
+      "。这是自己的打算，不能据此推断答应过别人。有进展再用 personal_goal 更新。" +
+      seasonNote +
+      (projectGap ? " " + projectGap : ""),
+    );
+  }
   const open = formatOpenCommitments(bot,world.day);
   const morning = bot.dayFrozenPrefix?.text.split("【未完约定】\n")[1]?.split("\n【")[0];
   if (bot.commitments.length && (!open.length || morning !== open.join("\n")))
@@ -335,8 +355,11 @@ export function buildLiveContext(
   // 在镇上也要知道田里缺什么，才能决定买种子还是回田。
   parts.push("");
   parts.push("【农场】");
-  const actualFarm = !extra.chatOnly && world.resourceTimeline.some(c => c.plots?.length) ?
-    Object.assign(Object.create(world) as GameWorld, {farm:{...world.farm,plots:projectResources(world).plots}}) : viewWorld;
+  const needsFarmProj = !extra.chatOnly && world.resourceTimeline.some((c) => c.plots?.length || c.chest?.length);
+  const projFarm = needsFarmProj ? projectResources(world, world.time) : undefined;
+  const actualFarm = projFarm
+    ? Object.assign(Object.create(world) as GameWorld, { farm: { ...world.farm, plots: projFarm.plots, chest: projFarm.chest } })
+    : viewWorld;
   parts.push(formatFarm(actualFarm, viewBot, (extra.incomingUserMessages ?? []).map(m=>m.text).join(" ")));
 
   // 能去哪
@@ -476,12 +499,19 @@ export function buildLiveContext(
     "valley-crafts-cuisine": /烹饪|做菜|食谱|料理/,
     "mine-and-ancient-tree": /矿洞|下矿|世界树|古树/,
   };
+  const hasLivestockCue = Boolean(
+    viewWorld.farm.livestockBuildings?.length ||
+    viewWorld.farm.animals?.length ||
+    viewBot.bag.some((i) => i.id === "fodder_grass" || i.id === "hay"),
+  );
   const cues = [...(extra.incomingUserMessages ?? []).map(m=>m.text), bot.pocketNote,
     ...bot.commitments.filter(c=>!c.done).map(c=>c.text),
-    viewWorld.farm.machines?.some(m=>m.line?.wait) ? "产线" : ""].join(" ");
+    viewWorld.farm.machines?.some(m=>m.line?.wait) ? "产线" : "",
+    hasLivestockCue ? "畜牧" : ""].join(" ");
   const classes=recallTV(bot).filter(e=>e.channel!=="kitchen" && (
     /工坊|产线|接线|缺料|机器/.test(cues) && /机器|停工|最后一站/.test(e.title) ||
-    /换季|肥料|种植|浇水/.test(cues) && /一茬|水壶|扩地/.test(e.title)));
+    /换季|肥料|种植|浇水/.test(cues) && /一茬|水壶|扩地/.test(e.title) ||
+    /养鸡|养牛|畜牧|围栏|鸡舍|牛棚|牧草|饲料|鸡蛋|牛奶/.test(cues) && /养鸡/.test(e.title)));
   if(classes.length)parts.push("【看过的电视课程】"+classes.slice(-2).map(e=>e.title+"："+e.body).join("；"));
   const books = BOOKS.filter(book => bot.knowledge.has("book:" + book.id) &&
     (!consolidatedNote?.content.includes(`《${book.title}》`) || topics[book.id]?.test(cues)));

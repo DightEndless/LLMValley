@@ -648,6 +648,37 @@ export function projectBill(world: GameWorld, bot: Bot, def: TownProjectDef, tre
   return { gold, missing, takes };
 }
 
+export function goalProjectGapText(world: GameWorld, bot: Bot, goalText: string): string | undefined {
+  const text = goalText.trim();
+  if (!text) return undefined;
+  const state = ensureTownProjects(world);
+  const parts: string[] = [];
+  for (const def of TOWN_PROJECTS) {
+    if (state.projects[def.id]?.completedDay !== undefined) continue;
+    const matched = text.includes(def.name) || def.aliases.some((alias) => alias.length >= 2 && text.includes(alias));
+    if (!matched) continue;
+    const personal = projectBill(world, bot, def, false);
+    if (personal.missing.length === 0) {
+      parts.push(`「${def.name}」当前个人包+共享箱材料与个人款已齐，可直接去广场公告栏整单交付`);
+      continue;
+    }
+    if (isMultiResidentWorld(world)) {
+      const treasury = projectBill(world, bot, def, true);
+      if (treasury.missing.length === 0) {
+        parts.push(`「${def.name}」材料已齐且农场公账够付，可直接去广场公告栏用公账整单交付`);
+        continue;
+      }
+      const treasuryGold = treasury.gold > publicTreasuryBalance(world)
+        ? `公账还差 ${treasury.gold - publicTreasuryBalance(world)} G`
+        : "公账金币已够";
+      parts.push(`「${def.name}」当前缺口（个人包+共享箱）：${personal.missing.join("、")}（${treasuryGold}）`);
+    } else {
+      parts.push(`「${def.name}」当前缺口（个人包+共享箱）：${personal.missing.join("、")}`);
+    }
+  }
+  return parts.length ? parts.join("；") : undefined;
+}
+
 
 function takeSubsetItems(items: readonly Item[], count: number): { used: Item[]; excess: Item[] } {
   const used: Item[] = [];

@@ -105,6 +105,32 @@ function latch() {
   return { promise, release };
 }
 
+test("外部接管不空转后台社交，切回内置后未读只递送一次", async () => {
+  let calls = 0;
+  const w = fresh(async (bot, world, _plan, ctx) => {
+    if (ctx.channel === "resident_social") {
+      calls++;
+      assert.ok(reply(bot,world,ctx).ok);
+    }
+    return {nextWakeIn:120};
+  });
+  const [a,b] = pair(w);
+  const queued = () => w.queue.filter(e=>e.type==="resident_social" && e.bot===b.id).length;
+  say(w,a,[b]);
+  assert.equal(queued(),1);
+  w.setAssistantWaiting(b.id,true);
+  w.residentSocial.schedule(b.id);
+  assert.equal(queued(),0);
+  assert.equal(w.townLife.socialInbox?.length,1);
+  assert.equal(w.residentSocial.start(b.id),false);
+  w.setAssistantWaiting(b.id,false);
+  assert.equal(queued(),1);
+  await through(w,w.time+1);
+  await w.residentSocial.wait(b.id);
+  assert.equal(calls,1);
+  assert.equal(w.townLife.threads[0]?.turns[1]?.speakerId,b.id);
+});
+
 test("WP05 真实 talk 完成才投递独立收件箱，后台接话不等待两小时生活唤醒", async () => {
   let calls = 0;
   const world = fresh(async (bot, world, _plan, ctx) => {

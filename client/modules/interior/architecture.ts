@@ -7,16 +7,92 @@ import {tavernBarStools} from "../../shared/interior-geometry.ts";
 // 2. 海滩灯塔：保留八角弧形石塔轮廓，螺旋木梯紧贴西侧内弧实心连续盘旋，不穿家具
 // 3. 语花玻璃温室：移除怪异的天花板拱梁与浮空吊篮，保留通透玻璃幕墙 + 沿墙高密度育苗花架
 // 4. 图书馆：补齐西侧二层书架、阅览台灯/书本/地球仪与墙面挂画壁灯
-// 5. 瓦特工坊：保留水车与联动齿轮，补齐机械传动横轴、铜质蒸汽管道、工具挂墙与蓝图细节
+// 5. 瓦特工坊：北墙传动箱、铜管、工具墙与蓝图
 // 6. 红砖酒馆：配合室内隔断墙与 L 型吧台，去掉遮挡镜头的门廊雨棚，补吧台高脚凳/壁挂/餐具
 // 7. 农舍：配合厨餐/客厅/卧室真实隔断，补厨房挂架/铜锅/卧室壁画与台灯
 // ============================================================
 
 import * as THREE from "../../vendor/three.module.min.js";
-import type { VoxelBuilder } from "../../engine/voxel-builder.ts";
+import { VoxelBuilder } from "../../engine/voxel-builder.ts";
 import { apiUrl } from "../api-client.ts";
 import { createExtrudedItemMesh } from "../items/voxel-item.ts";
 import type { InteriorBlueprint } from "./scene.ts";
+
+// 松塔只属于布景，不生成可拾取物。
+function rafterSquirrel(room: THREE.Group) {
+  const animal = new THREE.Group();
+  room.add(animal);
+  function part(parent: THREE.Group, build: (b: VoxelBuilder)=>void) {
+    const b = new VoxelBuilder();
+    build(b);
+    const mesh = b.toMesh();
+    parent.add(mesh);
+    return mesh;
+  }
+  const rust=0xb7491e, orange=0xdd6928, cream=0xffdfa0;
+  part(animal,b=>{
+    b.box(0,.19,0,.34,.32,.31,rust);
+    b.box(0,.18,.14,.22,.25,.06,cream);
+    for(const s of [-1,1]) b.box(s*.114,.045,.055,.12,.09,.29,orange);
+  });
+  const tail=part(animal,b=>{
+    b.box(.08,.08,0,.25,.17,.19,rust);
+    b.box(.21,.27,0,.22,.43,.23,orange);
+    b.box(.16,.49,0,.27,.16,.22,0xc45420);
+    b.box(.03,.52,0,.115,.12,.18,cream);
+  });
+  tail.position.set(.105,.07,-.09);
+  const head=part(animal,b=>{
+    b.box(0,0,0,.345,.275,.29,orange);
+    for(const s of [-1,1]){
+      b.box(s*.12,.164,0,.083,.116,.085,rust);
+      b.box(s*.12,.17,.045,.045,.07,.015,0xffac86);
+      b.box(s*.106,.015,.148,.047,.066,.026,0x291d19);
+      b.box(s*.108,.03,.163,.017,.017,.008,0xffffff);
+    }
+    b.box(0,-.071,.155,.17,.096,.07,cream);
+    b.box(0,-.044,.198,.053,.042,.026,0x46201a);
+  });
+  const paws=part(animal,b=>{
+    for(const s of [-1,1]) b.box(s*.09,0,0,.073,.084,.144,orange);
+  });
+  const cone=part(room,b=>{
+    for(let i=0;i<5;i++){
+      const w=[.115,.17,.16,.126,.08][i]!;
+      b.box(0,i*.043-.086,0,w,.045,w,i%2?0x89421e:0xbd7536);
+    }
+  });
+  let arrival=-100;
+  const clamp=(x:number)=>Math.max(0,Math.min(1,x));
+  const smooth=(x:number)=>clamp(x)**2*(3-2*clamp(x));
+  return (time:number)=>{
+    if(room.userData.homecoming){
+      room.userData.homecoming=false;
+      arrival=time;
+    }
+    const t=time%32, since=time-arrival;
+    const greet=smooth(since/.76)-smooth((since-2.2)/.76);
+    const run=smooth((t-1)/.86)-smooth((t-7)/.86);
+    const peek=smooth((t-5)/.55)-smooth((t-6.6)/.38);
+    const nibble=(smooth((t-2)/.4)-smooth((t-4.5)/.45))*Math.sin(t*19);
+    const stride=run+greet*(1-run);
+    const hop=.078*Math.abs(Math.sin(stride*Math.PI*3));
+    const x=4.13-.93*stride;
+    animal.position.set(x,2.635+hop,.35+.13*peek);
+    tail.rotation.z=.16*Math.sin(4*time)+.35*Math.sin(11*time)*Math.pow(Math.cos(time),8)-hop*4;
+    head.position.set(-.054,.416-.07*peek+.014*nibble,.065+.088*peek);
+    head.rotation.set(.49*peek+.09*nibble,-.33+.32*greet+.16*Math.sin(time*2),.11*Math.sin(time*3));
+    paws.position.set(-.043,.205+.017*nibble,.211+.083*peek);
+    const fall=clamp((t-5.35)/.64), bounce=clamp((t-5.99)/.44);
+    const drop=smooth((t-5)/.36);
+    cone.position.set(x-.043-.12*fall,.205+2.635+(.017*nibble+hop)*(1-drop)-1.81*fall**2+.16*Math.abs(Math.sin(6.28*bounce))*(1-bounce),
+      .592+.14*drop+.87*fall+.18*bounce);
+    if(t>=6.43)cone.position.x=3.037;
+    cone.rotation.z=fall*6.28;
+    cone.scale.setScalar(1-smooth((t-29)/.4)+smooth((t-30)/.4));
+    if(t>=30)cone.position.set(x-.043,2.84+hop,.592);
+  };
+}
 
 export const BESPOKE_INTERIOR_IDS = new Set<string>([
   "in_coast_light",
@@ -139,6 +215,41 @@ function attachAnimatedFireplaces(
 }
 
 /** 异步点缀少量 3D 挤出物品摆件到柜台/桌面上 */
+function seedBoxes(group: THREE.Group, v: VoxelBuilder) {
+  const loader = new THREE.TextureLoader();
+  const crops = ["parsnip", "carrot", "potato", "garlic"];
+  const inks = [0x205650, 0xbb4530, 0xd99b37, 0x64628a];
+  const materials = crops.map(id => {
+    const map = typeof document === "undefined" ? new THREE.Texture() : loader.load(apiUrl("/assets/items/" + id + ".png"));
+    map.colorSpace = THREE.SRGBColorSpace;
+    map.magFilter = THREE.NearestFilter;
+    const mat = new THREE.MeshLambertMaterial({map, alphaTest: .35});
+    mat.addEventListener("dispose", () => map.dispose());
+    return mat;
+  });
+  const face = new THREE.PlaneGeometry(.205, .205);
+  function print(x:number, y:number, z:number, crop:number) {
+    const label = new THREE.Mesh(face, materials[crop]!);
+    label.position.set(x,y,z);
+    group.add(label);
+  }
+  for (const [crop,x,y] of [[0,5.5,1.14],[1,2.83,1.14],[2,8.17,1.14],[3,4.16,.64]] as const) {
+    for (const offset of [-.4,0,.4]) {
+      const u=x+offset;
+      v.box(u,y+.156,1.77,.34,.312,.25,0xffe6b7);
+      v.box(u+.15,y+.163,1.896,.039,.252,.004,0xe9c490);
+      v.box(u-.151,y+.163,1.896,.022,.252,.004,0xfff2ce);
+      v.box(u,y+.287,1.896,.34,.027,.004,0xe5bd85);
+      v.box(u+.17,y+.15,1.705,.005,.288,.035,0xe1bd88);
+      v.box(u,y+.33,1.77,.353,.058,.266,inks[crop]!);
+      v.box(u,y+.355,1.77,.354,.013,.267,[0x42786b,0xd76b50,0xf1bb58,0x887eaa][crop]!);
+      v.box(u,y+.025,1.896,.34,.028,.012,inks[crop]!);
+      print(u,y+.166,1.899,crop);
+    }
+  }
+  for(let i=0;i<3;i++) print(8.31+i*.38,1.17,3.574,i);
+}
+
 function placeShowcaseItems(
   group: THREE.Group,
   // y 是支撑面高度。物品像素轮廓高矮不同，按实际网格底边落面。
@@ -163,6 +274,22 @@ function placeShowcaseItems(
         mesh.position.set(p.x, p.y - mesh.geometry.boundingBox!.min.y * mesh.scale.y, p.z);
         mesh.name = "interior-item:" + p.id;
         if (p.rotY !== undefined) mesh.rotation.y = p.rotY;
+        else if (["bread","garlic_baguette","salt_croissant","strawberry_tart"].includes(p.id)) {
+          const box = mesh.geometry.boundingBox!;
+          const parentRotation = new THREE.Quaternion();
+          // Match the camera plane, keeping the lowest corner on the tray.
+          mesh.onBeforeRender = (_renderer, _scene, camera) => {
+            group.getWorldQuaternion(parentRotation);
+            camera.getWorldQuaternion(mesh.quaternion);
+            mesh.quaternion.premultiply(parentRotation.invert());
+            mesh.updateMatrix();
+            const m = mesh.matrix.elements;
+            mesh.position.y = p.y - Math.min(m[1]*box.min.x,m[1]*box.max.x)
+              - Math.min(m[5]*box.min.y,m[5]*box.max.y)
+              - Math.min(m[9]*box.min.z,m[9]*box.max.z);
+            mesh.updateMatrixWorld(true);
+          };
+        }
         group.add(mesh);
       })
       .catch(() => {
@@ -204,6 +331,10 @@ function buildLighthouseShell(
     solidVb.block(clampedX - 0.42, 0, clampedZ - 0.42, 0.84, segH, 0.84, brickCol, { skipBottom: true });
     solidVb.block(clampedX - 0.48, 0, clampedZ - 0.48, 0.96, 0.45, 0.96, stoneDark, { skipBottom: true });
 
+    for (let course=1;course*.44<segH;course++) {
+      solidVb.box(clampedX,course*.44,clampedZ,.852,.022,.852,0xa79881);
+      if ((course+i)%3===0) solidVb.box(clampedX+.09,course*.44-.19,clampedZ+.425,.32,.12,.018,0xc9bda6);
+    }
     if (i % 6 === 2 && segH > 3.2) {
       const ox = clampedX - Math.cos(ang) * 0.40;
       const oz = clampedZ - Math.sin(ang) * 0.40;
@@ -229,6 +360,7 @@ function buildLighthouseShell(
     // 实心踏步与下方连续阶梯木箱体（杜绝悬浮高脚凳感）
     solidVb.block(sx, 0, sz - 0.34, 1.05, sy, 0.68, 0x764f2e, { skipBottom: true });
     solidVb.block(sx - 0.04, sy, sz - 0.36, 1.12, 0.10, 0.72, 0xa87646);
+    solidVb.box(sx+.52,sy+.09,sz+.34,1.12,.045,.065,0xd4a157);
     if (s % 2 === 0) {
       solidVb.block(sx + 0.96, sy + 0.10, sz, 0.08, 0.62, 0.08, trimWood);
     }
@@ -256,6 +388,18 @@ function buildLighthouseShell(
   // 旋转灯塔光束
   const beaconGroup = new THREE.Group();
   beaconGroup.position.set(5.3, 4.25, 1.0);
+  solidVb.box(5.3,3.93,1,.87,.18,.87,0x354757);
+  const brass = new THREE.MeshStandardMaterial({color:0xe9ae54,metalness:.32,roughness:.42});
+  const glass = new THREE.MeshStandardMaterial({color:0xffecab,emissive:0xad6f24});
+  for(let ring=-3;ring<=3;ring++){
+    const rim=new THREE.Mesh(new THREE.TorusGeometry(.37-.018*Math.abs(ring),.035,6,16),
+      Math.abs(ring)===3?brass:glass);
+    rim.rotation.x=Math.PI/2;
+    rim.position.y=ring*.078;
+    beaconGroup.add(rim);
+  }
+  for(const dx of [-.39,.39]) solidVb.box(5.3+dx,4.26,1,.046,.55,.046,0xb57f39);
+  solidVb.box(5.3,4.56,1,.86,.065,.86,0x314858);
   const lensCore = new THREE.Mesh(
     new THREE.CylinderGeometry(0.28, 0.28, 0.46, 8),
     new THREE.MeshStandardMaterial({
@@ -278,7 +422,14 @@ function buildLighthouseShell(
   });
 
   // 右下窗边黄铜望远镜 + 三脚架（增加灯塔守望人生活细节）
-  solidVb.block(12.2, 0, 7.2, 0.10, 0.95, 0.10, 0x5e4229, { skipBottom: true });
+  for(const [dx,dz] of [[-.3,.19],[.3,.19],[0,-.32]] as const){
+    const leg=new THREE.Mesh(new THREE.BoxGeometry(.075,Math.hypot(.97,dx,dz),.075),brass);
+    leg.position.set(12.25+dx/2,.485,7.19+dz/2);
+    leg.quaternion.setFromUnitVectors(new THREE.Vector3(0,1,0),new THREE.Vector3(-dx,.97,-dz).normalize());
+    group.add(leg);
+  }
+  solidVb.box(12.65,1.04,7.19,.04,.17,.17,0x27536a);
+  solidVb.box(11.95,1.04,7.19,.17,.1,.1,0x283846);
   solidVb.block(12.0, 0.95, 7.1, 0.56, 0.18, 0.18, 0xc89b44);
   solidVb.block(12.48, 0.92, 7.07, 0.16, 0.24, 0.24, 0xdfb458);
 
@@ -288,10 +439,14 @@ function buildLighthouseShell(
   solidVb.block(doorX + 1.15, 0, H, Math.max(0, W - doorX - 1.15), 0.24, 0.24, stoneDark);
   solidVb.block(doorX + 0.08, 0.005, H - 0.85, 0.84, 0.036, 0.66, 0x3a648c, { skipBottom: true });
 
-  placeShowcaseItems(group, [
-    { id: "ancient_vase", x: 7.29, y: 0.82, z: 3.60, scale: 0.48 },
-    { id: "fish_bluefin_tuna", x: 2.5, y: 0.82, z: 7.5, scale: 0.46 },
-  ]);
+  // 值班海图与压纸铜尺
+  solidVb.box(7.2,.831,3.57,.82,.022,.54,0x86b7bf);
+  for(let k=0;k<7;k++){
+    const d=.13+.055*Math.cos(k*1.3);
+    solidVb.box(6.85+k*.112,.849,3.31+d/2,.112,.016,d,0xe7cf94);
+    solidVb.box(6.88+k*.1,.852,3.65-.014*k,.04,.018,.019,0x954431);
+  }
+  solidVb.box(7.57,.865,3.57,.06,.038,.58,0xb88638);
 
   return { handledWalls: true, wallH, animCallbacks };
 }
@@ -401,9 +556,9 @@ function buildGreenhouseShell(
   });
 
   placeShowcaseItems(group, [
-    { id: "tulip", x: 6.1, y: 0.92, z: 4.4, scale: 0.52 },
-    { id: "hyacinth", x: 8.1, y: 0.92, z: 4.4, scale: 0.52 },
-    { id: "strawberry", x: 7.0, y: 0.92, z: 4.4, scale: 0.48 },
+    { id: "tulip", x: 5.9, y: 1.01, z: 4.4, scale: 0.52 },
+    { id: "hyacinth", x: 8.1, y: 1.01, z: 4.4, scale: 0.52 },
+    { id: "strawberry", x: 7.0, y: 1.01, z: 4.4, scale: 0.48 },
   ]);
 
   return { handledWalls: true, wallH, animCallbacks };
@@ -535,7 +690,7 @@ function appendTavernArchitecture(
   ]);
 }
 
-/** 5. 瓦特工坊：保留水车+联动齿轮，大幅补齐传动横轴、铜蒸汽管道、工具墙与蓝图工坊细节 */
+/** 5. 瓦特工坊：北墙传动箱与维修工作区 */
 function appendWatermillArchitecture(
   bp: InteriorBlueprint,
   solidVb: VoxelBuilder,
@@ -544,76 +699,12 @@ function appendWatermillArchitecture(
   animCallbacks: Array<(t: number) => void>,
 ): void {
   const W = bp.width;
-  const woodDark = 0x5c3e26;
-  const woodMid = 0x875c38;
-  const stoneCol = 0x7f7d76;
   const copper = 0xc27742;
   const iron = 0x4b515c;
 
-  // 1. 保留：西墙外石砌引水渠与旋转大木水车
-  solidVb.block(-2.05, -0.45, 1.4, 1.68, 0.85, 6.8, stoneCol, { skipBottom: true });
-  const waterMesh = new THREE.Mesh(
-    new THREE.BoxGeometry(1.38, 0.14, 6.6),
-    new THREE.MeshStandardMaterial({
-      color: 0x4ca4cf,
-      transparent: true,
-      opacity: 0.78,
-      roughness: 0.15,
-      metalness: 0.1,
-    }),
-  );
-  waterMesh.position.set(-1.22, 0.42, 4.8);
-  group.add(waterMesh);
-
-  const wheelGroup = new THREE.Group();
-  wheelGroup.position.set(-1.18, 1.75, 4.8);
-  const rimMat = new THREE.MeshStandardMaterial({ color: woodMid, roughness: 0.85 });
-  const ironMat = new THREE.MeshStandardMaterial({ color: iron, roughness: 0.5, metalness: 0.4 });
-  const outerRim = new THREE.Mesh(new THREE.TorusGeometry(1.45, 0.12, 8, 16), rimMat);
-  outerRim.rotation.y = Math.PI * 0.5;
-  wheelGroup.add(outerRim);
-  for (let i = 0; i < 8; i++) {
-    const ang = (i / 8) * Math.PI * 2;
-    const spoke = new THREE.Mesh(new THREE.BoxGeometry(0.14, 2.85, 0.14), rimMat);
-    spoke.rotation.x = ang;
-    wheelGroup.add(spoke);
-    const paddle = new THREE.Mesh(new THREE.BoxGeometry(0.62, 0.10, 0.34), ironMat);
-    paddle.position.set(0, Math.cos(ang) * 1.48, Math.sin(ang) * 1.48);
-    paddle.rotation.x = ang;
-    wheelGroup.add(paddle);
-  }
-  const axle = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.14, 2.6, 10), rimMat);
-  axle.rotation.z = Math.PI * 0.5;
-  axle.position.set(1.15, 0, 0);
-  wheelGroup.add(axle);
-  group.add(wheelGroup);
-
-  const buildGearMesh = (radius: number, teeth: number, col: number): THREE.Group => {
-    const g = new THREE.Group();
-    const mat = new THREE.MeshStandardMaterial({ color: col, roughness: 0.55, metalness: 0.35 });
-    const disc = new THREE.Mesh(new THREE.CylinderGeometry(radius, radius, 0.18, 14), mat);
-    disc.rotation.z = Math.PI * 0.5;
-    g.add(disc);
-    for (let k = 0; k < teeth; k++) {
-      const a = (k / teeth) * Math.PI * 2;
-      const tooth = new THREE.Mesh(new THREE.BoxGeometry(0.20, 0.22, 0.18), mat);
-      tooth.position.set(0, Math.cos(a) * (radius + 0.08), Math.sin(a) * (radius + 0.08));
-      tooth.rotation.x = a;
-      g.add(tooth);
-    }
-    return g;
-  };
-  const gearA = buildGearMesh(0.75, 10, 0xb88c46);
-  gearA.position.set(0.32, 1.75, 4.8);
-  const gearB = buildGearMesh(0.48, 8, 0x6c727d);
-  gearB.position.set(0.32, 2.75, 5.75);
-  group.add(gearA, gearB);
-
-  // 2. 重做室内机械工坊细节：北墙贯通铜质蒸汽管线 + 压力表盘 + 工具挂板 + 蓝图板
-  solidVb.block(0.02, 1.5, 4.65, 0.65, 0.22, 0.30, woodDark);
   // 沿北墙高处贯通的铜管与支架
-  solidVb.block(0.4, 2.85, 0.08, W - 1.2, 0.18, 0.18, copper);
-  for (let px = 1.5; px < W - 1; px += 3.2) {
+  solidVb.block(0.4, 2.85, 0.08, W - 6.6, 0.18, 0.18, copper);
+  for (let px = 1.5; px < W - 6; px += 3.2) {
     solidVb.block(px, 2.76, 0.02, 0.18, 0.36, 0.28, iron);
   }
   // 蒸汽压力表与红铜立柱罐（西北机械区）
@@ -622,29 +713,38 @@ function appendWatermillArchitecture(
   emissiveVb.block(0.72, 1.65, 1.28, 0.32, 0.32, 0.06, 0xfff0c2);
 
   // 北墙工具挂板（扳手/卡尺/锯子剪影）
-  solidVb.block(5.8, 1.55, 0.02, 2.6, 1.05, 0.08, 0x66482e);
+  solidVb.block(8.9, 1.55, 0.26, 2.6, 1.05, 0.08, 0x265b73);
   for (let t = 0; t < 5; t++) {
-    solidVb.block(6.1 + t * 0.48, 1.72, 0.10, 0.12, 0.68, 0.06, t % 2 === 0 ? 0x9aa4b2 : copper);
+    solidVb.box(9.26+t*.46,2.13,.39,.095,.62,.082,t%2?0xbcd4ca:copper);
+    solidVb.box(9.26+t*.46,2.36,.4,.27,.12,.095,0xd6e1d7);
   }
 
-  // 东北绘图桌上的蓝图卷轴 + 暖光工作台灯
-  solidVb.block(11.3, 0.82, 1.3, 1.9, 0.04, 1.15, 0x2f5f9e);
-  solidVb.block(11.5, 0.86, 1.48, 1.4, 0.02, 0.08, 0xd8ecff);
-  solidVb.block(11.5, 0.86, 1.82, 1.1, 0.02, 0.08, 0xd8ecff);
-  emissiveVb.block(13.3, 1.10, 1.25, 0.24, 0.22, 0.24, 0xffe494);
-
-  // 东侧角落堆叠铜锭/铁锭架
-  solidVb.block(14.0, 0, 3.8, 0.85, 1.4, 1.6, woodDark, { skipBottom: true });
-  solidVb.block(14.1, 0.55, 4.0, 0.55, 0.22, 0.45, copper);
-  solidVb.block(14.1, 0.55, 4.6, 0.55, 0.22, 0.45, 0x9ea5b0);
-  solidVb.block(14.1, 1.10, 4.2, 0.55, 0.22, 0.55, 0xe8b948);
+  // 水车在镇上东岸一侧，室内只展示北墙上的传动箱。
+  solidVb.box(3.21,1.62,.19,3.4,2.39,.29,0x26494b);
+  for(const x of [1.56,4.86]) solidVb.box(x,1.64,.36,.095,2.45,.14,copper);
+  function transmission(x:number,r:number,n:number,color:number){
+    const v=new VoxelBuilder();
+    for(let i=0;i<n*4;i++){
+      const a=i*Math.PI/(2*n), c=Math.cos(a),s=Math.sin(a);
+      v.box(c*r,s*r,0,.123,.123,.16,color);
+      if(i%4===0)v.box(c*(r+.081),s*(r+.081),0,.115,.115,.14,color);
+      if(i%n===0)for(let k=1;k<9;k++)v.box(c*r*k/9,s*r*k/9,0,.125,.125,.12,color);
+    }
+    v.box(0,0,0,.31,.31,.48,iron);
+    v.box(0,0,.26,.17,.17,.07,0xffce73);
+    const rotor=v.toMesh();
+    rotor.position.set(x,1.75,.54);
+    group.add(rotor);
+    return rotor;
+  }
+  const drive=transmission(2.64,.86,16,0xd79a4c);
+  const follower=transmission(4.1,.43,8,0xb9c6c1);
+  drive.name="mill-indoor-drive";
 
   animCallbacks.push((t) => {
-    const speed = 0.95;
-    wheelGroup.rotation.x = t * speed;
-    gearA.rotation.x = t * speed;
-    gearB.rotation.x = -t * speed * 1.25;
-    waterMesh.position.y = 0.42 + Math.sin(t * 3.5) * 0.02;
+    const speed = .52;
+    drive.rotation.z=t*speed;
+    follower.rotation.z=Math.PI/8-2*t*speed;
   });
 
   placeShowcaseItems(group, [
@@ -656,7 +756,7 @@ function appendWatermillArchitecture(
 
 /** 6. 农舍：外凸石烟囱 + 厨房吊架铜锅 + 独立卧室壁画与台灯（无外缘绿块、无遮镜头门廊） */
 function appendFarmhouseArchitecture(
-  _bp: InteriorBlueprint,
+  bp: InteriorBlueprint,
   solidVb: VoxelBuilder,
   emissiveVb: VoxelBuilder,
   group: THREE.Group,
@@ -675,7 +775,8 @@ function appendFarmhouseArchitecture(
   solidVb.block(3.6, 1.77, 0.08, 0.26, 0.28, 0.24, 0xebe3d2);
   solidVb.block(4.2, 1.77, 0.08, 0.30, 0.22, 0.24, 0x5c8c58);
 
-  // 独立东北卧室床头小木柜、暖光床头灯与墙面风景挂画
+  // 扩建后的床头柜和双床由 gallery.ts 布置。
+  if (!bp.furniture.some(f => f.type === "fireplace")) {
   solidVb.block(12.15, 0, 1.05, 0.70, 0.58, 0.65, oakDark, { skipBottom: true });
   solidVb.block(12.38, 0.58, 1.28, 0.22, 0.24, 0.22, 0xb88b48);
   emissiveVb.block(12.34, 0.82, 1.24, 0.30, 0.24, 0.30, 0xffe494);
@@ -683,6 +784,7 @@ function appendFarmhouseArchitecture(
   solidVb.block(11.4, 1.65, 0.02, 1.8, 1.10, 0.08, oakDark);
   solidVb.block(11.52, 1.77, 0.08, 1.56, 0.86, 0.05, 0x7cb0d8);
   solidVb.block(11.52, 1.77, 0.10, 1.56, 0.36, 0.04, 0x6ca358);
+  }
 
   placeShowcaseItems(group, [
     { id: "hearty_feast", x: 3.5, y: 0.82, z: 6.50, scale: 0.56 },
@@ -731,10 +833,24 @@ export function buildBespokeShell(
       solidVb.block(11.6, 1.55, 0.02, 2.6, 1.05, 0.08, 0x2d3330);
       solidVb.block(11.75, 2.20, 0.10, 1.8, 0.08, 0.03, 0xf2e2b6);
       solidVb.block(11.75, 1.92, 0.10, 1.4, 0.08, 0.03, 0xf2e2b6);
+      for (const x of [1.68,2.5,3.32]) {
+        for (const [y,z] of [[1.091,5.63],[.891,6.37]] as const) {
+          solidVb.box(x,y+.001,z,.42,.002,.125,0xc79660);
+          solidVb.box(x,y+.003,z,.30,.003,.19,0xc79660);
+          solidVb.box(x,y+.005,z,.29,.002,.087,0x925835);
+        }
+      }
+      seedBoxes(group, solidVb);
       placeShowcaseItems(group, [
-        { id: "bread", x: 6.2, y: 0.96, z: 3.45, scale: 0.48 },
-        { id: "salt_croissant", x: 7.5, y: 0.96, z: 3.45, scale: 0.46 },
-        { id: "strawberry_tart", x: 13.0, y: 0.865, z: 4.1, scale: 0.50 },
+        { id: "bread", x: 6.2, y: 1.017, z: 3.45, scale: 0.48 },
+        { id: "salt_croissant", x: 7.5, y: 1.017, z: 3.45, scale: 0.46 },
+        { id: "bread", x: 1.68, y: 1.091, z: 5.63, scale: .57 },
+        { id: "garlic_baguette", x: 2.5, y: 1.091, z: 5.63, scale: .62 },
+        { id: "bread", x: 3.32, y: 1.091, z: 5.63, scale: .57 },
+        { id: "salt_croissant", x: 1.68, y: .891, z: 6.37, scale: .54 },
+        { id: "strawberry_tart", x: 2.5, y: .891, z: 6.37, scale: .56 },
+        { id: "salt_croissant", x: 3.32, y: .891, z: 6.37, scale: .54 },
+        { id: "strawberry_tart", x: 13.0, y: 0.865, z: 4.25, scale: 0.50 },
       ]);
       return { handledWalls: false, wallH: 3.5, animCallbacks };
     case "in_shop_flower":
@@ -758,9 +874,17 @@ export function buildBespokeShell(
       // 白石铁艺：外凸锻炉大烟囱 + 北墙兵器挂架 + 柜台矿锭展示
       solidVb.block(1.8, 0, -1.25, 4.4, 3.8, 0.92, 0x6f6c66, { skipBottom: true });
       solidVb.block(2.6, 3.8, -1.16, 2.8, 1.25, 0.78, 0x5d5a55);
-      solidVb.block(8.2, 1.65, 0.02, 2.6, 1.0, 0.08, 0x573b24);
+      solidVb.block(7.65, 1.25, .29, 3.77, 1.88, .13, 0x573b24);
+      for(const h of [1.34,2.43,3.04])solidVb.box(9.54,h,.44,3.9,.11,.14,0x342624);
       for (let i = 0; i < 4; i++) {
-        solidVb.block(8.55 + i * 0.58, 1.78, 0.10, 0.14, 0.74, 0.06, i % 2 === 0 ? 0xa3acb8 : 0xd48b48);
+        const x=8.24+i*.86;
+        solidVb.box(x,2.11,.55,.102,1.41,.09,0xb47444);
+        if(i%2)solidVb.box(x+.08,2.65,.56,.51,.29,.13,0x949fa6);
+        else {
+          solidVb.box(x,1.94,.56,.19,.93,.1,0xc4d1d6);
+          solidVb.box(x,2.42,.57,.58,.12,.12,0xe6a14e);
+          solidVb.box(x,2.8,.56,.17,.15,.13,0xe6a14e);
+        }
       }
       placeShowcaseItems(group, [
         { id: "gold_bar", x: 9.0, y: 0.96, z: 3.45, scale: 0.48 },
@@ -769,9 +893,13 @@ export function buildBespokeShell(
       return { handledWalls: false, wallH: 3.8, animCallbacks };
     case "in_shop_carpenter":
       // 木木木匠铺：北墙木工工具挂板 + 柜台展示原木与红砖
-      solidVb.block(7.2, 1.55, 0.02, 2.8, 1.05, 0.08, 0x765031);
+      solidVb.block(6.56, 1.33, .28, 3.93, 1.54, .13, 0x76482a);
+      for(const h of [1.38,2.82]) solidVb.box(8.52,h,.42,4.04,.13,.13,0xb88549);
       for (let i = 0; i < 5; i++) {
-        solidVb.block(7.45 + i * 0.50, 1.72, 0.10, 0.14, 0.68, 0.06, 0x8e95a0);
+        const x=7.06+i*.73;
+        solidVb.box(x,2.07,.48,.12,.96,.1,0xefbc6e);
+        solidVb.box(x,i%2?1.8:2.39,.52,i%2?.25:.53,i%2?.49:.24,.13,0x9ca9ac);
+        solidVb.box(x,2.61,.5,.16,.1,.16,0x432c21);
       }
       placeShowcaseItems(group, [
         { id: "wood", x: 11.2, y: 0.96, z: 4.45, scale: 0.48 },
@@ -791,21 +919,39 @@ export function buildBespokeShell(
       solidVb.block(8.5, 1.85, 0.02, 1.0, 1.0, 0.08, 0x6b4728);
       return { handledWalls: false, wallH: 3.5, animCallbacks };
     case "in_beach_hut":
-      // 海滩渔夫小屋：墙面渔网木架 + 桌上海产 3D 展示
+      // 海滩渔夫小屋：网架、海图与钓竿
       solidVb.block(1.2, 1.55, 0.02, 2.4, 1.1, 0.08, 0x8d6e4c);
-      placeShowcaseItems(group, [
-        { id: "bait_sea_lure", x: 5.8, y: 0.79, z: 3.9, scale: 0.46 },
-        { id: "dried_fish", x: 7.0, y: 0.79, z: 3.9, scale: 0.46 },
-      ]);
+      // Framed soundings chart above Finn's table.
+      solidVb.box(5.46,2,.16,3.04,1.82,.14,0x67412a);
+      solidVb.box(5.46,2,.24,2.86,1.66,.04,0xf1d598);
+      solidVb.box(5.46,2,.27,2.66,1.49,.03,0x50959b);
+      for(const [j,h] of [11,10,8,8,7,4,3,3,2,1].entries()){
+        const x=4.2+j*.132;
+        solidVb.box(x,2.74-h*.06,.29,.135,h*.12,.025,0x9bd3bd);
+        solidVb.box(x,2.74-h*.057,.31,.134,h*.114,.022,0xe2c384);
+      }
+      for(let i=0;i<11;i++){
+        const pin=i===0||i===10;
+        solidVb.box(4.76+i*.16,1.56+.048*i+.14*Math.cos(i*.73),.34,pin?.12:.07,pin?.12:.05,.035,pin?0xca4537:0xffefc5);
+      }
+      solidVb.box(6.4,2.43,.32,.29,.05,.03,0xf9e2ae);
+      solidVb.box(6.4,2.43,.34,.05,.36,.03,0xffedc9);
+      solidVb.box(6.4,2.56,.36,.08,.14,.03,0xc14732);
+      for(const x of [9.58,9.92,10.26]){
+        const h=2.7-(x-9.58)*.64;
+        solidVb.box(x,h/2,.23,.055,h,.06,0x364456);
+        solidVb.box(x,.63,.23,.093,.91,.1,0xa1653c);
+        solidVb.box(x+.076,.89,.3,.18,.18,.12,0xc9974c);
+        solidVb.box(x,h-.18,.24,.071,.24,.08,0xffe5ae);
+        solidVb.box(x,h-.08,.24,.074,.1,.09,0xe05538);
+      }
+      for(const y of [.45,1.56])solidVb.box(9.92,y,.34,1.15,.11,.15,0x80502d);
       return { handledWalls: false, wallH: 3.2, animCallbacks };
     case "in_forest_cabin":
+      animCallbacks.push(rafterSquirrel(group));
       // 森林巡林员木屋：外凸石烟囱 + 桌上野蘑菇与蕨菜 3D 展示
       solidVb.block(4.8, 0, -1.15, 3.4, 3.5, 0.85, 0x7c7870, { skipBottom: true });
       solidVb.block(5.4, 3.5, -1.08, 2.2, 1.0, 0.72, 0x6b6760);
-      placeShowcaseItems(group, [
-        { id: "wild_mushroom", x: 5.8, y: 0.79, z: 4.9, scale: 0.46 },
-        { id: "wild_fern", x: 7.0, y: 0.79, z: 4.9, scale: 0.46 },
-      ]);
       return { handledWalls: false, wallH: 3.4, animCallbacks };
     default:
       return { handledWalls: false, wallH: 3.2, animCallbacks };

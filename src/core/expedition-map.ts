@@ -1,4 +1,5 @@
 import {findPath} from "./navigation.ts";
+import {shoreVein} from "./copper-track.ts";
 import type {Point,Track} from "./copper-track.ts";
 export type Field={room:Chamber;exits:Passage[];act?:"根窟"|"树心"|"树冠"};
 export type RoomState={
@@ -15,13 +16,24 @@ export function itinerary(map:District,id:string,bot:string,start:number,end:num
   const room=map.rooms.find(r=>r.id===id)!;
   const path=dest&&dest!==id?traverse(map,id,dest):undefined;
   const lane=(Number(bot.split("_").at(-1))||1)%4;
-  const anchor=(p:Point,k?:number)=>k===undefined?{x:p.x+lane-.5,z:p.z+.5}:{x:p.x-3.25+k*1.5,z:p.z-1.65};
+  const anchor=(p:Chamber,k?:number)=>{
+    if(p.id==="ford")return {x:p.x-Math.round(4.5*p.rx/7),z:p.z+(lane-1.5)*.72};
+    if(k===undefined)return {x:p.x+lane-.5,z:p.z+.5};
+    if(id==="chimney"){
+      const v=shoreVein(k);
+      return {x:p.x+v.stand,z:p.z+v.z};
+    }
+    return {x:p.x-3.25+k*1.5,z:p.z-1.65};
+  };
   const from=anchor(room,previous);
-  const to=path?anchor(path.at(-1)!):node!==undefined?anchor(room,node):from;
-  const via=path?[{x:from.x,z:room.z},...path,{x:to.x,z:path.at(-1)!.z}]:
+  const to=path?anchor(map.rooms.find(r=>r.id===dest)!):node!==undefined?anchor(room,node):from;
+  // The map edge includes the bridge centre; only a crossing visits it.
+  const route=id==="ford"&&dest!=="west"?path?.slice(1):dest==="ford"&&id!=="west"?path?.slice(0,-1):path;
+  const via=path&&route?[{x:from.x,z:room.z},...route,{x:to.x,z:path.at(-1)!.z}]:
     node!==undefined&&previous!==node?[{x:from.x,z:room.z},{x:to.x,z:room.z}]:[];
   const landing=path&&dest?field(map,dest,new Set([id,dest])):undefined;
-  return {from,to,start,end,via,work:node!==undefined,facing:to.z<room.z&&!path?2.04:0,...landing?{landing}:{}};
+  const facing=id==="chimney"&&!path&&node!==undefined?shoreVein(node).yaw:to.z<room.z&&!path?2.04:0;
+  return {from,to,start,end,via,work:node!==undefined,facing,...landing?{landing}:{}};
 }
 
 export type Chamber=Point & {id:string;rx:number;rz:number;variant:number};
@@ -60,12 +72,30 @@ export function district(seed:number,cycle:number,root:string,branches:Branch[])
     id,x:13+i*24+draw(5),z:11+9*(rows-row.length)+j*18+draw(4),
     rx:6+draw(3),rz:4+draw(2),variant:draw(6)
   })));
-  const width=layers.length*24+9,height=rows*18+9;
+  const bay=root==="vent"?rooms.find(r=>r.id==="chimney"):undefined;
+  // Route to a south gate first. No pathfinder cell can enter the water.
+  if(bay){
+    for(const r of rooms)r.z+=12;
+    bay.z=0;
+    bay.rx=4;
+    bay.rz=2;
+  }
+  const width=layers.length*24+9,height=rows*18+9+(bay?12:0);
   const byId=new Map(rooms.map(r=>[r.id,r]));
   const paths:Passage[]=[];
   for(const {id,links,extra=[]} of branches)for(const link of [...links,...extra]){
     if(!byId.has(link)||paths.some(p=>p.a===link&&p.b===id||p.a===id&&p.b===link))continue;
     paths.push(connect(rooms,width,height,id,link));
+  }
+  if(bay){
+    for(const r of rooms)r.z+=48;
+    bay.z=35;
+    bay.rz=10;
+    for(const edge of paths){
+      for(const p of edge.path)p.z+=48;
+      if(edge.a===bay.id)edge.path.unshift({x:bay.x,z:bay.z});
+      if(edge.b===bay.id)edge.path.push({x:bay.x,z:bay.z});
+    }
   }
   const result:District={version:1,rooms,paths};
   if(cache.size>=24)cache.delete(cache.keys().next().value!);
@@ -81,16 +111,29 @@ function connect(rooms:Chamber[],width:number,height:number,a:string,b:string):P
     for(let z=r.z-r.rz-1;z<=r.z+r.rz+1;z++)
       for(let x=r.x-r.rx-1;x<=r.x+r.rx+1;x++)blocked.add(z*width+x);
   }
+  const ford=rooms.find(r=>r.id==="ford"&&(a===r.id||b===r.id));
+  const side=a==="west"||b==="west"?1:-1;
+  if(ford){
+    for(let z=ford.z-ford.rz;z<=ford.z+ford.rz;z++)
+      for(let dx=-ford.rx;dx<=ford.rx;dx++)
+        if(dx*side<3*ford.rx/7)blocked.add(z*width+ford.x+dx);
+  }
   const cell=(id:string)=>{
     const r=rooms.find(r=>r.id===id)!;
-    return {x:r.x,y:r.z};
+    return {x:r===ford?r.x+side*Math.round(4.5*r.rx/7):r.x,y:r.z};
   };
   const path=findPath({width,height,blocked},cell(a),cell(b));
   if(!path)throw Error("通道不可达："+a+" → "+b);
-  return {a,b,path:path.filter((p,i)=>{
+  const points=path.filter((p,i)=>{
     const prev=path[i-1],next=path[i+1];
     return !prev||!next||(prev.x!==next.x&&prev.y!==next.y);
-  }).map(({x,y})=>({x,z:y}))};
+  }).map(({x,y})=>({x,z:y}));
+  if(ford){
+    const center={x:ford.x,z:ford.z};
+    if(a===ford.id)points.unshift(center);
+    else points.push(center);
+  }
+  return {a,b,path:points};
 }
 
 export function traverse(map:District,a:string,b:string){

@@ -357,6 +357,16 @@ export const RANCH_CATALOG: readonly RanchCatalogEntry[] = [
   },
 ];
 
+export function hayBasePriceForDay(day: number): number {
+  if (day <= 28) return 6;
+  if (day <= 56) return 8;
+  return 10;
+}
+
+export function ranchCatalogBasePrice(entry: Pick<RanchCatalogEntry, "id" | "basePrice">, day: number): number {
+  return entry.id === "hay" ? hayBasePriceForDay(day) : entry.basePrice;
+}
+
 export function ranchUnitPrice(basePrice: number, marnieFriendship: number): number {
   if (marnieFriendship >= RANCH_PRICE_DISCOUNT_FRIENDSHIP) return Math.round(basePrice * 0.9);
   if (marnieFriendship >= 40) return Math.round(basePrice * 0.95);

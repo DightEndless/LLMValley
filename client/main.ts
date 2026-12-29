@@ -269,7 +269,7 @@ interface ApiState extends WorldRenderSnapshot {
   meteor?:{day:number;time:number};
   mineRooms?:import("./modules/mine/scene.ts").MineRoom[];
   dreamRooms?:import("./modules/mine/scene.ts").MineRoom[];
-  dreamBattles?:import("../src/core/tree-dream.ts").DreamBattle[];
+  dreamBattles?:(import("../src/core/tree-dream.ts").DreamBattle & {enemyName?:string})[];
   callAllowance?: number | null;
   chatMode?: LlmMode;
   externalResidents?: string[];
@@ -2050,13 +2050,13 @@ function bootstrap(): void {
   function renderUsageBar(): void {
     if (!elTraceUsageBar) return;
     if (!usageTotals || usageTotals.calls === 0) {
-      elTraceUsageBar.textContent = "Token 用量：暂无模型调用记录";
+      elTraceUsageBar.textContent = "Token 用量：尚未收到统计，外部驱动不计入";
       return;
     }
     const { calls, promptTokens, completionTokens, cachedPromptTokens } = usageTotals;
     const hitPct = promptTokens > 0 ? ((cachedPromptTokens / promptTokens) * 100).toFixed(1) : "0.0";
     elTraceUsageBar.textContent =
-      `调用 ${calls} 次 · 输入 ${formatCompactTokens(promptTokens)}（缓存命中 ${formatCompactTokens(cachedPromptTokens)} / ${hitPct}%）· 输出 ${formatCompactTokens(completionTokens)}`;
+      `已回报 ${calls} 次 · 输入 ${formatCompactTokens(promptTokens)}（缓存命中 ${formatCompactTokens(cachedPromptTokens)} / ${hitPct}%）· 输出 ${formatCompactTokens(completionTokens)}`;
   }
 
   function resolvedCommBotId(): string | undefined {
@@ -3791,7 +3791,7 @@ function bootstrap(): void {
     const activeBot = getActiveBot();
     const activeThinking = Boolean(thinking && activeBot && thinkingBots?.includes(activeBot.id));
     if (activeBot) {
-      elBotActivity.textContent = activeThinking ? "🧠 思考决策中…" : activeBot.activity || "空闲漫步";
+      elBotActivity.textContent = activeThinking ? "🧠 思考决策中…" : expeditionStatus(activeBot.id)?.activity || activeBot.activity || "空闲漫步";
     }
     elBotActivity.classList.toggle("thinking", activeThinking);
     if (watchingMorningLoad && latestState?.started && latestState.time % 1440 !== 360) watchingMorningLoad = false;
@@ -4010,14 +4010,15 @@ function bootstrap(): void {
       }
       // 人设留白友好：有名字显示名字，否则显示默认标签
       elBotName.textContent = bot.name?.trim() || "农场居民";
-      const locTag = isInteriorMapId(bot.map)
+      const exploring=expeditionStatus(bot.id);
+      const locTag = exploring ? exploring.place : isInteriorMapId(bot.map)
         ? `🚪 ${formatMapLabel(bot.map)}`
         : bot.housing === "cottage"
           ? "🏡 独居小屋"
           : "🏠 农场农舍";
       elBotHousing.innerHTML = `<img class="ui-ico ui-ico-xs" src="/assets/ui/housing.png" alt="" /><span>${escapeHtml(locTag.replace(/^[^\u4e00-\u9fa5]+/, "").trim() || locTag)}</span>`;
       if (!(thinking && thinkingBots.includes(bot.id))) {
-        elBotActivity.textContent = bot.activity || "空闲漫步";
+        elBotActivity.textContent = exploring?.activity || bot.activity || "空闲漫步";
       }
       elBarEnergy.style.width = `${Math.max(0, Math.min(100, bot.energy))}%`;
       elBarHunger.style.width = `${Math.max(0, Math.min(100, bot.hunger))}%`;
@@ -4087,7 +4088,28 @@ function bootstrap(): void {
   let seenMineSlot = "";
   let mineNotifyPending: { botId: string; botName: string; report: ApiMineCombatReport; appearance: unknown; live?: boolean } | null = null;
   let liveMineBotId: string | null = null;
+  function expeditionStatus(id:string){
+    const dream=latestState?.dreamRooms?.find(r=>r.people.some(p=>p.id===id));
+    const room=dream??latestState?.mineRooms?.find(r=>r.people.some(p=>p.id===id));
+    const person=room?.people.find(p=>p.id===id);
+    if(!room||!person)return;
+    const moving=person.journey?.landing;
+    return {place:(dream?"世界树":"矿洞")+" · "+room.name,
+      activity:person.preview?"正在决策":moving?"行进中":dream?"梦境探索":person.label||"井下探索"};
+  }
   let watchMine:{bot?:string;site?:string}|undefined;
+  const panels=document.createElement("button");
+  panels.type="button";
+  panels.id="expedition-panels";
+  panels.className="hud-btn";
+  function setPanels(open:boolean){
+    document.body.classList.toggle("expedition-panels-open",open);
+    panels.setAttribute("aria-expanded",String(open));
+    panels.textContent=open?"收起面板":"展开面板";
+  }
+  panels.onclick=()=>setPanels(!document.body.classList.contains("expedition-panels-open"));
+  document.getElementById("btn-speed-toggle")?.after(panels);
+  setPanels(false);
   let watchedReports=new Map<string,number>();
   let dreamSeq:number|undefined;
   let withdrawing=0;
@@ -4129,7 +4151,35 @@ function bootstrap(): void {
     journeyTimer=window.setTimeout(step,ms/mineSpeedMul);
   }
   let journeyClock:{at:number;duration:number;start:number;end:number}|undefined;
+  const vitals=document.createElement("div");
+  vitals.className="encounter-vitals";
+  elMineHudStep?.parentElement?.after(vitals);
+  let showContact:(()=>void)|undefined;
+  function watchFight(state:ApiState,members:{botId:string;hpBefore:number;totalHpLost:number}[],rounds=0){
+    const seconds=renderer.mineScene.paceLiveEncounter(rounds);
+    if(!seconds)return;
+    const changes=members.map(m=>{
+      const row=document.createElement("div"),label=document.createElement("span");
+      const track=document.createElement("span"),fill=document.createElement("i"),value=document.createElement("b");
+      label.textContent=state.bots.find(b=>b.id===m.botId)?.name??m.botId;
+      track.append(fill);
+      const hp=Math.max(0,m.hpBefore-m.totalHpLost);
+      const paint=(n:number)=>{fill.style.width=Math.min(100,n)+"%";value.textContent=n+" HP";};
+      paint(m.hpBefore);
+      row.append(label,track,value);
+      return {row,hit:()=>{
+        paint(hp);
+        value.textContent+=m.totalHpLost?"  −"+m.totalHpLost:"  无伤";
+        row.classList.toggle("hurt",m.totalHpLost>0);
+      }};
+    });
+    vitals.replaceChildren(...changes.map(c=>c.row));
+    showContact=()=>changes.forEach(c=>c.hit());
+    return seconds;
+  }
   function stopWatching(){
+    vitals.replaceChildren();
+    showContact=undefined;
     renderer.mineScene.setSpeedMul(1);
     dreamReplay=false;
     renderer.mineScene.resumeCamera();
@@ -4146,13 +4196,14 @@ function bootstrap(): void {
     watchedReports.clear();
     dreamSeq=undefined;
     watchMine=undefined;
-    document.body.classList.remove("watching-expedition");
+    document.body.classList.remove("watching-expedition","live-expedition","dream-clash");
+    setPanels(false);
     atlas.hidden=true;
     for(const el of [elBtnMineReplay,elBtnMineSpeed,elMineHudProgress?.parentElement,elMineHudHpText?.parentElement])if(el)el.style.display="";
   }
   function syncMineRoom(state:ApiState){
     if(!watchMine)return;
-    document.body.classList.add("watching-expedition");
+    document.body.classList.add("watching-expedition","live-expedition");
     if(withdrawing)return;
     insight.hidden=true;
     const dreaming=watchMine.site?.startsWith("dream:")??state.dreamRooms?.some(r=>r.people.some(p=>p.id===watchMine?.bot));
@@ -4174,8 +4225,10 @@ function bootstrap(): void {
         }else renderer.mineScene.observe({site:cue.site,name:cue.name,act:cue.act,zone:"dream",links:[],
           stage:0,unknown:0,remaining:0,capacity:0,trapped:false,cleared:cue.won,people:[...people,...spectators]},state.bots,watchMine.bot);
         renderer.mineScene.surround(cue.enemy,cue.members,cue.won);
+        const duration=watchFight(state,cue.members)??5.1;
         watchMine.site=cue.site;
         const others=rooms.flatMap(r=>r.people).filter(p=>p.id!==watchMine?.bot);
+        const wasOpen=atlas.open;
         delete atlas.dataset.content;
         atlas.open=false;
         atlas.hidden=!others.length;
@@ -4183,13 +4236,21 @@ function bootstrap(): void {
           const label=state.bots.find(b=>b.id===p.id)?.name??p.id;
           return '<button class="hud-btn" data-follow="'+escapeHtml(p.id)+'">跟随 '+escapeHtml(label)+'</button>';
         }).join("");
-        if(elMineHudTitle)elMineHudTitle.textContent="年轮之梦 · "+cue.name;
-        if(elMineHudStep)elMineHudStep.textContent=people.map(m=>state.bots.find(b=>b.id===m.id)?.name??m.id).join("、");
-        if(elMineHudDetail)elMineHudDetail.textContent=people.map(m=>m.weapon).join(" · ");
+        document.body.classList.add("dream-clash");
+        const enemyName=cue.enemyName??"未知生物";
+        const fighter=(id:string)=>state.bots.find(b=>b.id===id)?.name??id;
+        if(elMineHudTitle)elMineHudTitle.textContent=cue.name+" · 遭遇"+enemyName;
+        if(elMineHudZone)elMineHudZone.textContent="交战中";
+        if(elMineHudStep)elMineHudStep.textContent=people.map(m=>fighter(m.id)+" · "+m.weapon).join("　");
+        if(elMineHudDetail)elMineHudDetail.textContent="";
         withdrawing=window.setTimeout(()=>{
           withdrawing=0;
+          document.body.classList.remove("dream-clash");
+          atlas.open=wasOpen;
+          showToast((cue.won?"击败":"未能击败")+enemyName+"　"+cue.members.map(m=>
+            fighter(m.botId)+(m.fainted?" 倒下":m.totalHpLost?" −"+m.totalHpLost+" HP":" 无伤")).join(" · "));
           if(latestState&&watchMine)syncMineRoom(latestState);
-        },5200);
+        },duration*1000+100);
         return;
       }
     }
@@ -4213,10 +4274,11 @@ function bootstrap(): void {
         else renderer.mineScene.observe(battleRoom,state.bots,fresh.id);
         const enemy=report.encounters[0]!.id;
         if(report.partyMembers||report.encounters[0]!.isBoss||report.leviathan)renderer.mineScene.surround(enemy,party,report.victory);
-        else renderer.mineScene.incident(fresh.id,enemy,"lose");
+        else renderer.mineScene.incident(fresh.id,enemy,"lose",undefined,report.totalHpLost);
+        const duration=watchFight(state,party,report.encounters[0]?.rounds)??5.1;
         if(elMineHudDetail)elMineHudDetail.textContent=report.summary;
         if(elMineHudTitle)elMineHudTitle.textContent=report.floorName+" · 负伤撤离";
-        withdrawing=window.setTimeout(()=>{stopWatching();switchViewMode(lastNonMineView||"farm")},5100);
+        withdrawing=window.setTimeout(()=>{stopWatching();switchViewMode(lastNonMineView||"farm")},duration*1000+100);
         return;
       }
     }
@@ -4286,7 +4348,8 @@ function bootstrap(): void {
       if(mp.partyMembers||enemy.isBoss||mp.leviathan){
         renderer.mineScene.surround(enemy.id,mp.partyMembers??[{botId:fresh.id,totalHpLost:mp.totalHpLost}],mp.victory);
         if(absent.length&&!room.field)renderer.mineScene.observe(room,state.bots,watchMine.bot);
-      }else if(room.people.some(p=>p.id===fresh.id))renderer.mineScene.incident(fresh.id,enemy.id,mp.victory?"win":helper?"save":"revive",helper);
+      }else if(room.people.some(p=>p.id===fresh.id))renderer.mineScene.incident(fresh.id,enemy.id,mp.victory?"win":helper?"save":"revive",helper,mp.totalHpLost);
+      watchFight(state,mp.partyMembers??[{botId:fresh.id,hpBefore:mp.hpBefore,totalHpLost:mp.totalHpLost}],enemy.rounds);
     }
     const name=(id:string)=>escapeHtml(state.bots.find(b=>b.id===id)?.name??id);
     const positions:Record<string,number[]>={station:[34,24],fork:[125,24],copper:[222,24],camp:[222,73],bend:[222,122],ford:[125,73],west:[125,122],nest:[34,122],pool:[34,173],cart:[125,173],moss:[222,173],post:[34,220],wind:[125,220]};
@@ -4324,8 +4387,9 @@ function bootstrap(): void {
     if(elMineHudStep)elMineHudStep.textContent=room.people.map(p=>(state.bots.find(b=>b.id===p.id)?.name??p.id)+" "+p.hp+" HP").join(" · ")||"无人";
     if(elMineHudDetail){
       if(dreaming)elMineHudDetail.innerHTML=room.people.map(p=>{
-        const [name,...rest]=p.label.split(" · ");
-        return escapeHtml(name??"")+"　"+dreamMarkup(rest.join("  ").replaceAll("、",""),true);
+        const [resident, ...rest]=p.label.split(" · ");
+        if(!rest.length)return escapeHtml(resident??"");
+        return (room.people.length>1?name(p.id)+"　":"")+dreamMarkup(rest.join("  ").replaceAll("、",""),true);
       }).join("<br>");
       else {
         const person=room.people.find(p=>p.id===watchMine?.bot);
@@ -4342,6 +4406,15 @@ function bootstrap(): void {
           (room.capacity?" · 余矿 "+room.remaining:""):room.people.map(p=>p.label).join(" · ");
       }
     }
+    const walker=room.people.find(p=>p.id===watchMine?.bot);
+    const dest=walker?.journey?.landing?.room.id;
+    if(dest&&walker&&dest!==room.site&&!walker.journey?.lift){
+      const target=rooms.find(r=>r.site===dest)?.name??(dreaming?dest.split(":").at(-1):undefined);
+      if(elMineHudTitle)elMineHudTitle.textContent=room.name+" → "+(target||"未探索区域");
+      if(elMineHudZone)elMineHudZone.textContent="行进中";
+      if(!dreaming&&elMineHudStep)elMineHudStep.textContent=(state.bots.find(b=>b.id===walker.id)?.name??walker.id)+" · "+walker.hp+" HP";
+      if(!dreaming&&elMineHudDetail)elMineHudDetail.textContent=walker.label==="待命"?"":walker.label;
+    }else if(preview&&elMineHudZone)elMineHudZone.textContent=decisionPhase;
   }
   atlas.onclick=e=>{
     const t=(e.target as Element).closest<HTMLElement>("[data-site],[data-follow]");
@@ -9471,6 +9544,11 @@ function bootstrap(): void {
       renderer.syncState(latestState, smoothTime);
       renderer.mineScene.worldMinute=journeyClock?journeyClock.start+(journeyClock.end-journeyClock.start)*
         Math.min(1,(performance.now()-journeyClock.at)/journeyClock.duration):smoothTime;
+      if(vitals.childElementCount){
+        const contact=renderer.mineScene.liveContact;
+        if(contact===undefined){vitals.replaceChildren();showContact=undefined;}
+        else if(contact&&showContact){showContact();showContact=undefined;}
+      }
       if(!insight.hidden){
         const label="探险实况 · "+decisionPhase+" "+Math.max(0,Math.floor((Date.now()-decisionStart)/1000))+" 秒";
         if(heading.textContent!==label)heading.textContent=label;

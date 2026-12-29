@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { buildContext } from "../agent/context.ts";
+import { socialFacts } from "../core/resident-social.ts";
 import { TOOL_SCHEMAS } from "../agent/tool-schemas.ts";
 import { executeTool } from "../agent/tools.ts";
 import { EXPANDED_CHEST_CAPACITY, chestCapacity } from "../core/inventory.ts";
@@ -20,6 +21,78 @@ const options: WorldOptions = {
 
 const freshWorld = () => new GameWorld(makeWorld({ botPersona: persona }), options);
 const ctxOf = (world: GameWorld) => ({ world, bot: world.bots.get("bot_1")!, plan: new ActionPlan(world.time, 240) });
+
+test("香煎鲜鱼：不能默默忽略指定料，自动选料须能在完成后核对", async () => {
+  const world = freshWorld();
+  const ctx = ctxOf(world);
+  const {bot,plan} = ctx;
+  bot.position = {map:"house",x:3,y:2};
+  bot.bag = [{id:"fish_silverside",name:"银汉鱼",kind:"fish",count:1},
+    {id:"fish_sea_bream",name:"海鲷",kind:"fish",count:2}];
+  world.farm.pantry = {salt:10,sugar:10,vinegar:0,oil:{"0":10},soy_sauce:{}};
+  const args = {action:"cook",item:"香煎鲜鱼"};
+  const before = structuredClone([bot.bag,world.farm.pantry]);
+  for (const extra of [{ingredient:"海鲷"},{ingredients:["鲫鱼"]},{target:"海鲷"}]) {
+    assert.equal(executeTool(ctx,"craft",{...args,...extra}).ok,false);
+    assert.deepEqual([bot.bag,world.farm.pantry],before);
+    assert.equal(plan.actions.length,0);
+  }
+  const result = executeTool(ctx,"craft",args);
+  assert.ok(result.ok,String(result.error));
+  assert.match(String(result.消耗),/银汉鱼×1/);
+  assert.equal(bot.bag.find(i=>i.id==="fish_sea_bream")?.count,2);
+  const action = plan.actions.at(-1)!;
+  assert.deepEqual(socialFacts(world,bot,"银汉鱼").本人已完成,[]);
+  world.queue = [];
+  world.schedule({type:"action_done",bot:bot.id,at:action.until,action});
+  assert.ok(await world.step());
+  assert.equal(world.time,action.until);
+  assert.match(buildContext(bot,world),/银汉鱼×1/);
+  assert.equal(socialFacts(world,bot,"银汉鱼").本人已完成.length,1);
+});
+
+test("香煎鲜鱼：可选指定鱼种，缺货或不符配方拒绝且不偷偷换鱼，批量扣料与回执一致", async () => {
+  const world = freshWorld();
+  const ctx = ctxOf(world);
+  const { bot, plan } = ctx;
+  bot.position = { map: "house", x: 3, y: 2 };
+  bot.bag = [
+    { id: "fish_silverside", name: "银汉鱼", kind: "fish", count: 1 },
+    { id: "fish_sea_bream", name: "海鲷", kind: "fish", count: 2 },
+    { id: "egg", name: "农场鸡蛋", kind: "crop", count: 2 },
+  ];
+  world.farm.pantry = { salt: 10, sugar: 10, vinegar: 0, oil: { "0": 10 }, soy_sauce: {} };
+
+  // 指定背包里没有的鱼、无效鱼名、或非鲜鱼配方均直接失败，不扣任何材料
+  const beforeInvalid = structuredClone([bot.bag, world.farm.pantry]);
+  for (const bad of [
+    { action: "cook", item: "香煎鲜鱼", fish: "鲫鱼" },
+    { action: "cook", item: "香煎鲜鱼", fish: "防风草" },
+    { action: "cook", item: "荷包蛋", fish: "海鲷" },
+  ]) {
+    assert.equal(executeTool(ctx, "craft", bad).ok, false);
+    assert.deepEqual([bot.bag, world.farm.pantry], beforeInvalid);
+    assert.equal(plan.actions.length, 0);
+  }
+
+  // 批量指定海鲷 3 份但只有 2 尾（另有 1 尾银汉鱼）：整批失败，不偷偷用银汉鱼补位
+  assert.equal(executeTool(ctx, "craft", { action: "cook", item: "香煎鲜鱼", fish: "海鲷", count: 3 }).ok, false);
+  assert.deepEqual([bot.bag, world.farm.pantry], beforeInvalid);
+  assert.equal(plan.actions.length, 0);
+
+  // 指定海鲷做 2 份：精准消耗海鲷×2，保留银汉鱼×1，完成回执与本人事实一致
+  const res = executeTool(ctx, "craft", { action: "cook", item: "香煎鲜鱼", fish: "海鲷", count: 2 });
+  assert.ok(res.ok, String(res.error));
+  assert.equal(bot.bag.find((i) => i.id === "fish_silverside")?.count, 1);
+  assert.equal(bot.bag.find((i) => i.id === "fish_sea_bream"), undefined);
+  assert.equal(plan.actions.length, 2);
+  world.queue = [];
+  for (const act of plan.actions) world.schedule({ type: "action_done", bot: bot.id, at: act.until, action: act });
+  while (world.queue.length) assert.ok(await world.step());
+  assert.match(buildContext(bot, world), /海鲷×1/);
+  assert.equal(socialFacts(world, bot, "海鲷").本人已完成.length, 2);
+  assert.equal(socialFacts(world, bot, "银汉鱼").本人已完成.length, 0);
+});
 
 async function advanceDay(world: GameWorld) {
   const day = world.day;

@@ -39,6 +39,7 @@ for (const [index, id] of ["north_field", "east_field", "south_field"].entries()
 }
 
 export const OUTDOOR_SPOTS: Readonly<Record<string, readonly { x: number; y: number }[]>> = {
+  "town:shop_general:yard": [{x:15,y:21}],
   "town:plaza_notice_board": [
     { x: 34, y: 22 }, { x: 32, y: 22 }, { x: 36, y: 22 }, { x: 33, y: 24 },
     { x: 35, y: 24 }, { x: 31, y: 24 }, { x: 37, y: 24 }, { x: 34, y: 26 },
@@ -163,6 +164,7 @@ function outdoorCandidates(place:PlaceIntent):Position[]{
   outdoorCandidateCache.set(cacheKey,result);return result;
 }
 function outdoorFacing(place:PlaceIntent,point:Position):Facing {
+  if (place.place==="shop_general" && place.zone==="yard") return "up";
   let target=places.get(`${place.map}:${place.place}`);
   if(place.zone==='water'||/钓|抛竿/.test(place.activity ?? '')){
     const map=Object.values(WATERFRONTS).find(m=>m.id===place.map);

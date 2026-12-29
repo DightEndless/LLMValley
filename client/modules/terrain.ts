@@ -4,7 +4,7 @@
 // ============================================================
 
 import { isFarmPublicRoad } from "../shared/farm-public-road.ts";
-import { appendTuft } from "./props/understory.ts";
+import { addMeadowDetails, grassTile } from "./props/understory.ts";
 import { appendVerge } from "./environment/verge.ts";
 import * as THREE from "../vendor/three.module.min.js";
 import { VoxelBuilder, seededRand, pick } from "../engine/voxel-builder.ts";
@@ -170,21 +170,10 @@ export function buildFarmTerrain(
         }
       } else if (inField(x, y)) {
         // 规划好的农田区域：略偏清新的浅草地（未开垦时自然融入，又隐约看出区域边界）
-        const col = (x + y) % 2 === 0 ? pal.grass[0]! : pal.grass[2]!;
-        vb.block(x, -0.06, y, 1.0, 0.08, 1.0, col, { topOnly: true });
+        grassTile(vb,x,y,season,"plot");
       } else {
-        // 自然草地（轻微棋盘格 + 有机草丛色差）
-        const col = pick(pal.grass, r);
-        vb.block(x, -0.06, y, 1.0, 0.08, 1.0, col, { topOnly: true });
-
-        // 零星体素小草簇（增加手工微缩质感）
-        if (r > 0.72 && x > 2 && x < mapW - 2 && y > 2 && y < mapH - 2) {
-          const tx = x + 0.2 + rand() * 0.5;
-          const tz = y + 0.2 + rand() * 0.5;
-          const color = pick(pal.grassAccent, rand());
-          const inPen = y >= 8 && y < 10 && ((x >= 11 && x < 15) || (x >= 16 && x < 21));
-          if (!inPen) appendTuft(vb, tx+.07, tz+.07, color, season);
-        }
+        const inPen = y >= 8 && y < 10 && ((x >= 11 && x < 15) || (x >= 16 && x < 21));
+        grassTile(vb,x,y,season,inPen?"plot":"lawn");
       }
     }
   }
@@ -205,6 +194,7 @@ export function buildFarmTerrain(
 
   const mesh = vb.toMesh({ castShadow: false, receiveShadow: true, roughness: 0.94 });
   group.add(mesh);
+  addMeadowDetails(group,vb);
 
   return group;
 }
@@ -246,6 +236,13 @@ export function buildNorthAnnexTerrain(season: string, northShift = 0): THREE.Gr
   vb.block(0, -0.06, minZ - 18, mapW, 0.08, 18, pal.grass[3]!, { topOnly: true });
   vb.block(0, -0.06, maxZ, mapW, 0.08, 26, pal.grass[3]!, { topOnly: true });
 
+  // Silage windbreaks stay outside the expanding deed grid.
+  for(const x of [-1.4,mapW+1.4])for(let z=minZ;z<maxZ;z+=2){
+    const tall=1.15+.35*Math.sin(z*1.7+x);
+    vb.box(x,tall/2,z,.29,tall,.27,0x755436);
+    vb.box(x,tall,z,1.48,.79,1.98,pal.foliageDark[0]!);
+    vb.box(x,tall+.51,z,1.15,.39,1.65,season==="winter"?0xe1ecf3:pal.foliageLight[1]!);
+  }
   // 2. 四周 4 格有机羽化边缘
   for (let z = minZ - 3; z < maxZ + 4; z++) {
     for (let dx = 1; dx <= 4; dx++) {
@@ -283,6 +280,10 @@ export function buildNorthAnnexTerrain(season: string, northShift = 0): THREE.Gr
         if(water){
           vb.block(x+.13,.021,z,.74,.015,1,season==="winter"?0xb1deee:0x3babb4);
           for(const dx of [.06,.94])vb.box(x+dx,.052,z+.5,.119,.068,.97,0x938879);
+          for(const side of [.06,.94]){
+            for(let k=0;k<3;k++)vb.box(x+side,.092,z+.16+k*.33,.113,.026,.308,k%2?0xb5a88c:0xa29989);
+            if(cross) vb.box(x+side,.138,z+.5,.06,.031,.94,0x68523b);
+          }
           if(cross){
             for(let k=0;k<5;k++)vb.box(x+.5,.087,z+.1+k*.2,.98,.078,.186,k%2?0xb17944:0xda9e5c);
           }else vb.box(x+.25+r*.42,.04,z+.5,.09,.009,.39,0xb9ffff);
@@ -305,13 +306,9 @@ export function buildNorthAnnexTerrain(season: string, northShift = 0): THREE.Gr
           );
         }
       } else if (inPlotZone) {
-        const col = (x + z) % 2 === 0 ? pal.grass[0]! : pal.grass[2]!;
-        vb.block(x, -0.06, z, 1.0, 0.08, 1.0, col, { topOnly: true });
+        grassTile(vb,x,z,season,"plot");
       } else {
-        vb.block(x, -0.06, z, 1.0, 0.08, 1.0, pick(pal.grass, r), { topOnly: true });
-        if (r > 0.78 && x > 1 && x < mapW - 2 && z > minZ + 2 && z < maxZ - 2) {
-          appendTuft(vb,x+.27+rand()*.5,z+.27+rand()*.5,pick(pal.grassAccent,rand()),season);
-        }
+        grassTile(vb,x,z,season);
       }
     }
   }
@@ -324,5 +321,6 @@ export function buildNorthAnnexTerrain(season: string, northShift = 0): THREE.Gr
   }
 
   group.add(vb.toMesh({ castShadow: false, receiveShadow: true, roughness: 0.94 }));
+  addMeadowDetails(group,vb);
   return group;
 }

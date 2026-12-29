@@ -357,7 +357,7 @@ export function createVoxelTool(activity: string, style: VoxelStyleId, dynamicLi
   if (!act) return null;
 
   const p = new OutlinedVoxelPart(0.3);
-  if(act==="探林"){
+  if(act==="探林"||act==="砍树"){
     p.box(0,3,0,1,9,1,0x895332);
     p.box(0,6.4,0,1.6,2,2.6,0x48576b);
     p.box(0,6.3,2,1.1,2.6,2,0x8296ab);
@@ -365,9 +365,9 @@ export function createVoxelTool(activity: string, style: VoxelStyleId, dynamicLi
     p.box(0,4.7,0,1.2,.8,1.2,0xe2a452);
   } else if (act.includes("开垦") || act.includes("耕") || act.includes("锄")) {
     // 木柄小锄头
-    p.box(0, 3.0, 0, 1.0, 9.0, 1.0, 0x8f5b38);
-    p.box(0, 7.2, 1.6, 2.8, 1.4, 3.8, 0x9aa4b2);
-    p.box(0, 6.2, 3.1, 2.8, 1.4, 1.0, 0x7c8694);
+    p.box(0, 4.5, 0, 1.0, 12.0, 1.0, 0x8f5b38);
+    p.box(0, 10.2, 1.6, 2.8, 1.4, 3.8, 0x9aa4b2);
+    p.box(0, 9.2, 3.1, 2.8, 1.4, 1.0, 0x7c8694);
   } else if (act.includes("浇水") || act.includes("水")) {
     // 蓝色铁皮小水壶
     p.box(0, 1.6, 0.8, 3.6, 3.4, 3.6, 0x4c9ad8);

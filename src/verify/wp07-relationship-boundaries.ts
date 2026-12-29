@@ -277,7 +277,7 @@ test("WP07 后台 social：接话与邀约白名单拒绝有效 reflect_relation
   await backgroundSocial(f.world, f.a);
   assert.equal(requests.length, 2);
   assert.deepEqual(RESIDENT_SOCIAL_TOOL_SCHEMAS.map((schema) => schema.function.name),
-    ["reply_resident", "end_topic", "queue_intent", "done"]);
+    ["reply_resident", "end_topic", "queue_intent", "check_my_facts", "done"]);
   assert.ok(requests.every((request) => {
     assert.deepEqual(request.tools, [...RESIDENT_SOCIAL_TOOL_SCHEMAS, RESIDENT_CHAT_ACTIVITY_SOCIAL_TOOL_SCHEMA]);
     return true;

@@ -91,6 +91,16 @@ export function buildMachineMesh(kind: string, working: boolean): THREE.Group {
       vb.block(-0.18, 1.20, -0.18, 0.36, 0.34, 0.36, 0x585652);
       vb.block(-0.21, 1.32, -0.21, 0.42, 0.07, 0.42, 0xc98a3c);
       vb.block(-0.12, 1.54, -0.12, 0.24, 0.06, 0.24, 0x2b2928);
+      for(let i=-2;i<=2;i++){
+        vb.box(i*.111,.68-.019*i*i,.389,.105,.118,.087,i%2?0xac573c:0xc97b50);
+        vb.box(i*.109,.97,.262,.103,.202,.044,i%2?0x97523c:0xaf6449);
+      }
+      for(const y of [.9,1.13,1.57])vb.box(0,y,0,y>1.4?.44:.62,.064,y>1.4?.44:.59,0x3e4046);
+      for(const x of [-.152,.152])vb.box(x,1.355,.216,.039,.038,.021,0xf0bf66);
+      for(let j=0;j<3;j++){
+        for(const side of [-1,1])vb.box(side*.318,.30+j*.182,.364,.138,.153,.034,j%2?0x95503c:0xad6044);
+        vb.box((j-1)*.108,.35,.438,.026,.272,.028,0x423937);
+      }
       break;
     }
     case "preserves_jar": {
@@ -105,6 +115,18 @@ export function buildMachineMesh(kind: string, working: boolean): THREE.Group {
       vb.block(-0.36, 0.84, -0.36, 0.72, 0.10, 0.72, 0x7a4e2b);
       vb.block(-0.06, 0.94, -0.06, 0.12, 0.30, 0.12, 0x4b515c);
       vb.block(-0.32, 1.18, -0.05, 0.64, 0.09, 0.10, 0x875832);
+      for(const y of [.26,.66])vb.box(0,y,0,.57,.078,.796,0x384252);
+      for(const s of [-1,1]){
+        vb.box(s*.27,1.227,0,.047,.107,.119,0xe3ac54);
+        vb.box(s*.307,.874,0,.045,.146,.754,0x4a4540);
+      }
+      for(let i=-2;i<=2;i++)vb.box(i*.106,.951,0,.1,.034,.67,i%2?0xbb824b:0xa8693f);
+      vb.box(0,.433,.47,.04,.19,.038,0xc58431);
+      vb.box(0,.52,.47,.151,.049,.061,0xeaad49);
+      for(let i=-2;i<=2;i++){
+        vb.box(i*.101,.459,.385,.093,.306,.016,i%2?0x90532f:0xb07343);
+        for(const y of [.26,.66])vb.box(i*.101,y,.402,.033,.033,.028,0xcf994e);
+      }
       if (working) vb.block(-0.14, 0.40, 0.36, 0.28, 0.18, 0.06, 0xd94c5c);
       break;
     }
@@ -120,6 +142,16 @@ export function buildMachineMesh(kind: string, working: boolean): THREE.Group {
       vb.block(-0.38, 0.78, -0.22, 0.76, 0.06, 0.44, 0xd4b472);
       vb.block(-0.48, 1.16, -0.28, 0.96, 0.09, 0.56, 0x996a3e);
       vb.block(-0.44, 1.25, -0.18, 0.88, 0.07, 0.36, 0xb5824e);
+      for(let i=-3;i<=3;i++){
+        const fabric=i%2?0xf2dba5:0x34817b;
+        vb.box(i*.136,1.328,0,.135,.04,.58,fabric);
+        vb.box(i*.136,1.23,.29,.135,.18,.054,fabric);
+        for(const y of [.44,.84])vb.box(i*.094,y,0,.068,.023,.46,0xaf753e);
+      }
+      for(const y of [.405,.805]){
+        vb.box(0,y,.243,.71,.074,.048,0xb47c42);
+        for(const x of [-.386,.386])vb.box(x,y,.26,.065,.06,.033,0xe3b366);
+      }
       if (working) {
         vb.block(-0.28, 0.44, -0.12, 0.18, 0.08, 0.20, 0xd9843b);
         vb.block(0.06, 0.44, -0.10, 0.22, 0.08, 0.18, 0xc45848);
@@ -142,6 +174,8 @@ export function buildMachineMesh(kind: string, working: boolean): THREE.Group {
       vb.block(0.36, 0.76, -0.10, 0.10, 0.16, 0.20, 0x4b4e57);
       vb.block(-0.28, 0.96, -0.28, 0.56, 0.06, 0.56, working ? 0xe8a035 : 0x5e4b3c);
       vb.block(0.08, 0.98, -0.06, 0.09, 0.42, 0.09, 0x8c5e34);
+      for(let i=-2;i<=2;i++)vb.box(i*.104,.815,.387,.042,.042,.027,0xffcb75);
+      for(const x of [-.365,.365])vb.box(x,.86,0,.056,.148,.16,0xba6937);
       break;
     }
     case "mayo_maker": {
@@ -155,6 +189,9 @@ export function buildMachineMesh(kind: string, working: boolean): THREE.Group {
       vb.block(0.26, 0.56, -0.04, 0.18, 0.08, 0.08, 0x4b515c);
       vb.block(0.38, 0.56, -0.04, 0.08, 0.24, 0.08, 0x8a5b34);
       vb.block(-0.10, 0.28, 0.28, 0.20, 0.22, 0.16, 0xfff0b3);
+      vb.box(0,.522,.36,.215,.051,.17,0x358584);
+      vb.box(0,1.094,0,.114,.079,.11,0xe7b658);
+      for(const x of [-.174,.174])vb.box(x,.603,.264,.024,.20,.015,0x45847e);
       break;
     }
     case "cheese_press": {
@@ -167,6 +204,8 @@ export function buildMachineMesh(kind: string, working: boolean): THREE.Group {
       vb.block(-0.26, 0.54, -0.24, 0.52, 0.09, 0.48, 0x96673d);
       vb.block(-0.18, 0.63, -0.16, 0.36, 0.20, 0.32, 0x7b7e85);
       vb.block(-0.05, 0.83, -0.05, 0.10, 0.36, 0.10, 0xc9963c);
+      for(const y of [.86,.93,1])vb.box(0,y,0,.139,.033,.139,0x654736);
+      for(const x of [-.32,.32])vb.box(x,1.13,.129,.064,.062,.033,0xd9a247);
       break;
     }
     case "press":
@@ -184,6 +223,8 @@ export function buildMachineMesh(kind: string, working: boolean): THREE.Group {
       vb.block(-0.05, 1.32, -0.30, 0.10, 0.09, 0.60, 0xe3b44c);
       vb.block(-0.05, 0.26, 0.22, 0.10, 0.08, 0.14, 0xc9963c);
       vb.block(-0.14, 0.08, 0.30, 0.28, 0.24, 0.22, working ? 0xf0ab2e : 0xb4c8d4);
+      for(let i=-2;i<=2;i++)vb.box(i*.092,.566,.241,.082,.184,.022,i%2?0xc28a51:0x965731);
+      for(const y of [.86,.94,1.02,1.1])vb.box(0,y,0,.16,.037,.16,0x80552c);
       break;
     }
     case "stone_mill": {

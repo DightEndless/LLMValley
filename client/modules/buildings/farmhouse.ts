@@ -247,6 +247,26 @@ export function buildFarmhouse(
   vb.box(chimX + .39, chimTopY + .21, chimZ + .39, .53, .04, .53, 0x3b2a2c);
   for (let i = 0; i < 3; i++)vb.box(chimX + (i % 2 ? .51 : .23), chimTopY - .24 - i * .34, chimZ + .789, .32, .17, .035, 0xb35d40);
 
+  // 门廊栏板、手工铜钉和悬吊花篮，保持门口两侧通道原宽。
+  for(const side of [-1,1]){
+    const center=side<0?1.34:4.78;
+    for(let j=-3;j<=3;j++){
+      const x=center+j*.215;
+      vb.box(x,.65,porchZ+.81,.195,.46,.083,j%2?0x306555:0x3c7560);
+      vb.box(x,.80,porchZ+.866,.035,.035,.033,brass);
+    }
+    vb.box(center,.44,porchZ+.86,1.57,.074,.075,cream);
+    const x=side<0?.9:5.1;
+    vb.box(x,wallH+.16,porchZ+.89,.043,.52,.044,trim);
+    for(const dx of [-.14,.14]) vb.box(x+dx,wallH-.19,porchZ+.89,.032,.3,.035,brass);
+    vb.box(x,wallH-.43,porchZ+.89,.39,.22,.34,0x99533a);
+    vb.box(x,wallH-.32,porchZ+.89,.46,.07,.4,0xc2784b);
+    for(let i=-2;i<=2;i++){
+      const leafX=x+i*.11;
+      vb.box(leafX,wallH-.27,porchZ+.98,.117,.18,.22,frost?cream:i%2?0x4a793c:0x739548);
+      if(i%2)vb.box(leafX,wallH-.18,porchZ+1.05,.098,.098,.09,frost?0xfffaff:side>0?0xffc852:0xf09a83);
+    }
+  }
   // 组装主体网格
   const bodyMesh = vb.toMesh({ castShadow: true, receiveShadow: true, roughness: 0.88 });
   group.add(bodyMesh);

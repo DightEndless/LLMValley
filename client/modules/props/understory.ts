@@ -1,11 +1,85 @@
 import { VoxelBuilder, pick, seededRand } from "../../engine/voxel-builder.ts";
 import { getSeasonPalette } from "../../engine/palette.ts";
+import type * as THREE from "../../vendor/three.module.min.js";
+
+const meadowDetails = new WeakMap<VoxelBuilder,VoxelBuilder>();
+
+export function addMeadowDetails(group:THREE.Group, terrain:VoxelBuilder){
+  const details=meadowDetails.get(terrain);
+  if(!details)return;
+  meadowDetails.delete(terrain);
+  const mesh=details.toMesh({castShadow:false,receiveShadow:true,roughness:.94});
+  const mat=mesh.material as THREE.MeshStandardMaterial;
+  mat.transparent=true;
+  mat.depthWrite=false;
+  mat.onBeforeCompile=shader=>{
+    shader.vertexShader="varying float meadowFade;\n"+shader.vertexShader.replace("#include <project_vertex>",`
+      #include <project_vertex>
+      // Normalized projected tile height, valid for both camera types.
+      meadowFade = smoothstep(.027, .11, projectionMatrix[1][1] * .5 / max(.001,gl_Position.w));
+    `);
+    shader.fragmentShader="varying float meadowFade;\n"+shader.fragmentShader.replace("#include <opaque_fragment>",`
+      diffuseColor.a *= meadowFade;
+      #include <opaque_fragment>
+    `);
+  };
+  group.add(mesh);
+}
+
+// Sample the same meadow across tile boundaries. Keep tilled overlays above the flecks.
+export function grassTile(terrain:VoxelBuilder,x:number,z:number,season:string,kind:"lawn"|"plot"|"moss"="lawn"){
+  const pal=getSeasonPalette(season), snow=season==="winter";
+  const rand=seededRand(Math.imul(x,73856093)^Math.imul(z,19349663)^137);
+  const moss=kind==="moss";
+  const base=moss ? (snow?0x9fb8ad:season==="autumn"?0x72864a:0x50844b) : pal.grass[0]!;
+  const wave=Math.sin(.47*x+.28*z+Math.sin(.61*z))+.68*Math.cos(.73*z-.25*x)+.43*Math.sin(1.17*x-.85*z);
+  const shade=(kind==="plot"?1.04:.95)+(snow ? .047 : .092)*wave+.045*(rand()-.5);
+  terrain.block(x,-.06,z,1,.08,1,base,{topOnly:true,shade});
+  let vb=meadowDetails.get(terrain);
+  if(!vb){
+    vb=new VoxelBuilder();
+    meadowDetails.set(terrain,vb);
+  }
+  const density=Math.cos(.89*x-.34*z+Math.sin(.77*z))+Math.sin(.55*z+.19*x+Math.sin(.68*x));
+  const count=2+Math.floor(rand()*3+density*.75);
+  for(let i=0;i<count;i++){
+    const u=x+.17+rand()*.66,v=z+.12+rand()*.76;
+    const tint=shade*(rand()<.48 ? .74 : 1.23);
+    const size=.07+rand()*.095;
+    vb.box(u,.023,v,size*2,.005,size,base,{topOnly:true,shade:tint});
+    vb.box(u+size*.65,.024,v+size*.75,size*1.5,.005,size*.56,base,{topOnly:true,shade:tint});
+    if(!snow && rand()<.33+density*.16){
+      const h=kind==="plot" ? .012 : .055+rand()*.11;
+      for(let j=-1;j<=1;j++){
+        const height=h*(j===0?1.38:.68+rand()*.36);
+        vb.box(u+j*.061,.02+height/2,v+j*.032,.062,height,.052,base,
+          {skipBottom:true,shade:shade*(j===0?1.44:.89)});
+      }
+    }
+  }
+  if(kind==="lawn" && rand()<.22+.13*density){
+    const u=x+.25+rand()*.5,v=z+.25+rand()*.5;
+    appendTuft(terrain,u,v,pick(pal.grassAccent,rand()),season);
+    if(!snow && density>.6){
+      appendTuft(vb,u-.17,v+.17,pal.grassAccent[1]!,season);
+      appendTuft(vb,u+.19,v+.13,pal.grassAccent[0]!,season);
+    }
+  }
+}
 
 /** Split stone face, stepped shoulders and a detached chip. Origin is the base centre. */
 export function appendRock(vb:VoxelBuilder,x:number,z:number,s:number,season:string,seed:number) {
   const rand=seededRand(seed), side=rand()<.5?-1:1, h=s*(.84+rand()*.3);
   function slab(u:number,y:number,v:number,w:number,b:number,d:number,c:number) {
     vb.box(x+side*u*s,(y+b/2)*h,z+v*s,w*s,b*h,d*s,c,{skipBottom:true});
+  }
+  // Raised quartz seams and fractured toes, also visible from the reverse side.
+  for (const sign of [-1,1]) {
+    for(let n=0;n<4;n++){
+      slab(-.41+n*.125,.56+n*.038,-.08+sign*.32,.13,.035,.032,n===2?0xbab2a0:0xaea79c);
+      slab(-.34+n*.21,0,sign*(.42+.06*rand()),.14+rand()*.11,.08+rand()*.13,.14,n%2?0x75747b:0x98948e);
+    }
+    slab(.31,.34,-.1+sign*.27,.38,.036,.04,0x989699);
   }
   slab(0,0,0,.95,.47,.79,0x666575);
   slab(-.21,.38,-.08,.55,.43,.64,0x92929d);

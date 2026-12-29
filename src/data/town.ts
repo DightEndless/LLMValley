@@ -27,6 +27,7 @@ export type TownBuildingType =
   | "town_house"
   | "town_shop";
 export type TownPropType =
+  | "hedgerow" | "picket" | "vine_post" | "crop_bed" | "garden_lantern"
   | "fountain"
   | "stall"
   | "bench"
@@ -193,7 +194,34 @@ function riverX(y: number): number {
 }
 
 function townProps(): TownPropSpec[] {
+  const yards: TownPropSpec[] = [];
+  // 每个构件占一格；断开的篱笆段留作出入口。
+  function row(type: TownPropType,x:number,y:number,count=1,rot=0){
+    for(let i=0;i<count;i++)yards.push({type,x:x+(rot?0:i),y:y+(rot?i:0),rot});
+  }
+  row("hedgerow",5,3,5);
+  row("hedgerow",12,3,3);
+  row("picket",14,4,5,1);
+  row("hedgerow",13,9,2);
+  row("hedgerow",11,5,2,1);
+  row("garden_lantern",11,9);
+  row("picket",19,38,5);
+  row("picket",26,38,2);
+  row("picket",19,39,5,1);
+  row("crop_bed",20,39,2);
+  row("crop_bed",20,41,2);
+  row("hedgerow",53,14,4);
+  row("hedgerow",59,15,3,1);
+  row("vine_post",53,23,3);
+  row("hedgerow",58,23,2);
+  row("vine_post",59,22);
+  row("picket",64,9,5);
+  row("hedgerow",69,9,4,1);
+  row("hedgerow",69,15,4,1);
+  row("hedgerow",66,18,3);
+  row("garden_lantern",64,17);
   return [
+    ...yards,
     // 镇口三座欧式石砌拱门（跨在主路入口上，不挡通行）
     { id: "gate_west", type: "arch_gate", x: 1, y: 25, rot: 1 },
     { id: "gate_east", type: "arch_gate", x: 69, y: 25, rot: 1 },

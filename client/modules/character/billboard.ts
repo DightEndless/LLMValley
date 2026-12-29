@@ -98,6 +98,7 @@ export interface BotRenderState {
 }
 
 export interface RenderNpc {
+  deliveryCollected?: boolean;
   id: string;
   name: string;
   role: string;

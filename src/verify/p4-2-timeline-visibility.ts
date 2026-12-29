@@ -661,3 +661,22 @@ test("WP04 await agent 期间 activePlan 两次变化均不可提前泄露，提
     { wallet: 500, seeds: 0 }, { wallet: 492, seeds: 1 }, { wallet: 484, seeds: 2 },
   ]);
 });
+
+test("批量清障：围观逐个移除树石，站在相邻格，预留不回滚",async()=>{
+  for(const kind of ["tree","rock"] as const){
+    let job!:Action;
+    const world=fresh(ctx=>{
+      job=use(ctx,kind==="tree"?"forage":"mine",{node:"farm_"+kind,count:2});
+    });
+    world.farm.obstacles=[12,14].map(x=>({id:"test"+x,kind,x,y:15}));
+    world.bots.get(BOT)!.position={map:"farm",x:12,y:16};
+    await world.thinkFor(BOT);
+    assert.equal(world.farm.obstacles.length,0);
+    for(const [t,n] of [[job.startedAt,2],[(job.startedAt+job.until)/2,1],[job.until,0]] as const){
+      const v=await at(world,t);
+      assert.equal(v.farmObstacles.length,n);
+      const ob=v.farmObstacles[0],b=botView(v);
+      if(ob)assert.equal(Math.abs(b.x-ob.x)+Math.abs(b.y-ob.y),1);
+    }
+  }
+});

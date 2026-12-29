@@ -25,7 +25,7 @@ export function appendTownClock(root: THREE.Group, v: VoxelBuilder, atmosphere: 
   for (let i = 0; i < 12; i++) {
     const a = i * Math.PI / 6;
     v.box(x + r * .83 * Math.sin(a), y + r * .83 * Math.cos(a), z + .21,
-      i % 6 === 3 ? .15 : .075, i % 6 === 0 ? .15 : .075, .04, iron);
+      i % 6 === 3 ? .21 : .094, i % 6 === 0 ? .21 : .094, .04, iron);
   }
   v.box(x, y, z + .35, .16, .16, .09, gold);
   function hand(name: string, length: number, w: number, depth: number) {
@@ -127,19 +127,42 @@ export function appendStreetFront(v: VoxelBuilder, lights: VoxelBuilder, spec: T
       }
       box(0, 4.97, 1.49 - depth / 2, 2.86, .10, .24, gold);
       for (let i = 0; i < 4; i++) box(0, 5.67 + i * .13, .16 - depth / 2, 1.28 - i * .30, .14, 1.18 - i * .29, i === 3 ? gold : navy);
-      for (let i = -2; i <= 2; i++) box(i * .117, 3.26, .75, .09, .28 - Math.abs(i) * .045, .07, navy);
+      // 书脊形彩釉檐带在修复工程的门廊上方仍可见。
+      for(let i=-13;i<=13;i++){
+        const u=i*.17;
+        box(u,4.04,.11,.15,.34,.17,[navy,0x446577,0x804239,0x325765][(i+13)%4]!);
+        box(u,3.95,.207,.13,.026,.032,gold);
+        if(i%3===0)box(u,4.13,.208,.084,.04,.03,cream);
+      }
+      for(const y of [3.84,4.25]) box(0,y,.11,4.77,.075,.27,slate);
+      for(const s of [-1,1]){
+        for(const y of [.53,.69,2.83])box(s*2.2,y,.16,1.14,.09,.26,slate);
+        for(let i=0;i<4;i++)box(s*(1.81+i*.11),2.65+i*.046,.17,.115,.12,.20,0xd5cbb0);
+        for(let i=0;i<4;i++)box(s*(2.58-i*.11),2.65+i*.046,.17,.115,.12,.20,0xd5cbb0);
+        box(s*.29,3.27,.756,.53,.36,.076,navy);
+        box(s*.27,3.31,.81,.44,.29,.045,cream);
+        for(const y of [3.27,3.36])box(s*.27,y,.84,.28,.025,.02,0xb08440);
+      }
+      box(0,3.25,.82,.062,.38,.08,gold);
       break;
     case "shop_general": {
+      box(entry,.08,.53,1.48,.12,.42,0x9a836a);
+      for (const s of [-1,1]) {
+        box(entry+s*.37,.16,.53,.716,.055,.42,0xe3cfab);
+        box(entry+s*.76,.115,.48,.07,.13,.47,0xb29a78);
+      }
+      // Window box between the delivery bin and the steps.
+      box(entry-.99,.17,.46,.40,.28,.43,wood);
+      box(entry-.99,.29,.46,.45,.09,.47,oak);
+      for (let i=-1;i<=1;i++) {
+        const u=entry-.99+i*.135;
+        box(u,.39,.47,.15,.19,.29,winter?snow:leaf);
+        box(u,.48,.53,.11,.095,.11,winter?snow:i===0?gold:cream);
+      }
       const x = entry + .78, w = width - door - 1.20;
       for (let i = 1; i < 4; i++) box(x + i * w / 4, 1.33, .14, .08, 1.12, .07, wood);
       box(x + w / 2, 1.55, .15, w, .065, .07, wood);
       for (let i = 0; i < 18; i++) box(-3.55 + i * .418, 2.12, .81, .405, .15, .09, i % 2 ? cream : 0xe5a537);
-      for (let i = 0; i < 9; i++) {
-        const u = x + .25 + i * (w - .1) / 9;
-        box(u, .72, .73, .45, .17, .08, oak);
-        box(u, .91, .41, .21, .12, .21, [0xef5433, 0xffc44b, 0x7abb3f][i % 3]!);
-        box(u, .98, .41, .08, .08, .08, leaf);
-      }
       // 从坡屋面探出的麦穗山墙。
       box(0, 3.55, -.40, 2.38, 1.35, 1.16, wood);
       box(0, 3.59, .21, 2.17, 1.19, .10, green);
@@ -152,6 +175,13 @@ export function appendStreetFront(v: VoxelBuilder, lights: VoxelBuilder, spec: T
         for (let i = 0; i < 5; i++) box(u + (i % 2 ? .09 : -.09), 3.43 + i * .115, .32, .155, .15, .065, i % 2 ? gold : 0xffda77);
       }
       barrel(-3.27, .02, .43);
+      // A hanging wheat sign above the delivery corner.
+      box(edge+.34,2.23,.12,1.02,.10,.12,iron);
+      for(const u of [edge+.18,edge+.68]) box(u,2.05,.12,.045,.34,.05,gold);
+      box(edge+.43,1.65,.12,.83,.65,.12,wood);
+      box(edge+.43,1.65,.19,.73,.55,.04,green);
+      box(edge+.43,1.65,.22,.04,.43,.04,gold);
+      for(let i=0;i<5;i++) box(edge+.43+(i%2?.07:-.07),1.56+i*.069,.24,.12,.078,.04,i%2?gold:cream);
       lantern(-3.35, 1.57);
       break;
     }
@@ -176,14 +206,6 @@ export function appendStreetFront(v: VoxelBuilder, lights: VoxelBuilder, spec: T
     case "shop_flower":
       porch(entry, 2.31, 1.71, 0xd98d91);
       for (const x of [entry - .74, entry + .74]) lantern(x, 1.91);
-      // 花房的玻璃坡分格，避免花架与屋面融在一起。
-      for (const x of [.32, 1.48, 2.63, 3.78]) {
-        for (let i = 0; i < 4; i++) {
-          const d = .02 - (depth - .28) * .13 * i;
-          box(x, 2.72 + i * .28, d - .13, .088, .29, .34, cream);
-          if (i < 3) box(x, 2.84 + i * .28, d - .43, .088, .07, .60, cream);
-        }
-      }
       box(2.03, 2.57, .07, 3.82, .13, .17, green);
       flowers(2, .79, .15, 15, 0xef748a);
       for (const x of [-3.78, -.25]) {
@@ -206,9 +228,23 @@ export function appendStreetFront(v: VoxelBuilder, lights: VoxelBuilder, spec: T
       }
       box(0, .39, .12, span - .24, .14, .18, green);
       box(0, 2.89, .13, span - .1, .14, .21, green);
+      // 双老虎窗压进蓝瓦坡面，窗下是薄荷绿条纹遮阳篷。
       for (const s of [-1, 1]) {
-        box(s * .83, 3.41, .10, .11, 1.05, .13, mint);
-        box(s * .83, 3.47, .19, .20, .08, .08, cream);
+        const u = s * 1.42;
+        box(u,3.55,-.49,1.04,.91,1.04,green);
+        box(u,3.57,.06,.84,.72,.09,cream);
+        for(const side of [-1,1]) for(const row of [-1,1])
+          box(u+side*.18,3.57+row*.15,.12,.31,.25,.052,0x558697);
+        box(u,3.16,.11,1.13,.1,.29,mint);
+        for(let i=0;i<5;i++){
+          box(u,4+i*.112,-.55,1.3-i*.23,.12,1.55,winter?snow:navy);
+          box(u,4+i*.112,.24,1.3-i*.23,.12,.06,i===4?gold:green);
+        }
+        for(let j=-4;j<=4;j++){
+          const col=j%2?cream:mint;
+          box(s*1.76+j*.159,2.37,.61,.158,.17,.09,col);
+          box(s*1.76+j*.159,2.51,.48,.158,.11,.34,col);
+        }
       }
       break;
     case "shop_blacksmith":
@@ -224,17 +260,7 @@ export function appendStreetFront(v: VoxelBuilder, lights: VoxelBuilder, spec: T
       box(0, top - .09, .14, width - .32, .16, .24, metal);
       box(0, top, .18, width - .29, .065, .21, copper);
       lantern(.45, 1.8);
-      if (forge) {
-        // 南墙炉膛，深色耐火砖收边，火床从橙红过渡到亮黄。
-        box(-2.35, 1.47, .18, 1.34, 1.45, .44, 0x884836);
-        box(-2.35, 1.39, .44, 1.06, .93, .12, iron);
-        for (let i = 0; i < 5; i++) {
-          const h = [.28, .58, .43, .68, .21][i]!;
-          box(-2.71 + i * .18, 1.04 + h / 2, .53, .18, h, .08, i % 2 ? 0xff792d : gold);
-          box(-2.71 + i * .18, 1.13, .59, .15, .20, .05, 0xffd675, lights);
-        }
-        for (let i = 0; i < 4; i++) box(-2.35, 2.19 + .18 * i, .19, 1.47 - i * .27, .19, .53, i === 0 ? copper : iron);
-      } else {
+      if (!forge) {
         box(-2.35, 1.47, .18, 1.24, 1.39, .19, wood);
         box(-2.35, 1.47, .30, 1.08, 1.21, .11, 0x467a85, lights);
         for (let i = 0; i < 8; i++) {
@@ -249,32 +275,16 @@ export function appendStreetFront(v: VoxelBuilder, lights: VoxelBuilder, spec: T
       }
       break;
     }
-    case "shop_carpenter":
-      box(0, 3.03, .18, span, .18, .24, wood);
-      for (const s of [-1, 1]) {
-        box(s * 2.33, 1.63, .11, .21, 2.66, .27, wood);
-        for (let i = 0; i < 6; i++) box(s * (.45 + i * .27), 4.59 - .25 * i, .12, .28, .24, .17, wood);
-      }
-      panel(0, 3.63, 1.43, 1.41, 0x4c3227);
-      for (let i = 0; i < 5; i++) box(0, 3.39 + i * .16, .47, 1 - .18 * i, .17, .09, i % 2 ? mint : 0x81ac68);
-      box(0, 3.21, .47, .18, .23, .09, gold);
-      break;
     case "house_west_1":
       for (const s of [-1, 1]) {
         shutters(s * 2.03, 1.45, green);
         for (let i = 0; i < 6; i++) box(s * (1.02 + .24 * i), 3.99 - i * .23, .09, .25, .26, .20, wood);
-        box(s * .43, 3.55, .14, .12, .91, .11, wood);
       }
-      box(0, 3.55, .16, .06, .66, .06, wood);
-      box(0, 3.55, .16, .70, .05, .06, wood);
       porch(0, 2.19, 1.84, green);
       lantern(-.86, 1.54);
       break;
     case "house_west_2":
       for (const s of [-1, 1]) shutters(s * 2.03, 1.45, navy);
-      for (let i = 0; i < 4; i++) box(0, 3.79 + i * .14, -.31, 1.67 - i * .36, .15, 1.36, winter ? snow : brick);
-      box(0, 3.08, .19, .06, .50, .08, wood);
-      box(0, 2.83, .19, .88, .10, .19, wood);
       for (let i = 0; i < 8; i++) {
         const a = i * Math.PI / 4;
         box(.90 + .24 * Math.cos(a), 1.48 + .24 * Math.sin(a), .20, .19, .19, .11, i % 2 ? cream : brick);

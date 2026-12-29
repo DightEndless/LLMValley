@@ -106,8 +106,7 @@ export const LAKE = {
     if (bank && x >= bank[0] && x <= bank[1]) return "water";
     if ((x === 33 && y >= 5 && y <= 29) || (y === 18 && x >= 33) ||
         (y === 5 && x >= 15 && x <= 33) || ((x === 22 || x === 23) && y >= 0 && y <= 5) ||
-        (y === 29 && x >= 26 && x <= 33) ||
-        (y === 16 && x >= 33 && x <= 38)) return "path";
+        (y === 29 && x >= 26 && x <= 33)) return "path";
     return "grass";
   }),
   fishingSpots: [
@@ -115,11 +114,11 @@ export const LAKE = {
     { id: "north_bank", name: "湖畔北岸", x: 16, y: 5, facing: "down" },
   ],
   buildings: [
-    { id: "lake_boathouse", type: "fish_hut", x: 35, y: 12, w: 5, h: 4, facing: "south" },
+    { id: "lake_boathouse", type: "fish_hut", x: 4, y: 28, w: 5, h: 4, facing: "south" },
   ],
   props: [
-    ...[[4, 5], [7, 8], [11, 4], [20, 3], [27, 7], [35, 7], [40, 14], [36, 21],
-      [37, 25], [36, 31], [24, 32], [14, 33], [8, 29], [3, 27]].map(([x, y]) =>
+    ...[[4, 5], [5, 7], [2, 30], [10, 30], [39, 10], [41, 12], [20, 3], [27, 7], [35, 7], [40, 14], [36, 21],
+      [37, 25], [36, 31], [24, 32], [14, 33], [3, 27]].map(([x, y]) =>
       ({ x: x!, y: y!, type: "pine" as const, blocking: true })),
     ...[[12, 6], [22, 6], [29, 13], [28, 23], [21, 28], [10, 26]].map(([x, y]) =>
       ({ x: x!, y: y!, type: "reeds" as const, blocking: false })),

@@ -431,6 +431,11 @@ export class GameWorld implements World {
     this.assistantWakes.delete(id);
     bot.waitForAssistant = wait;
     this.discardPrefetch(id,"assistant-changed");
+    if (wait) {
+      this.queue = this.queue.filter(e => !(e.type === "resident_social" && e.bot === id));
+    } else if (!this.externallyDriven(id)) {
+      this.residentSocial.schedule(id);
+    }
   }
 
   takeAssistantWake(id: string) {
@@ -1942,7 +1947,8 @@ export class GameWorld implements World {
     } else {
       const base = plan.elapsed > 0 ? plan.end : this.time;
       const lastAction = plan.actions.at(-1);
-      const interval = lastAction?.target==="shallow_trip" || lastAction?.args?.action==="dream" ? 1 : result.nextWakeIn;
+      const waitingSeek = lastAction?.interaction?.kind === "resident-seek" && lastAction.interaction.waiting === true;
+      const interval = lastAction?.target==="shallow_trip" || lastAction?.args?.action==="dream" || waitingSeek ? 1 : result.nextWakeIn;
       const desired = base + clamp(interval !== undefined && Number.isFinite(interval) ? interval : DEFAULT_WAKE_MINUTES, 1, 720);
       const leave = meetingDeparture(this, bot, this.time);
       const nextAbs = Math.min(desired, dayEndAbs, leave > this.time ? Math.max(base, leave) : Infinity);
@@ -2397,7 +2403,7 @@ export class GameWorld implements World {
     const act = bot.currentAction;
     const data = act?.interaction;
     if (!act || act.startedAt !== this.time || !data ||
-        (data.kind !== "resident-gift" && data.kind !== "resident-gold-gift") || data.settled) return;
+        (data.kind !== "resident-gift" && data.kind !== "resident-gold-gift")) return;
     const record = captureImmediateResources(this, bot);
     finishResidentExchange(this, bot, act);
     record();
@@ -2507,6 +2513,10 @@ function dayActionText(action: Action): string {
   if(action.interrupted && action.type==="leisure") return (action.desc?.split(" · ")[0] ?? action.target ?? "休闲")+"（中断）";
   const desc = action.desc ?? action.type;
   if (action.interrupted) return `${desc}（中断）`;
+  if (action.type === "craft" && action.args?.action === "cook" &&
+      Array.isArray(action.args.used) && action.args.used.length) {
+    return desc + "，消耗 " + action.args.used.join("、");
+  }
   const gained = action.type === "harvest" && action.args?.gained;
   const yieldText = gained && typeof gained === "object"
     ? Object.entries(gained).map(([name, count]) => `${name}×${count}`).join("、") : "";

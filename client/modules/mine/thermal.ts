@@ -1,8 +1,10 @@
 import * as T from "../../vendor/three.module.min.js";
+import {rootSanctum} from "./root-sanctum.ts";
 import {VoxelBuilder,seededRand} from "../../engine/voxel-builder.ts";
 import type {ApiMineCombatReport} from "./scene.ts";
 
 export function buildThermal(group:T.Group,{site,rush,ore,cleared}:NonNullable<ApiMineCombatReport["thermal"]>,v=new VoxelBuilder()){
+  if(site==="eel")return rootSanctum(group,v,!!cleared);
   const b=v.box.bind(v),r=seededRand(91);
   const pale=0xffe7b3,wood=0x985332,iron=0x403645;
   const bath=site==="bath",hot=site==="steam",high=site==="tide"&&rush;
@@ -98,23 +100,6 @@ export function buildThermal(group:T.Group,{site,rush,ore,cleared}:NonNullable<A
       b(7+(4.9-k*.76)*Math.cos(a),(4.1-k*.54)*Math.sin(a),1.6+k*.84,.52,.45,.41,i%4?pale:0xd1ad8b);
     }
     tubes(2,6,12);tubes(12,6,12);
-  }else if(site==="eel"){
-    for(let i=0;i<12;i++){
-      const x=i<6?1.6+i*.54:12.4-(i-6)*.54;
-      const length=6+Math.floor(r()*9);
-      for(let j=0;j<length;j++){
-        const cx=x+.37*Math.sin(j*.56+i);
-        b(cx,3.48-j*.23,1.3,.36-j*.02,.28,.3,j<9?0x513344:0x926045);
-        if(j===10)b(cx+.19,1.18,1.42,.36,.17,.16,0x86d669);
-      }
-    }
-    for(let i=0;i<50;i++){
-      const a=i*Math.PI/25;
-      b(7+4.1*Math.cos(a),.02,5+1.86*Math.sin(a),.31,.045,.16,cleared?0x65efac:0xff9948);
-    }
-    for(const x of [2,3,11,12])mist(x,.15,2.7,2.24);
-    const l=glow(7,1.2,2.4,cleared?0x77ff94:0xff5c17,16);
-    ticks.push(t=>{l.intensity=16+6*Math.sin(t*3)});
   }else if(site==="ridge"||site==="shelf"){
     for(let i=0;i<18;i++){
       const h=site==="ridge"?.6+2*Math.abs(Math.sin(i*.31)):.25+i*.16;

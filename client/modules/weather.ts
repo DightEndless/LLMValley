@@ -142,6 +142,13 @@ export class WeatherAndParticles {
     this.chimneyOrigin = pos ? pos.clone() : null;
   }
 
+  // Stretch only precipitation: chimney smoke must stay attached to its roof.
+  setPrecipitationBounds(width:number,height:number,north=0){
+    const sx=(width+8)/58,sz=(height+8)/48;
+    this.precipPoints.scale.set(sx,1,sz);
+    this.precipPoints.position.set(4*(sx-1),0,4*(sz-1)-north);
+  }
+
   update(dt: number, elapsedSec: number, weatherType: string, nightGlow: number, season = "spring"): void {
     this.currentWeather = weatherType;
 
@@ -262,6 +269,8 @@ export class WeatherAndParticles {
         x = Math.random() * 58 - 4;
         z = Math.random() * 48 - 4;
       }
+      if(x>54)x-=58;
+      if(x< -4)x+=58;
       this.precipPositions[i * 3] = x;
       this.precipPositions[i * 3 + 1] = y;
       this.precipPositions[i * 3 + 2] = z;

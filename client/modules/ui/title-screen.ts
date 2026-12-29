@@ -7,7 +7,7 @@ import { enteredSlot, parseSaves, readableSaveError, requestSaveApi, type TitleS
 import { button, el, focusHeading, heading } from "./title-dom.ts";
 
 // Kept in sync with package.json by title-screen.test.ts; browser modules do not fetch project files.
-export const TITLE_VERSION = "0.2.0";
+export const TITLE_VERSION = "0.2.1";
 export interface TitleScreenOptions {
   root: HTMLElement;
   apiFetch: typeof fetch;

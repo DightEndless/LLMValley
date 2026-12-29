@@ -3,6 +3,30 @@ import assert from "node:assert/strict";
 import {makeLLMCaller} from "../ai/llm.ts";
 import {CHAT_ONLY_TOOL_SCHEMAS} from "../agent/tool-schemas.ts";
 
+test("兼容流请求独立的用量尾包，未返回时不虚报零用量",async t=>{
+  let supply=true;
+  const requests:boolean[]=[];
+  t.mock.method(globalThis,"fetch",async (_url:unknown,init:RequestInit)=>{
+    const body=JSON.parse(String(init.body));
+    requests.push(body.stream && body.stream_options?.include_usage);
+    const chunks:unknown[]=[{choices:[{index:0,delta:{role:"assistant",content:"完成"},finish_reason:"stop"}]}];
+    if(supply && body.stream_options?.include_usage) chunks.push({choices:[],usage:{
+      prompt_tokens:90,completion_tokens:10,total_tokens:100,prompt_tokens_details:{cached_tokens:60},
+    }});
+    return new Response(chunks.map(e=>"data: "+JSON.stringify(e)+"\n\n").join("")+"data: [DONE]\n\n",
+      {headers:{"content-type":"text/event-stream"}});
+  });
+  const call=makeLLMCaller({model:"demo",baseURL:"http://localhost/v1",apiKey:"fixture"});
+  const send=()=>call({messages:[{role:"user",content:"早"}],tools:[]});
+  const {usage}=await send();
+  assert.equal(usage?.promptTokens,90);
+  assert.equal(usage?.completionTokens,10);
+  assert.equal(usage?.cachedPromptTokens,60);
+  supply=false;
+  assert.equal((await send()).usage,undefined);
+  assert.deepEqual(requests,[true,true]);
+});
+
 test("探险只转发 Responses 公开摘要增量",async t=>{
   const seen:string[]=[];
   const item={id:"rs_1",type:"reasoning",summary:[]};

@@ -134,15 +134,49 @@ export function buildWater(cells:Cell[],kind:WaterKind,season:string,bank:VoxelB
     }
     const canal=kind==="town";
     ledge(0,.02,1,.1,-.13,.29,sea?0xdab678:canal?0x847c70:0x845d40);
+    if(kind==="forest"||kind==="lake"){
+      const creek=kind==="forest";
+      for(let j=0;j<4;j++){
+        const w=.12+rand()*(creek ? .36:.21),u=(j-1.5)*.25;
+        ledge(u,w*.52,.23,w,-.099,.082,pick(creek?[0x827c66,0x958973,0x736f62]:[0xbd9f71,0xa2946f,0x827958],rand()));
+        if(rand()<.45) ledge(u,w*.64,.09,.11,-.033,.083,pick([0xb7b298,0x747568,0x958f79],rand()));
+        if(rand()<.12) ledge(u,.027,.16,.082,.023,.085,winter?0xd3ded8:0x607745);
+      }
+    }
+    if(canal){
+      for(const u of [-.25,.25]){
+        const w=.23+rand()*.09;
+        ledge(u,w*.4,.49,w,.018,.15,pick([0x99948c,0xaba292,0xb3ae9c],rand()));
+        ledge(u,w*.4,.48,w+.018,.11,.055,winter?0xe3ebed:0xd0c5ad);
+        if(rand()<.32) ledge(u,w+.06,.35,.23,-.048,.16,0x717c75);
+      }
+      if(rand()<.36) {
+        for(const a of [-.14,0,.14]){
+          const h=.19+rand()*.27;
+          ledge(a,.37,.073,.07,h/2-.085,h,winter?0xbcaa83:0x75904e);
+          if(a===0)ledge(a,.37,.086,.09,h-.05,.14,0x92643d);
+        }
+      }
+      return;
+    }
+    if(sea && rand()<.63) {
+      // 潮线碎贝和被浸湿的砾石。
+      for(let i=0;i<4;i++){
+        const a=rand()*.86-.43;
+        ledge(a,-.13-rand()*.39,.06+rand()*.11,.068,.046,.05,
+          pick([0xffedc9,0xcea177,0xb4a48c,0xe7b994],rand()));
+      }
+      ledge(.12,.36,.28,.17,-.074,.093,0xb9a689);
+    }
     for(let j=0;j<3;j++){
-      const u=(j-1)/3, width=.09+rand()*(canal ? .04 : sea ? .23 : .31);
-      const cap=sea?pick([0xe2c085,0xe9cd96,0xf2d79f],rand()):canal?0xb3a99a:pick(pal.grass,rand());
+      const u=(j-1)/3, width=.09+rand()*(sea ? .23 : .31);
+      const cap=sea?pick([0xe2c085,0xe9cd96,0xf2d79f],rand()):pick(pal.grass,rand());
       ledge(u,width*.45,.334,width,level*.46,.16+rand()*.04,cap);
-      if(!sea && !canal && rand()<.44){
+      if(!sea && rand()<.44){
         ledge(u,width+.035,.19+rand()*.17,.18+rand()*.13,level+.008,.10+rand()*.13,
           pick(winter?[0xc9d8df,0xe6eced]:[0xbaa78c,0x8a8b81,0x9b947f,0xc6b89b],rand()));
       }
-      if(!sea&&!canal&&rand()<.22)
+      if(!sea&&rand()<.22)
         appendTuft(bank,px+dz*u+dx*.04,pz+dx*u+dz*.04,pick(pal.grassAccent,rand()),season);
     }
   });

@@ -53,6 +53,8 @@ export function buildLighthouseRenovationMesh(atmosphere?:AtmosphereSystem,lampY
     v.box(s*1.69,.72,doorZ+.69,.52,.14,1.42,stone);
     v.box(s*1.69,1.39,doorZ+1.10,.14,1.31,.14,iron);
     lantern(s*1.69,2.21,doorZ+1.10);
+    for(const y of [.86,1.94])v.box(s*1.69,y,doorZ+1.1,.22,.085,.22,gold);
+    for(let k=0;k<4;k++)v.box(s*1.69,.17+k*.134,doorZ+1.36,.39,.026,.03,stone);
     for(const t of [-1,1])v.box(s*.83,lampY,t*.83,.10,1.25,.10,gold);
   }
   for(const y of [lampY-.56,lampY+.55])v.box(0,y,0,1.80,.10,1.80,gold);
@@ -84,6 +86,8 @@ export function buildLibraryRenovationMesh(atmosphere?:AtmosphereSystem){
     const x=s*1.53;
     v.box(x,1.42,1.50,.26,2.85,.28,stone);
     for(const y of [.20,2.67])v.box(x,y,1.50,.44,.29,.45,0x99a7b7);
+    for(const y of [.42,.55,2.48])v.box(x,y,1.50,.34,.067,.36,gold);
+    v.box(x,1.32,1.65,.07,1.42,.042,0x97a5b1);
     lantern(x,2.16,1.76);
     bench(s*2.39,2.03,.04,1.39);
     flowers(s*2.36,1.24,.04,1.22);
@@ -117,6 +121,7 @@ export function buildClockPlazaRenovationMesh(atmosphere?:AtmosphereSystem){
       flowers(x,z,.09,1.75);
       v.box(x,1.49,z,.14,2.08,.14,iron);
       v.box(x,2.37,z,.28,.12,.28,gold);
+      for(const y of [1.06,2.12])v.box(x,y,z,.215,.09,.215,gold);
       lantern(x,2.78,z);
     }
     bench(s*2.42,-3.80,.09,1.85);
@@ -165,6 +170,7 @@ export function buildPierRenovationMesh(atmosphere?:AtmosphereSystem,half=2){
     for(const z of [-5.8,-3,-.20]){
       const x=s*(half+1.83);
       v.box(x,.21,z,.31,1.40,.31,timber);
+      for(let k=0;k<3;k++)v.box(x,.59+k*.075,z,.356,.06,.356,k%2?0xc59c66:cream);
       v.box(x,.9,z,.38,.13,.38,gold);
       if(z===-.20)lantern(x,1.18,z);
     }

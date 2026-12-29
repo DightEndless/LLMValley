@@ -20,6 +20,7 @@ function* cells({ x, y, w, h }: Rect) {
 
 const buildings = new Set(bp.buildings.flatMap((b) => [...cells(b)].map(key)));
 const propSizes = {
+  hedgerow: [1,1], picket: [1,1], vine_post: [1,1], crop_bed: [1,1], garden_lantern: [1,1],
   fountain: [3, 3],
   stall: [2, 1.5],
   bench: [1.5, 0.72],

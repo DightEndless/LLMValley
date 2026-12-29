@@ -1,6 +1,14 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { beats, minePose } from "./motion.ts";
+import { battleContacts, contactTime, beats, minePose, encounterSeconds } from "./motion.ts";
+test("围观节奏区分速胜、苦战、首领并保留海龙专用镜头",()=>{
+  assert.equal(encounterSeconds("root_serpent",true,[0]),3.4);
+  assert.equal(encounterSeconds("root_serpent",true,[0,18]),5.1);
+  assert.equal(encounterSeconds("root_serpent",false,[1]),5.1);
+  assert.equal(encounterSeconds("root_serpent",true,[0],6),5.1);
+  assert.equal(encounterSeconds("boss_ancient_stag",true,[0]),6.6);
+  assert.equal(encounterSeconds("chimney_wild",true,[40]),5.1);
+});
 import { DEMO_MINE_REPORTS, MinePlaybackScene } from "./scene.ts";
 import { defaultAppearance } from "../character/skeleton.ts";
 import { createVoxelOrcaRig, createVoxelCrabRig } from "../character/voxel-mascots.ts";
@@ -84,4 +92,18 @@ test("人形仅在遭遇时显示一把剑，离场和特殊形态不残留", ()
   scene.loadReport(report, {...defaultAppearance(),body:"crab"});
   assert.equal(scene.group.getObjectByName("mine:blade"),undefined);
   scene.dispose();
+});
+
+test("围观顿帧只作用于实际接触，连击不推迟反击和收尾",()=>{
+  const safe={totalHpLost:0},down={totalHpLost:10,fainted:true};
+  assert.deepEqual(battleContacts([safe],false).map(h=>h.kind),["open"]);
+  const hits=battleContacts([down,safe,safe],true);
+  assert.deepEqual(hits.map(h=>h.kind),["open","open","open","counter","finish","finish"]);
+  assert.equal(hits[4]!.slot,1);
+  for(const h of hits){
+    assert.equal(contactTime(h.at+.03,hits),h.hold?h.at:h.at+.03);
+    assert.equal(contactTime(h.at+.14,hits),h.at+.14);
+  }
+  for(let t=0;t<5.1;t+=.005)assert.ok(contactTime(t,hits)<=contactTime(t+.005,hits));
+  assert.equal(contactTime(5.1,hits),5.1);
 });

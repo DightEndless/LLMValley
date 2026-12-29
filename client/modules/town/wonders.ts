@@ -29,6 +29,7 @@ export function wonders(done:Set<string>,town:THREE.Group,beach:THREE.Group,lake
         }
         box(u,0,1.98,1.35,1.9,0x636c74,f);
         box(u,.72+j*.002,1.86,.18,1.8,j%3?0xbfb49d:0xada591,f);
+        for(const d of [-.44,.44])box(u+d*Math.cos(a),.827,.11,.025,.11,slate,f+d*Math.sin(a));
         if(j%4===0)box(u+.67*Math.cos(a),1,.22,.5,.22,slate,f+.67*Math.sin(a));
       }
       const bx=-7,bz=8.8;
@@ -45,6 +46,7 @@ export function wonders(done:Set<string>,town:THREE.Group,beach:THREE.Group,lake
       box(0,-.4,18,1.6,6.4,0xa29379);
       for(const s of [-1,1]){
         box(s*6.1,.45,5.94,1.04,1.22,0xbfad8c,3.1);
+        for(let k=0;k<12;k++)box(s*(3.39+k*.49),.68,.47,.36,.06,k%2?0xd5be9a:0xcbb38f,3.723);
         box(s*6.1,.97,6,.13,1.3,shell,3.1);
         for(let i=0;i<17;i++){
           const u=s*(3.45+i*.33);
@@ -102,6 +104,7 @@ export function wonders(done:Set<string>,town:THREE.Group,beach:THREE.Group,lake
       for(let i=-3;i<=3;i++){
         const u=i*3;
         box(u,1.65,.72,4.8,1.43,limestone);
+        for(let row=0;row<6;row++)box(u,.65+row*.38,.74,.035,1.46,0xb3997c);
         for(let k=0;k<5;k++)box(u,3.1+k*.23,.87+.13*k*k,.24,1.5,trim);
         for(const y of [.36,2.96,4.32])box(u,y,1,.19,1.65,0x947960);
         box(u,4.18,3,.31,1.45,limestone);
@@ -177,6 +180,7 @@ export function wonders(done:Set<string>,town:THREE.Group,beach:THREE.Group,lake
           box(r*c,h,.78,.23,.78,r===4.08?gold:ivory,r*s);
         if(i>1&&i<63)box(4.21*c,h+.84,.47,.1,.47,jade,4.21*s);
         if(i%4===0){
+          box(4.21*c,h+.19,.26,.11,.26,gold,4.21*s);
           box(4.21*c,h+.44,.17,.93,.17,jade,4.21*s);
           if(i%8===0)beacon(4.21*c,h+.94,4.21*s);
         }
@@ -302,6 +306,7 @@ export function wonders(done:Set<string>,town:THREE.Group,beach:THREE.Group,lake
       };
       for(let j=0;j<5;j++)drum(6.6-j*.32,-2.05+j*.46,.48,j===4?0xb6a998:0x736f72);
       for(let j=0;j<9;j++)box(0,-2+j*.25,3.2,.31,.39,0xe0cdb0,7.57-j*.33);
+      for(let j=1;j<5;j++)drum(6.62-j*.32,-1.84+j*.46,.045,j===4?gold:0x97897c);
       drum(4.42,2,4,ivory);
       drum(4.64,.38,.52,slate);
       drum(5,4,.34,ink);
@@ -375,6 +380,7 @@ export function wonders(done:Set<string>,town:THREE.Group,beach:THREE.Group,lake
       for(let j=0;j<8;j++)box(0,3.58+j*.24,8.6-j*.99,.26,6.92,j%2?brick:0xc85d40,5.04);
       box(0,1.33,2.46,2.66,.28,slate,8.26);
       for(const s of [-1,1]){
+        for(let i=0;i<5;i++)box(s*1.54,.32+i*.46,.36,.036,.45,0xcdb59c,8.59);
         box(.52*s,1.26,.96,2.38,.16,0x77412f,8.44);
         box(.52*s,1.74,.73,1.07,.08,glass,8.56);
         box(.14*s,.94,.09,.36,.1,trim,8.55);

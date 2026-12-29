@@ -1,4 +1,4 @@
-import type { UsageSummaryReport } from "../../../src/server/usage-stats.ts";
+import type { UsageBucket, UsageSummaryReport } from "../../../src/server/usage-stats.ts";
 import { el, showConfirmDialog } from "./title-dom.ts";
 
 export interface CustomPricingParams {
@@ -220,13 +220,24 @@ export function createUsageConsole(options: UsageConsoleOptions): UsageConsoleHa
       content.append(el("p", "进入小镇后可查看该存档的用量。"));
     }
     content.append(el("span", "最近 20 份会话日志 · 今天按服务器日期。以下统一按所选单价试算，并非账单。"));
+    const { calls, missingUsage, externalResults } = report.total;
+    if (missingUsage || externalResults) {
+      const gaps = [];
+      if (missingUsage) gaps.push(`${missingUsage} 次调用未返回用量`);
+      if (externalResults) gaps.push(`外部驱动返回 ${externalResults} 次，无法统计其 Token`);
+      content.append(el("p", gaps.join("；") + "。仅汇总已回报的用量。"));
+    }
+    const coverage = (row: UsageBucket) => {
+      const direct = row.calls + row.missingUsage;
+      return [direct ? `${row.calls}/${direct}` : "", row.externalResults ? `外部 ×${row.externalResults}` : ""].filter(Boolean).join(" · ");
+    };
     const cards = document.createElement("div");
     cards.className = "lv-uc-cards";
     const cardData: Array<[string, string]> = [
-      ["累计调用", `${report.total.calls} 次`],
-      ["累计 Token", fmtNum(report.total.totalTokens)],
-      ["输入缓存命中", `${report.total.cacheHitPct}%`],
-      ["统一单价试算", fmtCost(sym, report.total.estimatedCost)],
+      ["已回报 / 调用", `${calls} / ${calls + missingUsage}`],
+      ["已知 Token", calls ? fmtNum(report.total.totalTokens) : "—"],
+      ["输入缓存命中", report.total.promptTokens ? `${report.total.cacheHitPct}%` : "—"],
+      ["已知用量试算", calls ? fmtCost(sym, report.total.estimatedCost) : "—"],
     ];
     for (const [label, val] of cardData) {
       const c = document.createElement("div");
@@ -256,16 +267,16 @@ export function createUsageConsole(options: UsageConsoleOptions): UsageConsoleHa
       const table = document.createElement("table");
       table.className = "lv-uc-table";
       table.innerHTML =
-        "<thead><tr><th>居民 / 通道</th><th>调用</th><th>总 Token</th><th>缓存命中</th><th>估算费用</th></tr></thead>";
+        "<thead><tr><th>居民 / 通道</th><th>已回报 / 调用</th><th>已知 Token</th><th>缓存命中</th><th>估算费用</th></tr></thead>";
       const tbody = document.createElement("tbody");
       for (const row of report.byResident) {
         const tr = document.createElement("tr");
         const cells = [
           row.botName,
-          String(row.calls),
-          fmtNum(row.totalTokens),
-          `${row.cacheHitPct}%`,
-          fmtCost(sym, row.estimatedCost),
+          coverage(row),
+          row.calls ? fmtNum(row.totalTokens) : row.externalResults ? "不可见" : "未返回",
+          row.promptTokens ? `${row.cacheHitPct}%` : "—",
+          row.calls ? fmtCost(sym, row.estimatedCost) : "—",
         ];
         for (const text of cells) {
           const td = document.createElement("td");
@@ -287,16 +298,16 @@ export function createUsageConsole(options: UsageConsoleOptions): UsageConsoleHa
       const table = document.createElement("table");
       table.className = "lv-uc-table";
       table.innerHTML =
-        "<thead><tr><th>模型名称</th><th>调用</th><th>输入 / 输出</th><th>缓存命中</th><th>估算费用</th></tr></thead>";
+        "<thead><tr><th>模型名称</th><th>已回报 / 调用</th><th>输入 / 输出</th><th>缓存命中</th><th>估算费用</th></tr></thead>";
       const tbody = document.createElement("tbody");
       for (const row of report.byModel) {
         const tr = document.createElement("tr");
         const cells = [
           row.model,
-          String(row.calls),
-          `${fmtNum(row.promptTokens)} / ${fmtNum(row.completionTokens)}`,
-          `${row.cacheHitPct}%`,
-          fmtCost(sym, row.estimatedCost),
+          coverage(row),
+          row.calls ? `${fmtNum(row.promptTokens)} / ${fmtNum(row.completionTokens)}` : "—",
+          row.promptTokens ? `${row.cacheHitPct}%` : "—",
+          row.calls ? fmtCost(sym, row.estimatedCost) : "—",
         ];
         for (const text of cells) {
           const td = document.createElement("td");
@@ -313,10 +324,10 @@ export function createUsageConsole(options: UsageConsoleOptions): UsageConsoleHa
       const values = new Map<string, number>();
       const update = () => {
         const sum = [...values.values()].reduce((a,b) => a+b, 0);
-        subtotal.textContent = "分模型计价 · " + fmtCost(sym, sum) + "（" + (report.byModel.length-values.size) + " 项未计价）";
+        subtotal.textContent = "分模型计价 · " + (values.size ? fmtCost(sym, sum) : "—") + "（" + (report.byModel.length-values.size) + " 项未计价）";
       };
       for (const row of report.byModel) {
-        if (row.model === "unknown") continue;
+        if (row.model === "unknown" || !row.calls) continue;
         const line = el("div", "", "lv-uc-rate");
         const cost = el("span");
         line.append(el("strong", row.model));

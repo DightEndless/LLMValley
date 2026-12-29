@@ -1,6 +1,8 @@
+import { MonsterRig } from "./monster-rig.ts";
+import { rootMonster } from "./root-monster.ts";
 import { bindLocomotion, gaitFor } from "../character/human-motion.ts";
 import { mascotPose } from "../character/mascot-motion.ts";
-import { beats, minePose, pulseTrail } from "./motion.ts";
+import { battleContacts, contactTime, beats, minePose, pulseTrail, encounterSeconds } from "./motion.ts";
 // ============================================================
 // 3D 矿洞自动播片场景（Mine Cutaway Playback Stage）
 //
@@ -10,6 +12,7 @@ import { beats, minePose, pulseTrail } from "./motion.ts";
 // ============================================================
 
 import * as THREE from "../../vendor/three.module.min.js";
+import {isHeadworks} from "./headworks.ts";
 import { buildDiorama, vein } from "./diorama.ts";
 import { buildFord } from "./ford.ts";
 import { buildShallow } from "./shallow-scene.ts";
@@ -17,7 +20,7 @@ import {VoxelBuilder as TunnelBuilder} from "../../engine/voxel-builder.ts";
 import { buildPassage } from "./passage.ts";
 import { buildLake } from "./lake.ts";
 import { buildThermal } from "./thermal.ts";
-import { buildLeviathan } from "./leviathan.ts";
+import { buildLeviathan, caldera } from "./leviathan.ts";
 import { VoxelBuilder } from "../../engine/voxel-builder.ts";
 import { faunaModel } from "./fauna-models.ts";
 import {backdrop} from "./backdrop.ts";
@@ -73,6 +76,8 @@ export interface MineRoom {
   field?:import("../../../src/core/expedition-map.ts").Field;
   district?:MineRoom[];
   terrainKey?:string;
+  gardenerByResident?:Record<string,string>;
+  gardenerState?:"returned"|"loan"|"lost";
   layout?:{span:number;seam:number};
   counts?:number[];
   nodes?:number[];
@@ -424,11 +429,24 @@ function getZoneTheme(zoneKey: MineZoneKey): {
   };
 }
 
-function buildVoxelMonster(enc: Pick<ApiMineMonsterEncounter,"id"|"isBoss"> | undefined, zoneKey: MineZoneKey): THREE.Group {
+// The ford is 14 local units wide. Its central channel and both bridge
+// ends are unsuitable for combat, including while the bridge is being built.
+export function fordFormation(room:{x:number;z:number;rx:number},count:number){
+  const x=room.x-3.55*room.rx/7;
+  return {x,z:room.z,angle:(slot:number)=>-1.04-(slot-(count-1)/2)*.79};
+}
+
+function arenaAngle(slot:number,count:number){
+  return count===1?-1.1:count===3?[-1.55,.43,2.13][slot]??0:(slot/(count-1)-.5)*3.56;
+}
+
+export function buildVoxelMonster(enc: Pick<ApiMineMonsterEncounter,"id"|"isBoss"> | undefined, zoneKey: MineZoneKey): THREE.Group {
+  if(enc?.id==="root_serpent"||enc?.id==="boss_tide_root")return rootMonster(enc.id);
   const fauna = faunaModel(enc?.id ?? "");
   if (fauna) return fauna;
   const g = new THREE.Group();
-  const vb = new VoxelBuilder();
+  const torso = new VoxelBuilder(), body=new THREE.Group(), rig=new MonsterRig(body);
+  let vb=torso;
   const id = enc?.id ?? "";
   const isBoss = Boolean(enc?.isBoss);
   const scale = isBoss ? 1.42 : 1.0;
@@ -438,6 +456,7 @@ function buildVoxelMonster(enc: Pick<ApiMineMonsterEncounter,"id"|"isBoss"> | un
   if(id==="lantern_cap"){
     for(const s of [-1,1,0]){
       const x=s*.47,y=s===0?.78:s===1?.36:.46,z=s===0?0:.18,r=s===0?.94:.52;
+      vb = rig.part("stem",x,0,z);
       cube(x,0,z,r*.52,y,r*.48,0x367570);
       cube(x,y-.12,z,r*.83,.15,r*.79,0xffdf7a);
       cube(x,y,z,r,.15,r*.9,0xdf5340);
@@ -453,12 +472,14 @@ function buildVoxelMonster(enc: Pick<ApiMineMonsterEncounter,"id"|"isBoss"> | un
     cube(0,.56,.12,.23,.54,.26,0x986035);
     cube(0,1,.19,.54,.28,.36,0xbb7d42);
     for(const s of [-1,1]){
+      vb = torso;
       cube(s*.23,1.11,.34,.17,.18,.18,0xcafd6c);
       cube(s*.17,1.29,.16,.048,.27,.055,0x573324);
       for(const z of [-.4,-.07]){
         cube(s*.23,.37,z,.44,.09,.11,0x86502f);
         cube(s*.42,0,z,.09,.38,.09,0x533728);
       }
+      vb = rig.part("blade",s*.16,.84,.22);
       cube(s*.36,.77,.26,.57,.13,.17,0xb87735);
       cube(s*.61,.82,.34,.15,.52,.15,0xcea552);
       for(let i=0;i<4;i++)cube(s*(.6-i*.075),1.3-i*.088,.46,.13,.12,.14,0xeaf5ab);
@@ -467,20 +488,23 @@ function buildVoxelMonster(enc: Pick<ApiMineMonsterEncounter,"id"|"isBoss"> | un
     cube(0,.26,0,1.18,.81,1,0xc0d6ef);
     for(const x of [-.44,0,.44])for(const z of [-.32,.18])
       cube(x,.49,z,.64,x===0?.86:.65,.66,0xf8fcff);
+    vb = rig.part("head",0,.77,.4);
     cube(0,.49,.53,.64,.55,.36,0x545177);
     cube(0,.97,.57,.56,.24,.38,cream);
     for(const s of [-1,1]){
       cube(s*.45,.77,.52,.26,.32,.28,0xd39a68);
       cube(s*.45,.85,.69,.13,.14,.1,cream);
       cube(s*.15,.74,.72,.09,.12,.06,cream);
-      for(const z of [-.32,.3])cube(s*.38,0,z,.2,.32,.21,0x565070);
+      for(const z of [-.32,.3])rig.part("leg",s*.38,.32,z).box(s*.38,.16,z,.2,.32,.21,0x565070);
     }
   }else if(id==="prism_butterfly"){
     cube(0,.41,0,.19,.79,.23,dark);
     for(const s of [-1,1]){
+      vb = torso;
       cube(s*.1,1.14,0,.05,.28,.06,gold);
       for(let i=0;i<5;i++){
         const x=s*(.19+i*.18),y=.7+i*.14;
+        vb = rig.part("fan",s*.1,.8,0);
         cube(x,y,0,.2,.55,.18,0x403d87);
         cube(x,y+.07,.11,.17,.38,.09,[0x7cf4ee,0x61d8ff,0x809aff,0xbc91fa,0xffabeb][i]!);
         cube(x,y+.18,.17,.12,.11,.04,cream);
@@ -492,88 +516,89 @@ function buildVoxelMonster(enc: Pick<ApiMineMonsterEncounter,"id"|"isBoss"> | un
     cube(0,.42,0,.65,.68,.5,0x653934);
     cube(0,.53,.26,.42,.47,.06,dark);
     cube(0,.69,.3,.14,.16,.06,gold);
+    vb = rig.part("head",0,1.12,0);
     cube(0,1.12,0,.83,.61,.68,0xb77643);
     cube(0,1.24,.35,.66,.33,.04,0x44273a);
     cube(0,1.69,0,.9,.11,.75,0x694232);
     for(const s of [-1,1]){
       cube(s*.17,1.31,.39,.08,.18,.05,gold);
+      vb = torso;
       cube(s*.21,0,0,.25,.42,.32,0x754437);
+      vb = rig.part("arm",s*.43,1,0);
       cube(s*.5,.87,0,.38,.3,.47,0xd09850);
       cube(s*.56,.36,.1,.29,.54,.34,0x955035);
       cube(s*.56,.31,.1,.33,.11,.38,gold);
+      vb = torso;
       cube(s*.52,1.17,0,.023,1,.024,0xffda80);
     }
+    vb = torso;
     cube(0,2.14,0,1.25,.07,.11,0x905631);
   }else if(id==="sun_hawk"){
     cube(0,.54,0,.52,.58,.94,0xffeed6);
+    vb = rig.part("head",0,.96,.31);
     cube(0,.95,.41,.48,.4,.47,0xfffcf0);
     cube(0,.96,.71,.17,.17,.24,gold);
     cube(0,.88,.79,.13,.1,.09,0xc56829);
     for(const s of [-1,1]){
+      vb = rig.part("head",0,.96,.31);
       cube(s*.16,1.1,.65,.11,.08,.06,dark);
+      vb = torso;
       cube(s*.15,.44,-.63,.18,.12,1.05,0xd96c34);
       for(let i=0;i<6;i++){
         const x=s*(.31+.18*i),y=.73+.145*i;
+        vb = rig.part("wing",s*.24,.84,0);
         cube(x,y,-.09*i,.2,.41,.88-i*.07,0xfffaf0);
         cube(x,y+.32,.31-.13*i,.205,.11,.15,i<4?gold:0xcf5433);
         cube(x,y-.05,-.43-.065*i,.16,.17,.32,0xe58c42);
       }
     }
-  }else if (id.includes("root_serpent")) {
-    // 根须水蛇：盘曲翠褐藤蔓蛇身 + 叶片颈领 + 琥珀亮眼
-    vb.block(-0.48, 0, -0.44, 0.96, 0.28, 0.88, 0x3b6b4c, { skipBottom: true });
-    vb.block(-0.34, 0.28, -0.28, 0.68, 0.36, 0.56, 0x4d875c);
-    vb.block(-0.24, 0.64, -0.14, 0.48, 0.52, 0.44, 0x5c3e26);
-    vb.block(-0.32, 0.88, -0.06, 0.64, 0.14, 0.38, 0x62d98e); // 叶片颈领
-    vb.block(-0.26, 1.02, -0.04, 0.52, 0.36, 0.54, 0x447a54);
-    vb.block(-0.18, 1.16, 0.48, 0.11, 0.11, 0.08, 0xffe46b);
-    vb.block(0.07, 1.16, 0.48, 0.11, 0.11, 0.08, 0xffe46b);
   } else if (id.includes("bog_mossling")) {
     // 泥沼苔灵：圆润湿苔团躯干 + 头顶荧光嫩芽 + 幽绿双眼
     vb.block(-0.44, 0, -0.40, 0.88, 0.54, 0.80, 0x3b6e44, { skipBottom: true });
     vb.block(-0.34, 0.54, -0.30, 0.68, 0.24, 0.60, 0x569c57);
+    vb = rig.part("crest",0,.78,0);
     vb.block(-0.08, 0.78, -0.08, 0.16, 0.32, 0.16, 0x8ef582); // 顶芽
     vb.block(-0.24, 0.96, -0.08, 0.22, 0.12, 0.16, 0xa8ff8a);
     vb.block(0.02, 0.96, -0.08, 0.22, 0.12, 0.16, 0xa8ff8a);
+    vb = torso;
     vb.block(-0.20, 0.30, 0.38, 0.12, 0.12, 0.08, 0xb8ffea);
     vb.block(0.08, 0.30, 0.38, 0.12, 0.12, 0.08, 0xb8ffea);
-  } else if (id.includes("tide_root")) {
-    // 潮根守卫（BOSS）：盘根巨木守卫 + 胸口潮汐水核 + 青苔双肩
-    vb.block(-0.52, 0, -0.34, 0.38, 0.58, 0.68, 0x47301e, { skipBottom: true });
-    vb.block(0.14, 0, -0.34, 0.38, 0.58, 0.68, 0x47301e, { skipBottom: true });
-    vb.block(-0.62, 0.58, -0.42, 1.24, 0.86, 0.84, 0x5c3e26);
-    vb.block(-0.22, 0.82, 0.38, 0.44, 0.38, 0.12, 0x4ce8e0); // 潮汐水核
-    vb.block(-0.88, 0.52, -0.22, 0.28, 0.82, 0.44, 0x4b7d48); // 左藤臂
-    vb.block(0.60, 0.52, -0.22, 0.28, 0.82, 0.44, 0x4b7d48); // 右藤臂
-    vb.block(-0.32, 1.44, -0.28, 0.64, 0.48, 0.56, 0x4d3420);
-    vb.block(-0.42, 1.88, -0.34, 0.84, 0.20, 0.68, 0x4a9454); // 苔藓冠顶
-    vb.block(-0.18, 1.62, 0.26, 0.12, 0.12, 0.08, 0x7ef7ff);
-    vb.block(0.06, 1.62, 0.26, 0.12, 0.12, 0.08, 0x7ef7ff);
   } else if (id.includes("obsidian_beetle")) {
     // 黑曜甲虫：紫黑黑曜石厚甲 + 金色大颚 + 发光复眼
     vb.block(-0.48, 0.12, -0.46, 0.96, 0.44, 0.92, 0x2a1d38);
     vb.block(-0.38, 0.56, -0.36, 0.76, 0.20, 0.72, 0x4b2f69);
     vb.block(-0.12, 0.62, -0.28, 0.24, 0.18, 0.54, 0x9c62f0); // 紫晶背脊
+    vb = rig.part("jaw",-.26,.25,.44);
     vb.block(-0.34, 0.16, 0.44, 0.16, 0.18, 0.32, 0xe8b246); // 左大颚
+    vb = rig.part("jaw",.26,.25,.44);
     vb.block(0.18, 0.16, 0.44, 0.16, 0.18, 0.32, 0xe8b246); // 右大颚
+    vb = torso;
     vb.block(-0.22, 0.34, 0.44, 0.11, 0.11, 0.08, 0xffcc4d);
     vb.block(0.11, 0.34, 0.44, 0.11, 0.11, 0.08, 0xffcc4d);
   } else if (id.includes("spore_moth")) {
     // 孢子灯蛾：发光琥珀双翼 + 绒毛躯干 + 触角
     vb.block(-0.22, 0.54, -0.34, 0.44, 0.44, 0.68, 0x6b4a30);
+    vb = rig.part("wing",-.22,.74,0);
     vb.block(-1.02, 0.68, -0.28, 0.80, 0.12, 0.68, 0xf2b84b); // 左翅
+    vb = rig.part("wing",.22,.74,0);
     vb.block(0.22, 0.68, -0.28, 0.80, 0.12, 0.68, 0xf2b84b); // 右翅
+    vb = rig.part("wing",-.22,.74,0);
     vb.block(-0.82, 0.80, -0.10, 0.34, 0.06, 0.30, 0xfff099); // 翅斑
+    vb = rig.part("wing",.22,.74,0);
     vb.block(0.48, 0.80, -0.10, 0.34, 0.06, 0.30, 0xfff099);
+    vb = torso;
     vb.block(-0.16, 0.72, 0.32, 0.10, 0.10, 0.08, 0xffef7a);
     vb.block(0.06, 0.72, 0.32, 0.10, 0.10, 0.08, 0xffef7a);
   } else if (id.includes("ancient_stag")) {
     // 古木岩鹿（BOSS）：四足岩木鹿身 + 青苔背脊 + 分叉琥珀巨角
     for (const [lx, lz] of [[-0.36, -0.44], [0.18, -0.44], [-0.36, 0.24], [0.18, 0.24]] as const) {
+      vb = rig.part("leg",lx+.09,.64,lz+.09);
       vb.block(lx, 0, lz, 0.18, 0.64, 0.18, 0x4d3524, { skipBottom: true });
     }
+    vb = torso;
     vb.block(-0.42, 0.64, -0.52, 0.84, 0.56, 1.04, 0x66462e);
     vb.block(-0.34, 1.20, -0.42, 0.68, 0.14, 0.76, 0x528f4b); // 背苔
+    vb = rig.part("head",0,1.16,.31);
     vb.block(-0.22, 1.12, 0.22, 0.44, 0.52, 0.36, 0x5c3e28); // 脖颈
     vb.block(-0.26, 1.54, 0.20, 0.52, 0.38, 0.56, 0x755238); // 鹿首
     // 分叉发光琥珀巨角
@@ -586,8 +611,11 @@ function buildVoxelMonster(enc: Pick<ApiMineMonsterEncounter,"id"|"isBoss"> | un
   } else if (id.includes("cloud_falcon")) {
     // 云翼风隼：青白羽翼 + 金喙 + 灵动黑眼
     vb.block(-0.24, 0.64, -0.34, 0.48, 0.46, 0.68, 0xd8eef7);
+    vb = rig.part("wing",-.24,.89,0);
     vb.block(-1.10, 0.82, -0.18, 0.86, 0.14, 0.48, 0x7ac7eb); // 左翼
+    vb = rig.part("wing",.24,.89,0);
     vb.block(0.24, 0.82, -0.18, 0.86, 0.14, 0.48, 0x7ac7eb); // 右翼
+    vb = rig.part("head",0,1,.24);
     vb.block(-0.18, 1.10, -0.02, 0.36, 0.32, 0.36, 0xf2fbff); // 隼首
     vb.block(-0.08, 1.16, 0.34, 0.16, 0.12, 0.22, 0xf2b838); // 金喙
     vb.block(-0.15, 1.24, 0.30, 0.08, 0.08, 0.08, 0x1a2230);
@@ -595,9 +623,13 @@ function buildVoxelMonster(enc: Pick<ApiMineMonsterEncounter,"id"|"isBoss"> | un
   } else if (id.includes("lumen_wisp")) {
     // 辉光星灵：菱形星核 + 环绕光环块 + 星瞳
     vb.block(-0.28, 0.62, -0.28, 0.56, 0.56, 0.56, 0xfff08a);
+    vb = rig.part("orb",-.47,.91,0);
     vb.block(-0.56, 0.82, -0.08, 0.18, 0.18, 0.18, 0x7ef5ff);
+    vb = rig.part("orb",.47,.91,0);
     vb.block(0.38, 0.82, -0.08, 0.18, 0.18, 0.18, 0x7ef5ff);
+    vb = rig.part("crest",0,1.26,0);
     vb.block(-0.09, 1.26, -0.09, 0.18, 0.22, 0.18, 0xffffff);
+    vb = torso;
     vb.block(-0.16, 0.84, 0.26, 0.09, 0.11, 0.08, 0x264b6e);
     vb.block(0.07, 0.84, 0.26, 0.09, 0.11, 0.08, 0x264b6e);
   } else if (id.includes("canopy_spirit")) {
@@ -605,11 +637,16 @@ function buildVoxelMonster(enc: Pick<ApiMineMonsterEncounter,"id"|"isBoss"> | un
     vb.block(-0.34, 0.48, -0.30, 0.68, 0.94, 0.60, 0xf2f8ff);
     vb.block(-0.24, 0.72, 0.28, 0.48, 0.44, 0.10, 0x78f5ff); // 星辉胸核
     // 双层展开光翼
+    vb = rig.part("wing",-.34,1.13,0);
     vb.block(-1.26, 1.02, -0.18, 0.92, 0.22, 0.34, 0xffe87a);
+    vb = rig.part("wing",.34,1.13,0);
     vb.block(0.34, 1.02, -0.18, 0.92, 0.22, 0.34, 0xffe87a);
+    vb = rig.part("fan",-.34,.75,0);
     vb.block(-1.04, 0.66, -0.14, 0.70, 0.18, 0.28, 0x8ef5e8);
+    vb = rig.part("fan",.34,.75,0);
     vb.block(0.34, 0.66, -0.14, 0.70, 0.18, 0.28, 0x8ef5e8);
     // 头部与树冠花环王冠
+    vb = rig.part("head",0,1.42,0);
     vb.block(-0.28, 1.42, -0.24, 0.56, 0.46, 0.48, 0xfff8e6);
     vb.block(-0.36, 1.86, -0.30, 0.72, 0.16, 0.60, 0x72db78);
     vb.block(-0.14, 2.02, -0.14, 0.28, 0.22, 0.28, 0xfff078);
@@ -702,42 +739,39 @@ function buildVoxelMonster(enc: Pick<ApiMineMonsterEncounter,"id"|"isBoss"> | un
           for (let j = 0; j < 5; j++) vb.box(0, .54 + .19 * j, -.42, .16, .15, .31, j % 2 ? 0xff7522 : 0xffc34b);
         }
         break;
-      case "boss_tide_root":
-        vb.box(s * .76, 1.40, 0, .52, .35, .60, 0x59943a);
-        vb.box(s * .84, .82, .14, .31, .55, .39, 0x78512b);
-        vb.box(s * .84, .60, .25, .40, .30, .45, 0x336449);
-        for (let j = 0; j < 3; j++) {
-          vb.box(s * (.60 + j * .15), 1.64, 0, .12, j === 1 ? .50 : .32, .18, 0x6aeacb);
-          vb.box(s * (.25 + j * .12), 2.10 + .12 * j, 0, .20, .17, .19, 0x72b742);
-        }
-        vb.box(s * .57, .95, .42, .075, .76, .09, 0x49c8ae);
-        break;
       case "boss_ancient_stag":
+        vb = rig.part("head",0,1.16,.31);
         vb.box(s * .30, 1.91, .33, .42, .15, .14, 0xe89c3e);
         vb.box(s * .30, 1.80, .31, .22, .15, .22, 0x946036);
         vb.box(s * .24, 1.69, .61, .06, .09, .11, 0xffea92);
         vb.box(s * .095, 1.61, .82, .19, .18, .22, 0xc99056);
+        vb = torso;
         vb.box(s * .39, 1.11, -.05, .15, .33, .66, 0x8abf4a);
         vb.box(s * .48, 1.11, 0, .05, .19, .17, 0xf4ca52);
+        vb = rig.part("head",0,1.16,.31);
         vb.box(s * .71, 2.49, .22, .18, .20, .22, 0xffc34a);
         vb.box(s * .80, 2.63, .17, .12, .24, .14, 0xffdf72);
         vb.box(s * .42, 2.32, .47, .14, .23, .25, 0xffcb4b);
         break;
       case "boss_canopy_spirit":
         for (let j = 0; j < 5; j++) {
+          vb = rig.part("wing",s*.34,1.13,0);
           const h = 1.12 + j * .13;
           vb.box(s * (.48 + j * .19), h, .04, .21, .29 + j * .085, .16, j % 2 ? 0xffcf59 : 0xffec95);
+          vb = rig.part("fan",s*.34,.75,0);
           vb.box(s * (.48 + j * .19), h - .32, .10, .17, .21, .12, 0x64d6d8);
+          vb = rig.part("head",0,1.42,0);
           vb.box(s * (.15 + .065 * j), 1.98 + .08 * j, 0, .13, .17, .15, j % 2 ? 0xfcd658 : 0xfbfaca);
         }
+        vb = torso;
         vb.box(s * .23, .49, .08, .22, .29, .42, 0x95ecee);
         vb.box(s * .14, .30, .06, .14, .31, .19, 0xffdd73);
         break;
       case "rock_beetle":
       case "obsidian_beetle":
-      case "frost_spider":
-        for (let i = -1; i <= 1; i++) vb.box(s * .44, .16, i * .25, .18, .32, .11, 0x38293e);
-        vb.box(s * .32, .52, 0, .15, .11, .59, id === "frost_spider" ? 0x8ae2ff : 0xdba143);
+        for(let i=-1;i<=1;i++)rig.part("leg",s*.44,.30,i*.25).box(s*.44,.16,i*.25,.18,.32,.11,0x38293e);
+        vb = torso;
+        vb.box(s * .32, .52, 0, .15, .11, .59, 0xdba143);
         break;
       case "azure_jelly":
         for (let j = 0; j < 3; j++) vb.box(s * (.13 + j * .13), .23, .27 - j * .23, .07, .4, .08, 0xbde8ff);
@@ -754,10 +788,10 @@ function buildVoxelMonster(enc: Pick<ApiMineMonsterEncounter,"id"|"isBoss"> | un
         break;
     }
   }
-  const mesh = vb.toMesh({ castShadow: true, receiveShadow: true, roughness: 0.78 });
-  mesh.scale.setScalar(scale);
-  g.add(mesh);
-  return g;
+  if(id!=="lantern_cap")body.add(torso.toMesh({castShadow:true,receiveShadow:true,roughness:.78}));
+  body.scale.setScalar(scale);
+  g.add(body);
+  return rig.bind(g,id);
 }
 
 function makeHpPopupSprite(text: string, color = "#ff7c6e"): THREE.Sprite {
@@ -935,6 +969,7 @@ export class MinePlaybackScene {
   worldMinute=0;
   private followId?:string;
   private parked?:{x:number;z:number};
+  private readonly lead=new THREE.Vector2();
   parkCamera(){
     if(!this.room?.district)return;
     this.parked={x:7-this.group.position.x,z:5-this.group.position.z};
@@ -955,7 +990,11 @@ export class MinePlaybackScene {
       const target=district.find(r=>r.site===p.track?.rush);
       if(target)target.rush=true;
     }
-    const terrainKey=JSON.stringify(district.map(r=>[r.field,r.nodes,r.act,r.stage,r.cleared,r.drained,r.lowered,r.remaining,r.rush,r.people.map(p=>p.journey?.via)]));
+    for(const r of district)if(r.gardenerByResident){
+      const state=r.gardenerByResident[focus??r.people[0]?.id??""];
+      r.gardenerState=state==="returned"||state==="loan"?state:"lost";
+    }
+    const terrainKey=JSON.stringify(district.map(r=>[r.field,r.nodes,r.act,r.stage,r.cleared,r.drained,r.lowered,r.remaining,r.rush,r.gardenerState,r.people.map(p=>p.journey?.via)]));
     this.observe({...room,district,terrainKey,layout:undefined,people},bots,focus);
   }
   private slide=0;
@@ -966,13 +1005,87 @@ export class MinePlaybackScene {
     actor.shock={start:this.motionTime,kind,side:this.room?.people.find(p=>p.id===id)?.arrival??-1};
   }
   private dragonStart?:number;
+  private bay?:{root:THREE.Group;animate:(t:number)=>void;start:number;battle:boolean};
+  private enterBay(battle:boolean,won=false){
+    const root=new THREE.Group(),center=this.room!.field!.room;
+    root.position.set(center.x,0,center.z);
+    this.group.add(root);
+    this.bay={root,animate:caldera(root,battle,won),start:this.motionTime,battle};
+  }
+  frameBay(camera:THREE.PerspectiveCamera){
+    if(!this.bay&&this.arena&&!this.parked&&!this.reduceBattleMotion){
+      const age=this.motionTime-this.arena.start;
+      const weight=THREE.MathUtils.smoothstep(age,0,.86)*(1-THREE.MathUtils.smoothstep(age,4.05,5.08));
+      const reach=this.arena.members.length>1||this.arena.enemy.startsWith("boss_")?5.2:3.9;
+      const target=new THREE.Vector3(7,.65,5);
+      const distance=camera.position.distanceTo(target);
+      const min=reach/(Math.tan(camera.fov*Math.PI/360)*Math.min(1,camera.aspect));
+      const push=weight*Math.max(0,Math.min(.34,1-min/distance));
+      camera.position.lerp(target,push);
+      camera.position.y-=push*2.8;
+      const original=camera.quaternion.clone();
+      camera.lookAt(target);
+      camera.quaternion.slerp(original,1-weight);
+      for(const hit of this.arena.hits){
+        const t=age-hit.at;
+        if(!hit.hold||t<0||t>.18)continue;
+        const kick=Math.sin(t*52)*(1-t/.18)**2*(hit.kind==="finish"?.115:.068);
+        camera.translateX(hit.kind==="counter"?-kick:kick);
+        camera.translateY(-kick*.56);
+      }
+    }
+    if(!this.bay)return;
+    const {battle,start}=this.bay,t=this.motionTime-start;
+    const pull=THREE.MathUtils.smoothstep(t,0,2.8);
+    const zoom=Math.max(1,1.28/camera.aspect)*Math.tan(Math.PI*25/360)/Math.tan(camera.fov*Math.PI/360);
+    const target=new THREE.Vector3(7,battle?2:1.7, battle?2:-.5);
+    camera.position.set(-7+pull*5,battle?5.6:7,battle?24:26+7*pull).multiplyScalar(zoom).add(target);
+    camera.lookAt(target);
+  }
   private afterArena?:()=>void;
-  private arena?:{start:number;enemy:string;members:Pick<ApiPartyExpeditionMemberReport,"botId"|"totalHpLost"|"fainted">[];won:boolean};
+  private reduceBattleMotion=false;
+  private liveScore?:{start:number;seconds:number};
+  paceLiveEncounter(rounds=0){
+    const battle=this.arena;
+    if(!battle)return;
+    const seconds=encounterSeconds(battle.enemy,battle.won,battle.members.map(m=>m.totalHpLost),rounds);
+    this.liveScore={start:battle.start,seconds};
+    return seconds;
+  }
+  get liveContact(){
+    if(!this.liveScore||!this.arena)return;
+    return this.motionTime-this.liveScore.start >= (this.arena.enemy==="chimney_wild"?3.55:2.7);
+  }
+  private battleFx?:THREE.Group;
+  private readonly flashMaterials=new Set<THREE.MeshStandardMaterial>();
+  private prepareBattleFx(){
+    this.monsterRoot?.traverse(obj=>{
+      if(obj instanceof THREE.Mesh&&obj.material instanceof THREE.MeshStandardMaterial&&
+        obj.material.emissiveIntensity===0)this.flashMaterials.add(obj.material);
+    });
+    const fx=new THREE.Group();
+    const glow=(color:number)=>new THREE.MeshBasicMaterial({
+      color,transparent:true,depthWrite:false,side:THREE.DoubleSide,toneMapped:false
+    });
+    const wave=new THREE.Mesh(new THREE.RingGeometry(.91,1,32),glow(0xff995b));
+    wave.rotation.x=-Math.PI/2;
+    fx.add(wave);
+    for(const angle of [.74,-.74]){
+      const cut=new THREE.Mesh(new THREE.OctahedronGeometry(1),glow(0xffefaa));
+      cut.rotation.z=angle;
+      fx.add(cut);
+    }
+    fx.visible=false;
+    this.fxGroup.add(fx);
+    this.battleFx=fx;
+  }
+  private arena?:{age:number;hits:ReturnType<typeof battleContacts>;bank?:ReturnType<typeof fordFormation>;start:number;enemy:string;members:Pick<ApiPartyExpeditionMemberReport,"botId"|"totalHpLost"|"fainted">[];won:boolean};
   surround(enemy:string,members:NonNullable<MinePlaybackScene["arena"]>["members"],won:boolean){
     if(!this.room||!members.length)return;
     this.endIncident();
     this.disposeMonster();
-    if(enemy==="chimney_wild"&&!this.room.district)this.dragon(true);
+    if(enemy==="chimney_wild"&&this.room.district)this.enterBay(true,won);
+    else if(enemy==="chimney_wild")this.dragon(true);
     else{
       const monster=this.room.zone==="dream"
         ? buildVoxelMonster({id:enemy,isBoss:enemy.startsWith("boss_")},this.room.act==="树冠"?"wt_canopy":this.room.act==="树心"?"wt_heart":"wt_roots")
@@ -989,12 +1102,17 @@ export class MinePlaybackScene {
         a.pos.set(point.x,0,point.z);
       }
     }
-    this.arena={start:this.motionTime,enemy,members,won};
+    this.reduceBattleMotion=typeof matchMedia==="function"&&matchMedia("(prefers-reduced-motion: reduce)").matches;
+    if(this.monsterRoot)this.prepareBattleFx();
+    const bank=this.room.district&&this.room.site==="ford"
+      ?fordFormation(this.room.field!.room,members.length):undefined;
+    const hits=enemy==="chimney_wild"?[]:battleContacts(members,won);
+    this.arena={start:this.motionTime,age:0,hits,enemy,members,won,bank};
   }
   private arenaFrame(dt:number){
     const battle=this.arena!;
     const {enemy,members,won}=battle;
-    const age=this.motionTime-battle.start;
+    const age=battle.age;
     const dragon=enemy==="chimney_wild",golem=enemy==="boss_crystal_golem",crab=enemy==="boss_frost_crab",wyrm=enemy==="boss_core_wyrm";
     const boss=golem||crab||wyrm;
     const impact=dragon?3.55:2.7;
@@ -1002,33 +1120,56 @@ export class MinePlaybackScene {
     const pulse=Math.max(0,1-Math.abs(age-impact)/.42);
     const wind=Math.max(0,1-Math.abs(age-impact+.42)/.44);
     const center=this.room?.district&&this.room.field!.room;
-    const cx=center?.x??(dragon?8:7),cz=center?.z??(dragon?3.6:4.8);
+    const cx=battle.bank?.x??center?.x??(dragon?8:7),cz=this.bay?center!.z-2:center?.z??(dragon?3.6:4.8);
     const mon=this.monsterRoot;
     if(mon){
-      mon.userData.pose?.(age);
-      const size=(crab?1.52:golem?1.12:wyrm?1.35:1.22)*Math.min(1,age*3)*(won?Math.max(0,Math.min(1,(4.85-age)*2)):1);
-      mon.scale.setScalar(size);
-      mon.position.set(cx, boss||enemy==="boss_ancient_stag"?0:.85+.15*Math.sin(age*9),cz+.48*pulse);
-      if(golem){
-        mon.position.y=wind*.78;
-        mon.rotation.x=.36*pulse-.28*wind;
-        this.group.position.x+=.11*pulse*Math.sin(age*63);
-      }else if(enemy==="boss_ancient_stag"){
-        const side=members.length===1?-1:1;
-        mon.rotation.y=side*(.88+.09*Math.sin(age*2)+.18*pulse);
-        mon.rotation.x=.25*wind-.12*pulse;
-        mon.position.x+=side*(.58+.42*pulse-.14*wind);
-      }else if(crab)mon.rotation.y=wind*-.78+pulse*.95;
-      else if(wyrm){
-        mon.rotation.y=wind*2.8-pulse*.35;
-        mon.position.z+=pulse*.67;
-        mon.rotation.x=pulse*.52;
-      }else mon.rotation.y=Math.sin(age*3)*.64;
+      const death=won?THREE.MathUtils.smoothstep(age,3.61+.14*(members.length-1),4.58):0;
+      const size=(crab?1.52:golem?1.12:wyrm?1.35:1.22)*Math.min(1,age*3);
+      mon.scale.setScalar(size*(won?1-THREE.MathUtils.smoothstep(age,4.58,4.92):1));
+      const slot=Math.max(0,members.findIndex(m=>m.totalHpLost>0));
+      const angle=battle.bank?.angle(slot)??arenaAngle(slot,members.length);
+      mon.position.set(cx,0,cz);
+      mon.rotation.set(0,Math.atan2(Math.sin(angle),.81*Math.cos(angle)),0);
+      let strike=0,glint=0,direction=angle;
+      for(const hit of battle.hits){
+        const t=age-hit.at;
+        if(hit.kind==="counter"||t<0||t>=.19)continue;
+        const strength=(1-t/.19)**2;
+        // Keep silhouettes readable through a party volley.
+        glint=Math.max(glint,strength*(hit.hold?(hit.kind==="finish"?.78:.6):.18));
+        if(strength>strike){
+          strike=strength;
+          direction=battle.bank?.angle(hit.slot)??arenaAngle(hit.slot,members.length);
+        }
+      }
+      for(const mat of this.flashMaterials){
+        mat.emissive.setHex(0xffedd6);
+        mat.emissiveIntensity=this.reduceBattleMotion?0:glint;
+      }
+      mon.userData.attack(age-impact,strike,this.reduceBattleMotion,death);
+      const fx=this.battleFx;
+      if(fx){
+        fx.visible=strike>0||pulse>0||wind>0;
+        fx.position.set(cx,0,cz);
+        const wave=fx.children[0] as THREE.Mesh<THREE.RingGeometry,THREE.MeshBasicMaterial>;
+        wave.position.y=.12;
+        wave.scale.setScalar(age<impact?1.7-.65*wind:1+(1-pulse)*2.4);
+        wave.material.opacity=age<impact?.62*wind:.9*pulse;
+        for(let i=1;i<=2;i++){
+          const cut=fx.children[i] as THREE.Mesh<THREE.OctahedronGeometry,THREE.MeshBasicMaterial>;
+          const reach=boss?1.15:.8;
+          cut.position.set(Math.sin(direction)*reach,1.08,.81*Math.cos(direction)*reach);
+          cut.rotation.y=direction;
+          cut.rotation.order="YXZ";
+          cut.scale.set((i===1?1.42:.8)*strike,.105*strike,.08*strike);
+          cut.material.opacity=this.reduceBattleMotion?.36*strike:strike;
+        }
+      }
     }
-    if(hit(impact)){
+    if(hit(impact)&&dragon){
       for(let i=0;i<14;i++){
         const a=i*Math.PI/7;
-        this.spawnSparks(cx+Math.cos(a)*1.52,boss?.2:.74,cz+Math.sin(a)*1.28,crab?0x92efff:golem?0xb28d6c:wyrm?0xff8046:0x8eeaff,2);
+        this.spawnSparks(cx+Math.cos(a)*1.52, .74,cz+Math.sin(a)*1.28,0x8eeaff,2);
       }
     }
     if(won&&hit(4.61))this.spawnSparks(cx,.8,cz,0xffde91,15);
@@ -1036,14 +1177,14 @@ export class MinePlaybackScene {
   private surroundActor(a:MinePlaybackScene["actors"][number],dt:number,index:number){
     const battle=this.arena!;
     const {enemy,members,won}=battle;
-    const age=this.motionTime-battle.start;
+    const age=battle.age;
     const dragon=enemy==="chimney_wild",boss=enemy.startsWith("boss_");
     const slot=members.findIndex(m=>m.botId===a.botId);
     const member=members[slot];
     const center=this.room?.district&&this.room.field!.room;
-    const cx=center?.x??(dragon?8:7),cz=center?.z??(dragon?3.6:4.8);
+    const cx=battle.bank?.x??center?.x??(dragon?8:7),cz=this.bay?center!.z-2:center?.z??(dragon?3.6:4.8);
     const radius=boss?2.86:2.13;
-    const angle=members.length===1?-1.1:members.length===3?[.69,-1.53,1.96][slot]??0:(slot/(members.length-1)-.5)*3.56;
+    const angle=battle.bank?.angle(slot)??arenaAngle(slot,members.length);
     const end=age>5.1;
     const phase=THREE.MathUtils.clamp((age-(dragon?1.5:.68)-.14*slot)/3.56,0,1);
     const hurt=!!member?.totalHpLost;
@@ -1051,7 +1192,10 @@ export class MinePlaybackScene {
     const tx=member?(dragon&&!center?7.4:cx+Math.sin(angle)*radius):[3.3,4.8,10.9,11.8][index]!;
     const tz=member?(dragon&&!center?5.38:cz+Math.cos(angle)*radius*.81):dragon?7.5:3.45;
     a.target.set(tx,0,tz);
-    if(center&&age>4.35&&!member?.fainted){
+    if(this.bay){
+      a.target.set(cx+(slot-(members.length-1)/2)*1.45,0,center!.z+.7* Math.max(0,1-Math.abs(age-3.55)*3));
+      if(age<=dt+.001)a.pos.copy(a.target);
+    }else if(center&&age>4.35&&!member?.fainted){
       const track=this.room?.people.find(p=>p.id===a.botId)?.track;
       const back=track?trackAt(track,this.worldMinute):center;
       a.target.set(back.x,0,back.z);
@@ -1060,7 +1204,7 @@ export class MinePlaybackScene {
     const move=Math.min(dt*5,d.length());
     if(move)a.pos.addScaledVector(d.normalize(),move);
     const yaw=Math.atan2(cx-a.pos.x,cz-a.pos.z);
-    const facing=move&&d.length()>.01?Math.atan2(d.x,d.z):yaw;
+    const facing=!this.bay&&move&&d.length()>.01?Math.atan2(d.x,d.z):yaw;
     a.yaw+=Math.atan2(Math.sin(facing-a.yaw),Math.cos(facing-a.yaw))*(1-Math.exp(-dt*13));
     const forward=new THREE.Vector3(Math.sin(yaw),0,Math.cos(yaw));
     const active=!!member&&!end&&phase<.99&&!(member.fainted&&age>3);
@@ -1068,6 +1212,20 @@ export class MinePlaybackScene {
     a.root.rotation.set(0,a.yaw,0);
     a.root.position.copy(a.pos);
     if(active)a.root.position.addScaledVector(forward,q.surge*.65);
+    if(member&&!dragon&&age>2.31&&age<3.15&&!this.reduceBattleMotion){
+      const dodge=Math.sin(Math.PI*(age-2.31)/.84);
+      const recoil=age<2.7?0:Math.max(0,1-Math.abs(age-2.82)/.22);
+      if(hurt&&age>=2.7&&age-dt<2.7)
+        this.spawnSparks(a.pos.x+forward.x*.32,1,a.pos.z+forward.z*.32,0xff8057,9);
+      if(hurt){
+        a.root.position.addScaledVector(forward,-.54*recoil);
+        a.root.rotation.x=-.26*recoil;
+      }else{
+        a.root.position.addScaledVector(forward,-.64*dodge);
+        a.root.position.y+=.24*dodge;
+        a.root.rotation.z=.18*dodge;
+      }
+    }
     if(member?.fainted)a.root.rotation.z=Math.min(1.22,Math.max(0,(age-3)*3));
     a.pick.visible=a.hammer.visible=false;
     if(a.blade)a.blade.visible=active;
@@ -1081,7 +1239,7 @@ export class MinePlaybackScene {
       a.trail.scale.setScalar(q.strike);
       this.styleTrail(a,q.strike);
     }
-    if(active&&dt>0){
+    if(active&&dt>0&&!this.reduceBattleMotion){
       for(const beat of won?[beats.first,beats.finish]:[beats.first]){
         const contact=(dragon?1.5:.68)+.14*slot+3.56*beat;
         if(age>=contact&&age-dt<contact)this.spawnSparks(cx-forward.x*.66,1,cz-forward.z*.66,0xffcf76,6);
@@ -1094,12 +1252,8 @@ export class MinePlaybackScene {
     if(this.room.district){
       if(!battle&&!this.arena){
         this.disposeMonster();
-        const mon=faunaModel("chimney_wild");
-        if(mon){
-          this.monsterRoot=mon;
-          this.actorGroup.add(mon);
-          this.dragonStart=this.motionTime;
-        }
+        this.enterBay(false);
+        this.dragonStart=this.motionTime;
       }
       return;
     }
@@ -1117,9 +1271,9 @@ export class MinePlaybackScene {
     (rope.material as THREE.Material).dispose();
     this.clash=undefined;
   }
-  incident(id:string,enemy:string,result:string,helper?:string){
+  incident(id:string,enemy:string,result:string,helper?:string,hpLost?:number){
     if(this.room?.district){
-      this.surround(enemy,[{botId:id,totalHpLost:result==="win"?0:1,fainted:result==="lose"},
+      this.surround(enemy,[{botId:id,totalHpLost:hpLost??(result==="win"?0:1),fainted:result==="lose"},
         ...helper?[{botId:helper,totalHpLost:0}]:[]],result==="win");
       return;
     }
@@ -1187,6 +1341,15 @@ export class MinePlaybackScene {
     }
     this.room=room;
     if(!ids.length)this.clearDynamicGroups();
+    else if(room.district&&!room.zone){
+      for(const actor of this.actors){
+        if(isHeadworks(room.site))this.addContactShadow(actor.root);
+        const beam=new THREE.PointLight(0xffbf78,1.85,4.9);
+        beam.name="miner-lamp";
+        beam.position.set(.42,.92,1.21);
+        actor.root.add(beam);
+      }
+    }
     if(!room.district&&room.capacity && room.remaining){
       const count=Math.min(5,Math.ceil(room.remaining/4));
       const tint=room.zone==="blue"?0x9cd3ed:room.zone==="vent"?0xffd454:0xe98242;
@@ -1336,6 +1499,17 @@ export class MinePlaybackScene {
       new THREE.Vector3(-0.45, 0, 0.32),
       new THREE.Vector3(0.15, 0, 0.95),
     ];
+  }
+
+  private addContactShadow(root:THREE.Group){
+    for(const radius of [.54,.37]){
+      const shadow=new THREE.Mesh(new THREE.CircleGeometry(radius,16),
+        new THREE.MeshBasicMaterial({color:0x180f20,transparent:true,opacity:.29,depthWrite:false}));
+      shadow.rotation.x=-Math.PI/2;
+      shadow.scale.y=.71;
+      shadow.position.y=.024;
+      root.add(shadow);
+    }
   }
 
   private createActorRig(
@@ -1612,17 +1786,13 @@ export class MinePlaybackScene {
   }
 
   update(dt: number, elapsedSec: number): void {
-    if(this.room?.district)dt*=this.speedMul;
+    if(this.arena&&this.liveScore)dt*=5.1/this.liveScore.seconds;
+    else if(this.room?.district)dt*=this.speedMul;
     if(this.room?.district&&this.dragonStart!==undefined){
       const age=this.motionTime-this.dragonStart;
-      const center=this.room.field!.room;
-      if(this.arena)this.dragonStart=undefined;
-      else if(age>=8){
+      if(age>=8){
         this.dragonStart=undefined;
         this.disposeMonster();
-      }else if(this.monsterRoot){
-        this.monsterRoot.position.set(center.x-10+age*2.5,1.3+.4*Math.sin(age*2),center.z-2);
-        this.monsterRoot.userData.pose?.(age);
       }
     }else if(this.dragonStart!==undefined&&this.motionTime-this.dragonStart>8){
       this.dragonStart=undefined;
@@ -1644,19 +1814,43 @@ export class MinePlaybackScene {
       });
       this.slide*=Math.exp(-dt*5);
       this.group.position.x=this.slide;
+      let focusHeight=0;
       if(this.room.district){
         const track=this.room.people.find(p=>p.id===this.followId)?.track;
-        const point=this.parked??(track?trackAt(track,this.worldMinute):this.room.field!.room);
-        this.group.position.set(7-point.x,0,5-point.z);
-        this.updateDistrict?.(elapsedSec,point);
+        const point=this.bay?this.room.field!.room:this.parked??(track?trackAt(track,this.worldMinute):this.room.field!.room);
+        if(this.bay)this.bay.animate(this.motionTime-this.bay.start);
+        // Frame the next bend without moving the transparency cutout off the resident.
+        const follow=track?.landing&&!this.parked&&!this.bay&&!this.arena&&!this.clash;
+        if(follow){
+          const ahead=trackAt(track,this.worldMinute+(track.end-track.start)*.14);
+          const dx=ahead.x-point.x,dz=ahead.z-point.z;
+          const gain=Math.min(.68,1.65/Math.max(.001,Math.hypot(dx,dz)));
+          const ease=1-Math.exp(-4*dt);
+          this.lead.x+=(dx*gain-this.lead.x)*ease;
+          this.lead.y+=(dz*gain-this.lead.y)*ease;
+        }else this.lead.set(0,0);
+        if(this.arena&&!this.parked&&!this.bay&&(this.arena.bank||this.arena.members.length>1)){
+          const age=this.motionTime-this.arena.start;
+          const blend=THREE.MathUtils.smoothstep(age,0,.82)*(1-THREE.MathUtils.smoothstep(age,4.3,5.1));
+          const bank=this.arena.bank,center=this.room.field!.room;
+          this.lead.x=((bank?bank.x-.82:center.x)-point.x)*blend;
+          this.lead.y=((bank?bank.z:center.z)-point.z)*blend;
+        }
+        this.group.position.set(7-point.x-this.lead.x,0,5-point.z-this.lead.y);
+        this.updateDistrict?.(elapsedSec,point,!!track&&!this.parked&&!this.bay);
+        if(this.room.zone==="dream"&&this.updateDistrict)focusHeight=this.updateDistrict.height(point.x,point.z);
       }else if(this.room.layout){
         const focus=this.room.people.find(p=>p.id===this.followId)?.track;
         this.group.position.x=focus?7-trackAt(focus,this.worldMinute).x:this.room.site==="copper"?-this.room.layout.span:0;
       }
       if(this.arena){
-        this.arenaFrame(dt);
+        const battle=this.arena,raw=this.motionTime-battle.start;
+        const next=this.reduceBattleMotion?raw:contactTime(raw,battle.hits);
+        const step=next-battle.age;
+        battle.age=next;
+        this.arenaFrame(step);
         this.actors.forEach((a,i)=>{
-          if(!this.room?.district||this.arena!.members.some(m=>m.botId===a.botId))this.surroundActor(a,dt,i);
+          if(!this.room?.district||this.arena!.members.some(m=>m.botId===a.botId))this.surroundActor(a,step,i);
         });
         if(this.motionTime-this.arena.start>5.1){
           this.disposeMonster();
@@ -1670,6 +1864,18 @@ export class MinePlaybackScene {
       }
       this.actors.forEach((a,i)=>{
         if(this.arena?.members.some(m=>m.botId===a.botId))return;
+        if(this.bay){
+          const people=this.room!.district!.find(r=>r.site===this.room!.site)!.people;
+          const slot=people.findIndex(p=>p.id===a.botId);
+          a.root.visible=slot>=0&&!this.bay.battle;
+          if(a.root.visible){
+            a.root.position.copy(this.bay.root.position);
+            a.root.position.x+=(slot-(people.length-1)/2)*1.45;
+            a.root.rotation.y=Math.PI;
+            a.motion?.advance(dt,this.motionTime,0,0,0,.7);
+          }
+          return;
+        }
         const person=this.room!.people[i]!;
         const fight=this.clash?.id===person.id?this.clash:undefined;
         const progress=fight?Math.min(1,(this.motionTime-fight.start)/3):0;
@@ -1720,14 +1926,24 @@ export class MinePlaybackScene {
         const move=walking&&!fight?(sample?dt*2:Math.min(dir.length(),dt*3.8)):0;
         if(sample){
           a.pos.set(sample.x,0,sample.z);
-          a.yaw=sample.yaw;
+          const turn=sample.yaw-a.yaw;
+          a.yaw+=Math.atan2(Math.sin(turn),Math.cos(turn))*(1-Math.exp(-12*dt));
         }else if(move)a.pos.addScaledVector(dir.normalize(),move);
         a.root.position.copy(a.pos);
+        if(this.room?.zone==="dream"&&this.updateDistrict){
+          const height=this.updateDistrict.height;
+          a.root.position.y+=height(a.pos.x,a.pos.z)-focusHeight;
+        }
         a.root.visible=!a.withdrawn;
         const yaw=fight?1.35:walking?Math.atan2(dir.x,dir.z):rubble?-1.65:ore?2.95:work?(bank?.81:1.35):this.clash?Math.atan2(6.6-tx,5.7-z):[.25,1.05,-.58,.35][i]!;
         if(!sample)a.yaw+=Math.atan2(Math.sin(yaw-a.yaw),Math.cos(yaw-a.yaw))*Math.min(1,dt*10);
         if(!walking&&(soak||watching))a.yaw=watching?Math.PI:.14;
         a.root.rotation.y=a.yaw;
+        const lamp=a.root.getObjectByName("miner-lamp");
+        if(lamp instanceof THREE.PointLight){
+          lamp.intensity=1.85+.09*Math.sin(this.motionTime*3+i)+.04*Math.sin(this.motionTime*9);
+          lamp.visible=Math.hypot(a.pos.x+this.group.position.x-7,a.pos.z+this.group.position.z-5)<15;
+        }
         a.immersion=(a.immersion??0)+((soak&&a.pos.z<3.9?1:0)-(a.immersion??0))*(1-Math.exp(-dt*5));
         if(sample&&soak)a.immersion=sample.operating?1:0;
         a.root.position.y-=a.immersion*(.92+.045*Math.sin(this.motionTime*3));
@@ -1772,7 +1988,23 @@ export class MinePlaybackScene {
         if(working&&phase>=.535&&phase-.8*dt<.535){
           this.spawnSparks(a.pos.x+Math.sin(a.yaw)*.94,bank?.14:.58,a.pos.z+Math.cos(a.yaw)*.94,bank?0xe6ac63:rubble?0xa48b79:0xffcc69,4);
         }
-        a.motion?.advance(dt,this.motionTime+i*.2,move/a.scale,0,0,.7,pose);
+        let glance=0;
+        if(sample&&person.track&&!pose&&!soak&&!watching&&!sample.operating){
+          const path=person.track;
+          if(sample.walking&&path.landing){
+            const ahead=trackAt(path,this.worldMinute+(path.end-path.start)*.065);
+            const remaining=Math.hypot(sample.x-path.to.x,sample.z-path.to.z);
+            // Look through corners first; scan both sides on entering a chamber.
+            const arrival=Math.max(0,1-remaining/5);
+            glance=arrival?1.35*Math.sin(arrival*2*Math.PI):
+              ahead.walking?Math.sin(ahead.yaw-sample.yaw):0;
+          }else if(!walking&&!path.work){
+            const phase=(this.motionTime+i*1.7)%7;
+            const interest=this.room!.links.length>1||person.preview?1.55:.85;
+            if(phase<3.2)glance=interest*Math.sin(phase*Math.PI/1.6)*Math.sin(phase*Math.PI/3.2);
+          }
+        }
+        a.motion?.advance(dt,this.motionTime+i*.2,move/a.scale,0,glance,.7,pose);
         this.holdWeapon(a,q,progress);
         a.trail.visible=false;
         a.lungeHost.position.x=0;
@@ -1795,11 +2027,10 @@ export class MinePlaybackScene {
             if(fight.result==="revive"&&hit(1.08))this.spawnSparks(a.pos.x,.55,a.pos.z,0x81ffcf,12);
           }
           const mon=this.monsterRoot,loss=fight.result!=="win";
-          mon.position.set(a.pos.x+1.9+3*Math.max(0,1-4*progress)-Math.max(0,1-Math.abs(progress-.55)*9),.7+Math.sin(age*8)*.18+2*Math.max(0,1-4*progress),a.pos.z);
-          mon.userData.pose?.(age);
-          mon.position.x+=(q?.impact??0)*.48;
-          mon.rotation.y=-1;
-          mon.scale.setScalar(Math.min(1,(1-progress)*6));
+          mon.position.set(a.pos.x+1.9+3*Math.max(0,1-4*progress),0,a.pos.z);
+          mon.userData.attack((progress-beats.counter)*3.56,q?.impact??0,this.reduceBattleMotion,loss?0:THREE.MathUtils.smoothstep(progress,.79,.95));
+          mon.rotation.y=-1.36;
+          mon.scale.setScalar(loss?1:Math.min(1,(1-progress)*17));
           const pull=Math.max(0,Math.min(1,(age-3)/1.2));
           const mate=this.actors.find(x=>x.botId===fight.helper);
           if(loss){
@@ -2011,16 +2242,12 @@ export class MinePlaybackScene {
 
     if (q.battle && this.monsterRoot) {
       const mon = this.monsterRoot;
-      mon.userData.pose?.(this.motionTime);
       this.monsterPos.lerp(this.monsterTarget, 1 - Math.exp(-dt * 7));
-      mon.position.set(
-        this.monsterPos.x + 0.36 * q.impact - (q.boss || mon.userData.longBody ? 1.13 : 1.59) * q.counter,
-        0.09 * Math.abs(Math.sin(this.motionTime * 5)) + 0.16 * q.impact,
-        this.monsterPos.z,
-      );
-      mon.rotation.z = -0.22 * q.impact + 0.13 * q.counter;
-      const size = (mon.userData.crystalCrab ? 1.35 : mon.userData.thermalEel ? 1.28 : 1) * (1 - q.vanish);
-      mon.scale.set(size * (1 + 0.12 * q.counter), size * (1 - 0.14 * q.counter), size);
+      mon.position.copy(this.monsterPos);
+      mon.rotation.y=-1.32;
+      mon.userData.attack?.((p-beats.counter)*3.56,q.impact,this.reduceBattleMotion,this.won?THREE.MathUtils.smoothstep(p,.79,.95):0);
+      const size = mon.userData.crystalCrab ? 1.35 : mon.userData.thermalEel ? 1.28 : 1;
+      mon.scale.setScalar(size*(1-THREE.MathUtils.smoothstep(q.vanish,.72,1)));
       if (crossed(beats.first) || (this.won && crossed(beats.finish))) {
         const lead = this.actors.find((a) => !a.downed) ?? this.actors[0];
         const color = lead?.mascot?.isSideProfile ? 0x6edfff : lead?.mascot ? 0xff9367 : 0xffdf80;
@@ -2072,6 +2299,20 @@ export class MinePlaybackScene {
   }
 
   private disposeMonster(): void {
+    this.flashMaterials.clear();
+    this.liveScore=undefined;
+    if(this.battleFx){
+      this.fxGroup.remove(this.battleFx);
+      this.disposeGroup(this.battleFx);
+      this.battleFx=undefined;
+    }
+    if(this.bay){
+      this.group.remove(this.bay.root);
+      this.disposeGroup(this.bay.root);
+      this.bay=undefined;
+      this.dragonStart=undefined;
+      for(const a of this.actors)a.root.visible=!a.withdrawn;
+    }
     if (!this.monsterRoot) return;
     this.actorGroup.remove(this.monsterRoot);
     this.disposeGroup(this.monsterRoot);
@@ -2096,6 +2337,7 @@ export class MinePlaybackScene {
       const child = g.children[0]!;
       g.remove(child);
       child.traverse((obj) => {
+        if(obj instanceof THREE.InstancedMesh)obj.dispose();
         if ((obj as THREE.Mesh).isMesh) {
           const m = obj as THREE.Mesh;
           m.geometry?.dispose();

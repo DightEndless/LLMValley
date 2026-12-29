@@ -19,7 +19,8 @@ import { proofs, permissions, placeOrder, status, quote, decide } from "../core/
 //   4. 失败要说人话 + 给 hint
 // ============================================================
 
-import { harvestForecast } from "../core/crop-forecast.ts";
+import { harvestForecast, outdoorHarvestCountInSeason } from "../core/crop-forecast.ts";
+import { livestockKnowledgeRecall } from "../core/tutorial-hints.ts";
 import { randomUUID } from "node:crypto";
 import { genderFromAppearance } from "../character/appearance.ts";
 import {
@@ -146,6 +147,9 @@ import {
   recordWendyOrder,
   refillableSeasoningForItem,
   scaleBuffByQuality,
+  findFishDef,
+  recipeAcceptsFish,
+  recipeHasFish,
   scaleRecoveryByQuality,
   takeCulinaryIngredients,
   wendyDailyRemaining,
@@ -218,6 +222,7 @@ import {
   livestockFootprint,
   livestockSummary,
   pickLivestockBuildingForAnimal,
+  ranchCatalogBasePrice,
   ranchUnitPrice,
   requiredHousingLevel,
   slaughterAnimal,
@@ -806,6 +811,7 @@ export function toolLook(ctx: ToolCtx, args: Record<string, unknown> = {}): Tool
     });
   }
   const here = bot.position.map;
+  const visibleChest = projected?.chest ?? (rawWorld.resourceTimeline.some((c) => c.chest?.length) ? projectResources(rawWorld, rawWorld.time).chest : (world.farm.chest ?? []));
   const actual = projected?.plots ?? (rawWorld.resourceTimeline.some(c=>c.plots?.length) ? projectResources(rawWorld).plots : rawWorld.farm.plots);
   const farmView = Object.assign(Object.create(rawWorld) as GameWorld, {farm:{...rawWorld.farm,plots:actual}});
   const activePatches = computeFarmPatches(farmView);
@@ -852,8 +858,8 @@ export function toolLook(ctx: ToolCtx, args: Record<string, unknown> = {}): Tool
       const est = world.farm.storage.reduce((sum, item) => sum + itemSellPrice(item) * item.count, 0);
       lines.push(`出货箱：${world.farm.storage.map((i) => `${itemDisplayName(i)}×${i.count}`).join("、")}（明早 06:00 结算约 ${est} G）`);
     }
-    if ((world.farm.chest?.length ?? 0) > 0) {
-      lines.push(`农舍储物箱：存有 ${world.farm.chest!.length}/${chestCapacity(world)} 格物品`);
+    if (visibleChest.length > 0) {
+      lines.push(`农舍储物箱：存有 ${visibleChest.length}/${chestCapacity(world)} 格物品`);
     }
     if (world.farm.lastShippingReport?.day === world.day) {
       lines.push(`今早出货到账：${world.farm.lastShippingReport.total} G`);
@@ -890,7 +896,7 @@ export function toolLook(ctx: ToolCtx, args: Record<string, unknown> = {}): Tool
     lines.push(`北方新田（第 ${ensureTownProjects(world).farmAnnexLevel} 期，共 ${annexPlots.length} 格）：已耕 ${tilled} 格，种植 ${planted} 格${dry > 0 ? `，${dry} 格待浇水` : ""}${ready > 0 ? `，${ready} 格已成熟` : ""}`);
   }
   if (here === "house") {
-    const chest = world.farm.chest ?? [];
+    const chest = visibleChest;
     const cap = chestCapacity(world);
     lines.push(chest.length > 0
       ? `农舍储物箱（${chest.length}/${cap}）：${chest.map((i) => `${itemDisplayName(i)}×${i.count}`).join("、")}`
@@ -939,7 +945,7 @@ export function toolLook(ctx: ToolCtx, args: Record<string, unknown> = {}): Tool
     openCommitments: formatOpenCommitments(bot, world.day),
     bag: bot.bag.map((item) => ({ name: itemDisplayName(item), count: item.count, kind: item.kind })),
     bagCapacity: bagCapacity(bot),
-    chest: (world.farm.chest ?? []).map((item) => ({ name: itemDisplayName(item), count: item.count, kind: item.kind })),
+    chest: visibleChest.map((item) => ({ name: itemDisplayName(item), count: item.count, kind: item.kind })),
     chestCapacity: chestCapacity(world),
     shippingBin: world.farm.storage.map((item) => ({
       name: itemDisplayName(item),
@@ -1158,7 +1164,13 @@ export function toolGo(ctx: ToolCtx, args: { place?: string; activity_id?: strin
       const waiting = plan.push({ type: "idle", minutes: visit.waitMinutes, target: visit.residentId, interaction, desc: `等候：${visit.label}` });
       waiting.position = { ...bot.position };
     } else plan.actions.at(-1)!.interaction = interaction;
-    return ok(ctx, { 目的地: visit.label, 等候分钟: visit.waitMinutes, 提示: "已安排寻人，不要重复等待。共餐需各自执行 eat，约钓需执行 fish；传话不代替行动。" });
+    return ok(ctx, {
+      目的地: visit.label,
+      等候分钟: visit.waitMinutes,
+      提示: visit.waitMinutes > 0
+        ? "已安排寻人与等候，本轮计划到此结束；碰面、活动取消或等候超时后会再唤醒你决定后续行动与发言。"
+        : "已安排寻人，不要重复等待。共餐需各自执行 eat，约钓需执行 fish；传话不代替行动。",
+    });
   }
   const raw = String(args.place ?? "").trim().toLowerCase();
   const exteriorDoorRequested = /(?:的大?门口|门口|门前)$/u.test(raw);
@@ -2361,6 +2373,7 @@ function toolGather(
     let totalWood = 0;
     let totalStone = 0;
     const seedDrops: Record<"pine_cone" | "acorn_seed", number> = { pine_cone: 0, acorn_seed: 0 };
+    const clearing = [];
     for (const ob of picked) {
       if (kind === "tree") {
         const mature = (ob.stage ?? 2) >= 2;
@@ -2378,6 +2391,7 @@ function toolGather(
         workEnergy += pickS.farmRockEnergy;
         totalStone += pickS.farmRockStone;
       }
+      clearing.push({ obstacle: ob, end: workMinutes });
     }
     workEnergy = workCost(bot, workEnergy, world.day, action === "forage" ? "forage" : undefined);
     if (!plan.hasBudget(walk.minutes + workMinutes)) {
@@ -2404,7 +2418,7 @@ function toolGather(
     const desc = kind === "tree"
       ? `在农场砍伐了 ${picked.length} 棵树，获得 ${gained.join("、")}`
       : `在农场清理了 ${picked.length} 块石头，获得 ${gained.join("、")}`;
-    plan.push({ type: action, minutes: workMinutes, energyCost: workEnergy, target: kind === "tree" ? "farm_tree" : "farm_rock", args: { count: picked.length }, desc });
+    plan.push({ type: action, minutes: workMinutes, energyCost: workEnergy, target: kind === "tree" ? "farm_tree" : "farm_rock", args: { count: picked.length, clearing }, desc });
     world.log("action", desc, bot.name);
     return ok(ctx, { 清理了: `${picked.length} ${kind === "tree" ? "棵农场树" : "块农场石头"}`, 获得: gained, 剩余障碍: farmObstacleSummary(world) });
   }
@@ -2914,6 +2928,11 @@ function shopProduct(shop: ItemShop, name: string) {
   return shopMenu(shop).find((entry) => matchesItemName(itemStack(entry, 1), name));
 }
 
+function seedHarvestInfo(crop: import("../data/game-data.ts").CropDef) {
+  const repeat = crop.regrowDays ? `此后每${crop.regrowDays}天复收` : "一次性收获";
+  return `基础首收${crop.growDays}天，${repeat}；每格每茬基础产量${crop.name}×${crop.harvestQuantity.min}，基础售价${crop.cropSellPrice} G/个`;
+}
+
 function productMenu(shop: ItemShop) {
   return shopMenu(shop).map(({ id, name, buyPrice, hungerGain, energyGain }) => ({
     id, 名称: name, 价格: `${buyPrice} G`, ...(hungerGain === undefined ? {} : { 饱腹: hungerGain }),
@@ -3127,7 +3146,7 @@ function counterMenu(ctx: ToolCtx, seller: string) {
   const npc = world.npcs.get(seller);
   if (!npc || npc.away || npcPose(projectNpc(world, npc, plan.cursor), plan.cursor).map !== bot.position.map) return;
   if (shop === "marnie_ranch") {
-    const products = [...RANCH_CATALOG, { name: FODDER_GRASS_DEF.seedName, basePrice: FODDER_GRASS_DEF.buyPrice }]
+    const products = [...RANCH_CATALOG.map(p => ({ name: p.name, basePrice: ranchCatalogBasePrice(p, world.day) })), { name: FODDER_GRASS_DEF.seedName, basePrice: FODDER_GRASS_DEF.buyPrice }]
       .map(p => ({ name: p.name, price: ranchUnitPrice(p.basePrice, npc.friendship[bot.id] ?? 0) }));
     return { shop, products, multiplier: 1 } as const;
   }
@@ -3549,17 +3568,22 @@ function visitMarnieRanch(ctx: ToolCtx, args: VisitArgs): ToolResult {
       args: { action: "browse" },
       desc: "在玛茜牧场查看牧草与幼崽价格",
     });
+    const recalled = livestockKnowledgeRecall(world, bot);
     return ok(ctx, {
       在: "玛茜牧场（海克与玛茜家）",
       玛茜好感: friendship,
       好感折扣: discounted ? "已享亲友 9 折优惠" : `好感达 ${RANCH_PRICE_DISCOUNT_FRIENDSHIP} 可享 9 折`,
-      商品: RANCH_CATALOG.map((item) => ({
-        id: item.id,
-        名称: item.name,
-        价格: `${ranchUnitPrice(item.basePrice, friendship)} G`,
-        ...(discounted ? { 原价: `${item.basePrice} G` } : {}),
-        说明: item.desc,
-      })),
+      商品: RANCH_CATALOG.map((item) => {
+        const basePrice = ranchCatalogBasePrice(item, world.day);
+        return {
+          id: item.id,
+          名称: item.name,
+          价格: `${ranchUnitPrice(basePrice, friendship)} G`,
+          ...(discounted ? { 原价: `${basePrice} G` } : {}),
+          ...(item.id === "hay" && world.day <= 56 ? { 季节阶梯价: "第 1 季 6 G、第 2 季 8 G、第 3 季起 10 G" } : {}),
+          说明: item.desc,
+        };
+      }),
       自种牧草: {
         id: FODDER_GRASS_DEF.id,
         名称: FODDER_GRASS_DEF.seedName,
@@ -3587,6 +3611,7 @@ function visitMarnieRanch(ctx: ToolCtx, args: VisitArgs): ToolResult {
         })),
       },
       农场畜牧: livestockSummary(world),
+      ...(recalled.length ? { 学过的畜牧知识: recalled.join("；") } : {}),
     });
   }
 
@@ -3692,7 +3717,7 @@ function visitMarnieRanch(ctx: ToolCtx, args: VisitArgs): ToolResult {
     return fail(ctx, "请指定要购买的畜牧商品", `可选：${RANCH_CATALOG.map((e) => e.name).join("、")}、牧草种子`);
   }
 
-  const unitPrice = ranchUnitPrice(entry.basePrice, friendship);
+  const unitPrice = ranchUnitPrice(ranchCatalogBasePrice(entry, world.day), friendship);
   const price = unitPrice * count;
   if (bot.wallet < price) {
     return fail(ctx, `钱不够：${entry.name}×${count} 需要 ${price} G，你只有 ${bot.wallet} G`);
@@ -3818,6 +3843,7 @@ function visitAnimalHousing(ctx: ToolCtx, rawName: string, args: VisitArgs): Too
       args: { action: "browse" },
       desc: `查看了农场${label}`,
     });
+    const recalled = livestockKnowledgeRecall(world, bot);
     return ok(ctx, {
       在: pos.map==="north_annex"?"北方新田":"主农场",
       畜舍: houses.map(b=>({building_id:b.id,名称:b.name,地图:b.map??"farm",等级:b.level})),
@@ -3833,6 +3859,7 @@ function visitAnimalHousing(ctx: ToolCtx, rawName: string, args: VisitArgs): Too
         今日已抚摸: a.pettedToday,
         ...(a.readyProduce ? { 待收取: `${a.readyProduce.name}×${a.readyProduce.count}` } : {}),
       })),
+      ...(recalled.length ? { 学过的畜牧知识: recalled.join("；") } : {}),
     });
   }
 
@@ -5233,7 +5260,7 @@ function visitShop(
       好友折扣: generalDiscount.label,
       商品: [
         ...productMenu("shop_general"),
-        ...inSeasonCrops.map((crop) => ({ 名称: crop.seedName, 价格: `${cheapestSeedPrice(crop)} G`, 适种季节: crop.seasons, 今日露天播种: harvestForecast(world,crop.id) })),
+        ...inSeasonCrops.map((crop) => ({ 名称: crop.seedName, 价格: `${cheapestSeedPrice(crop)} G`, 适种季节: crop.seasons, 收成: seedHarvestInfo(crop), 今日露天播种: harvestForecast(world,crop.id) })),
       ],
       反季农作物种子预订: gh.tier >= 1
         ? {
@@ -5242,6 +5269,7 @@ function visitShop(
               名称: crop.seedName,
               预订价: `${cheapestSeedPrice(crop) * 2} G`,
               适种季节: crop.seasons,
+              收成: seedHarvestInfo(crop),
             })),
           }
         : "需先建成反季农场温室后方可按 2 倍原价预订非当季农作物种子（四季花种请前往语花常年现货购买）",
@@ -5492,7 +5520,29 @@ function visitShop(
       送达方式: `将于第 ${world.day + 1} 天清晨 06:00 通过农舍邮箱寄达`,
     });
   }
-  return buyShopItem(ctx, place, arrive, { id: crop.id, name: crop.seedName, count, kind: "seed" }, cheapestSeedPrice(crop));
+  const res = buyShopItem(ctx, place, arrive, { id: crop.id, name: crop.seedName, count, kind: "seed" }, cheapestSeedPrice(crop));
+  if (res.ok && place.id === "shop_general" && crop.id === "pea_shoot") {
+    const tip = kingsleyPeaShootTip(world, bot);
+    if (tip) return { ...res, 金斯利顺口说: tip };
+  }
+  return res;
+}
+
+const KINGSLEY_PEA_SHOOT_TIP_KEY = "kingsley:pea_shoot_tip";
+
+function kingsleyPeaShootTip(world: GameWorld, bot: Bot): string | undefined {
+  if (world.season !== "spring" || bot.knowledge.has(KINGSLEY_PEA_SHOOT_TIP_KEY)) return undefined;
+  let line: string | undefined;
+  if (outdoorHarvestCountInSeason(world, "strawberry") >= 2) {
+    line = "豆苗回钱快。要是手头还宽裕，给草莓留块地？头一茬赚回种子钱，往后再摘，可就不用来找我啦。";
+  } else if (outdoorHarvestCountInSeason(world, "cauliflower") >= 1) {
+    line = "不想天天往我这儿跑？花椰菜也成，等上十一天，一棵能卖一百三十五。";
+  } else if (outdoorHarvestCountInSeason(world, "potato") >= 1) {
+    line = "我家那块地最近种了土豆。等上六天，倒省得天天往店里跑。嘿，我一个卖种子的，劝你少来几趟。";
+  }
+  if (!line) return undefined;
+  bot.knowledge.add(KINGSLEY_PEA_SHOOT_TIP_KEY);
+  return line;
 }
 
 function buyBackpackUpgrade(
@@ -5646,7 +5696,7 @@ function visitFlowerShop(ctx: ToolCtx, place: TownPlace, args: VisitArgs,
     return ok(ctx, {
       在: place.name,
       商品: [
-        ...flowers.map((crop) => ({ 名称: crop.seedName, 价格: `${cheapestSeedPrice(crop)} G`, 适种季节: crop.seasons.join("/") })),
+        ...flowers.map((crop) => ({ 名称: crop.seedName, 价格: `${cheapestSeedPrice(crop)} G`, 适种季节: crop.seasons.join("/"), 收成: seedHarvestInfo(crop) })),
         ...productMenu("shop_flower"),
       ],
       造型区理发服务: {
@@ -6243,6 +6293,7 @@ function visitCarpenter(ctx: ToolCtx, place: TownPlace, args: VisitArgs, arrive:
       牛棚可选空位: barnSites.length
         ? barnSites.map((s) => `${s.label}（建造传 x=${s.x}, y=${s.y}）`)
         : ["当前没有现成的 5×6 空地（含南侧围栏），可先清障或填平空耕地"],
+      ...(livestockKnowledgeRecall(world, bot).length ? { 学过的畜牧知识: livestockKnowledgeRecall(world, bot).join("；") } : {}),
     });
   }
   if (action !== "build" && action !== "buy") return fail(ctx, "木木木匠铺提供农场建造服务", "用 browse 看项目");
@@ -8013,7 +8064,13 @@ export function toolTake(ctx: ToolCtx, args: { item?: string; count?: number }):
     : "储物箱现在是空的";
   if (!itemName) return fail(ctx, "没说要取什么物品", chestHint);
   const stacks = stacksIn(chest, itemName);
-  if (!stacks[0]) return fail(ctx, `储物箱里没有「${itemName}」`, chestHint);
+  if (!stacks[0]) {
+    const visibleAtNow = projectResources(world, world.time, plan).chest;
+    if (stacksIn(visibleAtNow, itemName).length > 0) {
+      return fail(ctx, `储物箱里当前虽有「${itemName}」，但已被队友提前安排取走`, "可先和队友沟通，或等对方行程有变后再查看");
+    }
+    return fail(ctx, `储物箱里没有「${itemName}」`, chestHint);
+  }
   const totalHave = stackCount(stacks);
   const count = parseTransferCount(args.count, totalHave, 1);
   if (typeof count === "string") return fail(ctx, count, chestHint);
@@ -8204,6 +8261,7 @@ type CraftArgs = {
   to?: string;
   action?: string;
   item?: string;
+  fish?: string;
   target?: string;
   location?: string;
   zone?: string;
@@ -8545,11 +8603,35 @@ const cookFailures = new WeakMap<ActionPlan, { key: string; failure: ToolFailure
 
 function craftCook(ctx: ToolCtx, args: CraftArgs): ToolResult {
   const { bot, world, plan } = ctx;
+  // Only optional fish selection is supported; reject other unimplemented ingredient selectors.
+  if (["ingredient","ingredients","material","materials","variant"].some(key =>
+    (args as Record<string, unknown>)[key] != null) ||
+    (String(args.target ?? "").trim() && !/^(house_stove|stove|农舍灶台|灶台)$/.test(String(args.target).trim()))) {
+    return fail(ctx,"灶台仅支持含鲜鱼配方通过 fish 指定鱼种，不支持指定其他原料或变体","含鲜鱼的菜请传 fish（如「海鲷」），其他食材想保留请先存箱");
+  }
   const itemQuery = String(args.item ?? "").trim();
   if (!itemQuery) return fail(ctx, "没说要烹饪哪道菜或饮品", "用 craft(action=\"list\") 查看已学会的灶台配方");
   const recipe = findCulinaryRecipe(itemQuery);
   if (!recipe) {
     return fail(ctx, `灶台菜谱里没有「${itemQuery}」`, "用 craft(action=\"list\") 查看已学会的灶台配方");
+  }
+  let fishId: string | undefined;
+  if (args.fish !== undefined && args.fish !== null) {
+    const fishQuery = String(args.fish).trim();
+    if (!fishQuery) {
+      return fail(ctx, "指定鱼种不能为空", "填鱼名或 ID（如「海鲷」），或省略 fish 由灶台自动选料");
+    }
+    if (!recipeHasFish(recipe)) {
+      return fail(ctx, `「${recipe.name}」的配方不需要鲜鱼，不能指定 fish 参数`, "省略 fish 参数再试");
+    }
+    const fishDef = findFishDef(fishQuery);
+    if (!fishDef) {
+      return fail(ctx, `「${fishQuery}」不是有效的鱼种`, "请填背包里实际存在的鱼名或 ID，如「海鲷」");
+    }
+    if (!recipeAcceptsFish(recipe, fishDef.id)) {
+      return fail(ctx, `「${recipe.name}」的配方不能用「${fishDef.name}」`, "请改用符合配方的鱼种，或省略 fish 自动选料");
+    }
+    fishId = fishDef.id;
   }
   if (!isRecipeUnlocked(bot, recipe)) {
     const teacher = recipe.teacherNpcId ? world.npcs.get(recipe.teacherNpcId)?.name : undefined;
@@ -8577,7 +8659,7 @@ function craftCook(ctx: ToolCtx, args: CraftArgs): ToolResult {
     return fail(ctx, recipe.name+"每份需要"+minutes+"分钟，剩余时间不够做"+count+"份", "减少份数或改天再做");
   }
   // Simulate successive servings, preserving different ingredient qualities and variants.
-  const key = JSON.stringify([recipe.id,count,bot.bag,world.farm.pantry,world.farm.chest,world.farmUpgrades]);
+  const key = JSON.stringify([recipe.id,fishId ?? "",count,bot.bag,world.farm.pantry,world.farm.chest,world.farmUpgrades]);
   const cached = cookFailures.get(plan);
   if (cached?.key === key) return { ...cached.failure, now:snapshotForCtx(ctx), reused:true };
   function rememberFailure(failure: ToolFailure) {
@@ -8587,7 +8669,7 @@ function craftCook(ctx: ToolCtx, args: CraftArgs): ToolResult {
   let bag = bot.bag, pantry = world.farm.pantry;
   const servings = [];
   for (let i = 0; i < count; i++) {
-    const batch = prepareCookingBatch(recipe, bag, pantry);
+    const batch = prepareCookingBatch(recipe, bag, pantry, "manual", fishId ? { fishId } : undefined);
     const prefix = count > 1 ? "第"+(i+1)+"份：" : "";
     if (!batch.ok) {
       if (batch.reason === "pantry") return rememberFailure(fail(ctx, prefix+"灶台调料不足，还缺："+batch.missing.join("、"),

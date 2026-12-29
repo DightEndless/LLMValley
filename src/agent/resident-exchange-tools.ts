@@ -5,7 +5,8 @@ import type { ToolCtx } from "./tools.ts";
 import { isInteriorMap } from "../data/interiors.ts";
 import { gridPosition, isWalkableCell, withinWalkingSteps } from "../core/navigation.ts";
 import { residentPosition } from "../core/resident-presence.ts";
-import { canReceiveResidentGift, residentExchangeAvailable } from "../core/resident-exchange.ts";
+import { canReceiveResidentGift, finishResidentExchange, residentExchangeAvailable } from "../core/resident-exchange.ts";
+import { captureImmediateResources } from "../core/resource-timeline.ts";
 import { matchesItemName } from "../data/game-data.ts";
 
 export type ResidentMatch = Bot | { ambiguous: true; candidates: Bot[] };
@@ -65,6 +66,7 @@ export function planResidentGift(ctx: ToolCtx, args: Record<string, unknown>): T
     if (bot.wallet < rawAmount) {
       return fail(ctx, `金币不足：要赠予 ${rawAmount} G，你只有 ${bot.wallet} G`);
     }
+    const immediate = plan.cursor === world.time && world.isPlanActive(plan);
     const id = randomUUID();
     const action = plan.push({
       type: "talk",
@@ -76,10 +78,15 @@ export function planResidentGift(ctx: ToolCtx, args: Record<string, unknown>): T
         revision: typeof args.revision === "number" ? args.revision : undefined },
     });
     action.position = { ...bot.position };
+    const debit = immediate ? captureImmediateResources(world, bot) : undefined;
     bot.wallet -= rawAmount;
+    debit?.();
+    if (immediate) finishResidentExchange(world, bot, action);
+    const delivered = action.interaction?.kind === "resident-gold-gift" && action.interaction.delivered === true;
     return {
       ok: true,
       scheduled: true,
+      ...(delivered ? { delivered: true, 交接状态: `已当面赠予${peer.name} ${rawAmount} G，对方已收到` } : {}),
       gift_id: id,
       residentId: peer.id,
       gold: rawAmount,
@@ -121,6 +128,7 @@ export function planResidentGift(ctx: ToolCtx, args: Record<string, unknown>): T
   if (left) return fail(ctx, "背包里的这件礼物数量不足");
   if (!canReceiveResidentGift(world, peer, items)) return fail(ctx, "对方背包空间不足，无法装下整份礼物");
 
+  const immediate = plan.cursor === world.time && world.isPlanActive(plan);
   const id = randomUUID();
   const nextBag = bot.bag.map((item) => ({ ...item, count: item.count - (deductions.get(item) ?? 0) }))
     .filter((item) => item.count > 0);
@@ -128,9 +136,16 @@ export function planResidentGift(ctx: ToolCtx, args: Record<string, unknown>): T
     desc: `准备当面送礼给${peer.name}`,
     interaction: { kind: "resident-gift", id, recipientId: peer.id, items } });
   action.position = { ...bot.position };
+  const debit = immediate ? captureImmediateResources(world, bot) : undefined;
   bot.bag = nextBag;
-  return { ok: true, scheduled: true, gift_id: id, residentId: peer.id,
-    交接状态: "尚未送达，结束本轮后核对交接结果。现在只能说准备送，不能说已送到。",
+  debit?.();
+  if (immediate) finishResidentExchange(world, bot, action);
+  const delivered = action.interaction?.kind === "resident-gift" && action.interaction.delivered === true;
+  const label = items.map((item) => `${item.name}×${item.count}`).join("、");
+  return { ok: true, scheduled: true, ...(delivered ? { delivered: true } : {}), gift_id: id, residentId: peer.id,
+    交接状态: delivered
+      ? `已当面交给${peer.name}：${label}，对方已收到`
+      : "尚未送达，结束本轮后核对交接结果。现在只能说准备送，不能说已送到。",
     time_cost_minutes: plan.elapsed, now: world.snapshot(bot) };
 }
 

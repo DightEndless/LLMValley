@@ -384,12 +384,19 @@ function addAttachedPaddock(
   const z1 = houseD + paddockD;
 
   // 铺地：压实泥土围场底面 + 独立高度的金黄稻草垫（严格分层零 Z-fighting）
-  vb.block(0.18, 0.01, z0 + 0.05, W - 0.36, 0.03, paddockD - 0.22, isWinter ? 0xdde5ec : 0xb89c6c, { skipBottom: true });
+  vb.block(0.18, 0.01, z0 + 0.05, W - 0.36, 0.062, paddockD - 0.22, isWinter ? 0xdde5ec : 0xb89c6c, { skipBottom: true });
   vb.block(0.45, 0.045, z0 + 0.25, W * 0.36, 0.035, paddockD * 0.42, 0xe0c168, { skipBottom: true });
+  for(let i=0;i<23;i++){
+    const x=.54+((i*7)%23)/23*(W*.36-.14);
+    const z=z0+.3+((i*11)%23)/23*(paddockD*.42-.09);
+    vb.box(x,.085,z,i%2?.14:.04,.02,i%2?.04:.12,i%3?0xf4d886:0xbc8a40);
+  }
 
   // 饮水木槽（右侧）
   vb.block(W - 1.18, 0.045, z0 + 0.32, 0.78, 0.28, 0.42, 0x734c2c, { skipBottom: true });
   vb.block(W - 1.10, 0.33, z0 + 0.38, 0.62, 0.04, 0.30, isWinter ? 0xb4dae8 : 0x4fa8cc);
+  for(const x of [W-1.08,W-.5])vb.box(x,.19,z0+.53,.062,.29,.46,0x505455);
+  for(const z of [z0+.35,z0+.71])vb.box(W-.79,.36,z,.8,.092,.064,0xbb854f);
 
   // 左右两侧栅栏
   const sidePosts = [z0 + 0.15, z0 + paddockD * 0.5, z1 - 0.12];
@@ -509,6 +516,28 @@ function buildStarterPen(spec: BuildingSpec, ctx: BuildingBuildContext): Buildin
   return { group };
 }
 
+function livestockRoof(v:VoxelBuilder,w:number,d:number,y:number,barn:boolean,winter:boolean){
+  const rise=barn ? .24 : .20, pitch=barn ? .21 : .16;
+  const tiles=barn?[0x455870,0x536883,0x485e78,0x566981]:[0xb24730,0xcb5939,0xb95037,0xd4613f];
+  const n=Math.ceil(w/.38);
+  for(let row=0;row<5;row++){
+    const z=row*pitch-.15, h=y+row*rise;
+    v.block(-.17,h,z,w+.34,rise,d-2*z,barn?0x324054:0x853829);
+    const count=n+row%2, step=(w+.36)/count;
+    for(let i=0;i<count;i++){
+      const tone=winter&&row>=3?0xf1f6fc:tiles[(i*7+row*3+i*row)%4]!;
+      const x=-.18+step*(i+.5);
+      for(const edge of [z,d-z])v.box(x,h+rise*.56,edge,step-.012,rise,.065,tone);
+      v.box(x,h+rise+.01,d/2,step-.012,.032,d-2*z,tone);
+    }
+  }
+  v.box(w/2,y-.025,d+.105,w+.3,.11,.095,barn?0xe8dbc2:0x71432b);
+  for(let j=0;j<2;j++)for(let i=0;i<n;i++){
+    v.box(.15+(i+.5)*(w-.3)/n,.08+j*.155,d-.14,(w-.3)/n-.014,.143,.045,
+      [0x908172,0xa89983,0x82776c][(i+j)%3]!);
+  }
+}
+
 function buildCoop(spec: BuildingSpec, ctx: BuildingBuildContext): BuildingInstance {
   if (spec.level === 0) return buildStarterPen(spec, ctx);
   const group = new THREE.Group();
@@ -528,6 +557,10 @@ function buildCoop(spec: BuildingSpec, ctx: BuildingBuildContext): BuildingInsta
   }
 
   // 2. 正面荷兰半开门 + 小木梯 + 外墙相框背板
+  for(let i=0;i<12;i++){
+    const a=(W-.7)/12;
+    vb.box(.35+(i+.5)*a,.32+wallH/2,D-.198,a-.018,wallH-.02,.029,[0xe9bb80,0xd9a66c,0xe1b479][i%3]!);
+  }
   const doorX = 0.56;
   vb.block(doorX - 0.06, 0.32, D - 0.21, 0.86, 1.04, 0.09, COMMON_COLORS.timberDark);
   vb.block(doorX, 0.32, D - 0.15, 0.74, 0.96, 0.06, 0x8a522d);
@@ -538,21 +571,28 @@ function buildCoop(spec: BuildingSpec, ctx: BuildingBuildContext): BuildingInsta
 
   // 3. 阶梯人字红瓦坡屋顶 + 山墙木饰
   const roofBase = 0.32 + wallH;
-  for (let i = 0; i < 5; i++) {
-    const shrink = i * 0.32;
-    const col = isWinter && i >= 3 ? 0xeef5fa : COMMON_COLORS.roofMain[i % COMMON_COLORS.roofMain.length]!;
-    vb.block(-0.16, roofBase + i * 0.20, -0.14 + shrink * 0.5, W + 0.32, 0.20, D + 0.28 - shrink, col);
-  }
+  livestockRoof(vb,W,D,roofBase,false,isWinter);
+  for(let i=0;i<7;i++)vb.box(.93+(i-3)*.167,1.43,D+.035,.164,.094,.52,i%2?0x397775:0xefe0b2);
+  for(const x of [.49,1.37])vb.box(x,1.33,D+.02,.073,.14,.41,0x603c24);
+  for(let i=0;i<3;i++)vb.box(.93,.275-i*.094,D+.21+i*.135,.61,.095,.15,0xad7942);
   vb.block(-0.18, roofBase + 0.98, D * 0.5 - 0.10, W + 0.36, 0.12, 0.20, COMMON_COLORS.roofTrim);
 
   // 2 级以上：屋顶小天窗；3 级：黄铜风向标 + 侧边自动毛刷机
   if (level >= 2) {
     vb.block(W * 0.5 - 0.32, roofBase + 0.22, D - 0.34, 0.64, 0.52, 0.36, COMMON_COLORS.timberDark);
+    vb.box(W/2,roofBase+.78,D-.16,.87,.11,.62,isWinter?0xe6ebef:0x78402f);
+    vb.box(W/2,roofBase+.47,D+.05,.04,.36,.04,0x663b26);
+    vb.box(W/2,roofBase+.47,D+.05,.47,.04,.04,0x663b26);
     vb.block(W * 0.5 - 0.22, roofBase + 0.30, D - 0.02, 0.44, 0.34, 0.06, 0xffe6a3);
   }
   if (level >= 3) {
     vb.block(W * 0.5 - 0.05, roofBase + 1.10, D * 0.5 - 0.05, 0.10, 0.54, 0.10, 0xc9923a);
     vb.block(W * 0.5 - 0.28, roofBase + 1.44, D * 0.5 - 0.04, 0.56, 0.09, 0.08, 0xe8b84b);
+    vb.box(W/2,roofBase+1.61,D/2,.29,.22,.095,0xe3a533);
+    vb.box(W/2+.13,roofBase+1.75,D/2,.15,.19,.1,0xffcd53);
+    vb.box(W/2+.13,roofBase+1.87,D/2,.11,.07,.09,0xc5482d);
+    vb.box(W/2+.24,roofBase+1.74,D/2,.09,.053,.06,0xf58c25);
+    vb.box(W/2-.19,roofBase+1.72,D/2,.14,.19,.08,0xbf7628);
     vb.block(W - 0.22, 0.32, 0.60, 0.34, 0.64, 0.46, 0x556270, { skipBottom: true });
     vb.block(W + 0.08, 0.52, 0.70, 0.14, 0.26, 0.26, 0xe8b84b);
   }
@@ -595,6 +635,12 @@ function buildBarn(spec: BuildingSpec, ctx: BuildingBuildContext): BuildingInsta
     vb.block(px, 0.38, pz, 0.22, wallH + 0.04, 0.22, 0xede6da);
   }
   // 墙面水平白腰线
+  for(let i=0;i<10;i++){
+    const y=.38+(i+.5)*wallH/10;
+    const tone=[0x9c372d,0xa33d31,0xb04736,0xa03c2a][i%4]!;
+    vb.box(W/2,y,D-.196,W-.71,wallH/10-.012,.025,tone);
+    for(const x of [.196,W-.196]) vb.box(x,y,D/2,.025,wallH/10-.012,D-.71,tone);
+  }
   vb.block(0.16, 0.38 + wallH - 0.14, D - 0.22, W - 0.32, 0.12, 0.08, 0xede6da);
 
   // 2. 左侧双扇谷仓大门 + 上层干草阁楼窗
@@ -615,11 +661,11 @@ function buildBarn(spec: BuildingSpec, ctx: BuildingBuildContext): BuildingInsta
 
   // 3. 阶梯深石板高坡屋顶
   const roofBase = 0.38 + wallH;
-  for (let i = 0; i < 5; i++) {
-    const shrink = i * 0.42;
-    const col = isWinter && i >= 3 ? 0xeef5fa : COTTAGE_SLATE_ROOF[i % COTTAGE_SLATE_ROOF.length]!;
-    vb.block(-0.18, roofBase + i * 0.24, -0.16 + shrink * 0.5, W + 0.36, 0.24, D + 0.32 - shrink, col);
-  }
+  livestockRoof(vb,W,D,roofBase,true,isWinter);
+  for(let j=-3;j<=3;j++)vb.box(W/2+j*.062,2.08,D-.06,.05,.16+(j*j%3)*.08,.13,j%2?0xffcf64:0xe5a943);
+  vb.box(W/2,1.93,D-.02,.83,.07,.3,0x653b29);
+  for(const x of [doorX+.09,doorX+doorW-.09])for(const y of [.74,1.38])
+    vb.box(x,y,D-.015,.23,.065,.065,0x413832);
 
   // 2 级：侧边干草雨棚；3 级：屋顶透气天窗阁楼（Cupola）+ 侧边自动毛刷机
   if (level >= 2) {
@@ -628,6 +674,10 @@ function buildBarn(spec: BuildingSpec, ctx: BuildingBuildContext): BuildingInsta
   }
   if (level >= 3) {
     const cupY = roofBase + 5 * 0.24;
+    for(let i=0;i<3;i++)for(const s of [-1,1]){
+      vb.box(W/2,cupY+.14+i*.12,D/2+s*.47,.69,.075,.06,0x35455a);
+      vb.box(W/2+s*.47,cupY+.14+i*.12,D/2,.06,.075,.69,0x35455a);
+    }
     vb.block(W * 0.5 - 0.46, cupY, D * 0.5 - 0.46, 0.92, 0.54, 0.92, 0xede6da);
     vb.block(W * 0.5 - 0.58, cupY + 0.54, D * 0.5 - 0.58, 1.16, 0.22, 1.16, 0x4e6073);
     vb.block(W * 0.5 - 0.28, cupY + 0.76, D * 0.5 - 0.28, 0.56, 0.22, 0.56, 0xd4a348);
@@ -730,6 +780,13 @@ function buildWaterCistern(spec: BuildingSpec, ctx: BuildingBuildContext): Build
   vb.block(0.42, 0.32, 0.42, 1.16, 0.46, 1.16, isWinter ? 0xa9d4e8 : 0x4ca6c8);
 
   // 2. 木质井架 + 遮雨小檐 + 吊桶
+  for(const x of [.32,1.68]){
+    for(let i=0;i<3;i++)vb.box(x,.91,.665+i*.335,.33,.1,.32,isWinter?0xeef5fa:COMMON_COLORS.stoneBase[i]!);
+    for(const y of [1.08,1.64])vb.box(x,y,1,.20,.07,.27,0xa57842);
+  }
+  vb.box(1.8,1.64,1,.21,.12,.12,0xb27b40);
+  vb.box(1.91,1.5,1,.08,.34,.08,0x4e4946);
+  vb.box(1.91,1.36,1.1,.11,.11,.25,0xd6964a);
   vb.block(0.24, 0.88, 0.88, 0.16, 1.16, 0.24, COMMON_COLORS.timberDark);
   vb.block(1.60, 0.88, 0.88, 0.16, 1.16, 0.24, COMMON_COLORS.timberDark);
   vb.block(0.36, 1.58, 0.94, 1.28, 0.12, 0.12, COMMON_COLORS.timberLight);

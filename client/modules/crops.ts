@@ -171,6 +171,17 @@ export class CropFieldSystem {
 
       // 外露边缘生成深色田埂包边（让连通块视觉上浑然一体）
       // 坐标决定土粒位置，邻田翻耕时不会重新洗牌。
+      // 将外缘打散成土块，内格仍保持连续垄线。
+      for (const edge of [0,1,2,3]) {
+        if(edge===0?hasN:edge===1?hasS:edge===2?hasW:hasE) continue;
+        for(let j=0;j<3;j++){
+          const n=(p.x*11+p.y*7+edge*13+j*3)%7;
+          const t=.17+.31*j+.011*n, u=edge%2?.952:.048;
+          soilVb.box(p.x+(edge<2?t:u),.171,p.y+(edge<2?u:t),
+            edge<2?.12+.014*n:.085,.017+.003*n,edge<2?.085:.115+.014*n,
+            p.watered?0x533b2f:n%2?0xa06741:0x845234,{skipBottom:true});
+        }
+      }
       const dx = ((p.x * 13 + p.y * 7) % 11) * 0.025;
       soilVb.box(p.x + 0.22 + dx, 0.177, p.y + 0.21, 0.10, 0.03, 0.07, p.watered ? 0x694534 : 0xbe8251, { skipBottom: true });
       if (p.watered) soilVb.box(p.x + 0.80 - dx, 0.126, p.y + 0.62, 0.17, 0.01, 0.05, 0x776a60, { skipBottom: true });

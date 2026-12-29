@@ -6,6 +6,23 @@ import {LAKE,BEACH} from "../data/waterfront.ts";
 import type {Position} from "../types.ts";
 
 const opts={heritage:Object.fromEntries(["hospital","museum","breakwater","academy","aqueduct","skywalk"].map(id=>[id,{completedDay:7}]))};
+test("lake ruin: move the solid shell, not the paths or fishing access",()=>{
+  const hut=LAKE.buildings.find(b=>b.id==="lake_boathouse")!;
+  const at=(x:number,y:number):Position=>({map:"lake",x,y});
+  const roads=LAKE.tiles.filter(t=>t.kind==="path");
+  for(const state of [undefined,opts]){
+    for(let i=0;i<hut.w;i++)for(let j=0;j<hut.h;j++){
+      const cell=at(hut.x+i,hut.y+j);
+      assert.ok(!isWalkableCell(cell,state));
+      assert.ok(isWalkableCell(at(35+i,12+j),state));
+      assert.ok(isWalkableCell(at(6+i,3+j),state));
+      assert.ok(cell.y>LAKE.entrance.y,"keep the north shore clear for the aqueduct");
+      assert.ok(roads.every(t=>Math.abs(t.x-cell.x)+Math.abs(t.y-cell.y)>=5));
+    }
+    for(const p of [LAKE.exits.north,...LAKE.fishingSpots,at(hut.x+2,hut.y+hut.h)])
+      assert.ok(route(at(43,18),at(p.x,p.y),state),JSON.stringify(p));
+  }
+});
 test("completed footprints are isolated by save",()=>{
   const at:Position={map:"town",x:56,y:3};
   assert.ok(isWalkableCell(at));

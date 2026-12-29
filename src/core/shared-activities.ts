@@ -173,7 +173,7 @@ export function sharedActivitiesFor(world: GameWorld, viewerId?: string) {
 
 function transition(world: GameWorld, activity: SharedActivity, status: SharedActivityStatus, byId?: string, reason?: string) {
   activity.status = status;
-  if (status==="completed") releaseSeek(world,activity);
+  if (status==="completed" || status==="cancelled" || status==="declined") releaseSeek(world,activity);
   if (status === "declined") activity.closeReason = "declined";
   else if (status === "cancelled") activity.closeReason = "cancelled";
   else if (status === "missed") activity.closeReason = "missed";
@@ -603,7 +603,7 @@ function releaseSeek(world:GameWorld, activity?:SharedActivity, pair?:Set<string
         (seek.revision!==undefined && seek.revision!==activity?.revision)) continue;
     const participants=pair ?? new Set(activity?.participants);
     if (!participants.has(event.bot) || !participants.has(seek.residentId)) continue;
-    if (activity?.status!=="completed") seek.foundAt=world.time;
+    if (!activity || !["completed","cancelled","declined","missed"].includes(activity.status)) seek.foundAt=world.time;
     event.action.until=world.time;
     world.queue=world.queue.filter(e=>e!==event);
     world.schedule({...event,at:world.time});

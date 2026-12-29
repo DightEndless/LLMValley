@@ -135,7 +135,7 @@ export function bindLocomotion(rig: VoxelHumanRig, gait: Gait) {
   // panels, wings and long accessories which would cut through its surface.
   const covered = [rig.legLGroup, rig.legRGroup, ...rig.torsoGroup.children.filter(c => c !== rig.headGroup && c.visible)];
   const lowCarry = carried && new T.Box3().setFromObject(rig.leftPropAnchor, true).min.y < h*.3;
-  const kneeRoom = rig.longSkirt ? .1 : lowCarry ? .46 : Math.min(.87, h / 11);
+  let twoHanded = false;
   const baseY = rig.torsoGroup.position.y;
   const quiet = rig.longSkirt ? .72 : 1;
 
@@ -143,6 +143,10 @@ export function bindLocomotion(rig: VoxelHumanRig, gait: Gait) {
   // the other passes it. The opening and closing steps start/end feet together.
   function pose(t: number, distance: number, pace: number, turn: number, glance: number, stride: number,
     live = false, night = .3, work?: WorkPose, social?: SocialPose) {
+    twoHanded = !!work?.power || work?.assist !== undefined;
+    rig.leftPropAnchor.visible = !twoHanded;
+    const keepProp = carried && !twoHanded;
+    const kneeRoom = rig.longSkirt ? .1 : lowCarry && keepProp ? .46 : Math.min(.87, h / 11);
     rig.armRGroup.rotation.set(0,0,0);
     rig.armLGroup.rotation.set(0,0,0);
     const phase = distance * Math.PI;
@@ -181,7 +185,7 @@ export function bindLocomotion(rig: VoxelHumanRig, gait: Gait) {
     for (const [i, arm] of shoulders.entries()) {
       const sign = i ? -1 : 1;
       const chain = i ? right : left;
-      const holding = !i && carried;
+      const holding = !i && keepProp;
       const bend = i && work ? work.elbow : holding ? -.115 : -.12 - pace*.12 + swing*sign*.115 - .035*breathe;
       arm.rotation.x = holding ? -.52 + .055*swing : .055 + sign*swing*style.arm;
       arm.rotation.z = -sign*(.14 + .03*breathe + .055*pace);
@@ -200,22 +204,42 @@ export function bindLocomotion(rig: VoxelHumanRig, gait: Gait) {
       right.end.rotation.x -= social.elbow*.24;
     }
     rig.leftPropAnchor.rotation.set(0, 0, 0);
-    if (carried) rig.leftPropAnchor.quaternion.copy(rig.armLGroup.quaternion).invert();
+    if (keepProp) rig.leftPropAnchor.quaternion.copy(rig.armLGroup.quaternion).invert();
     updateAtelierPose(rig, -swing);
     if (social) rig.armRGroup.rotation.z += social.spread;
+    rig.toolAnchor.rotation.set(0,0,0);
     if (work) {
       const lean = work.lean * (rig.longSkirt ? .47 : 1);
       rig.torsoGroup.rotation.x += lean;
       // Counter the work lean after fitting the grip. The off hand keeps
       // its load upright and draws it up as the knees bend.
-      if (carried) {
+      if (keepProp) {
         rig.armLGroup.rotation.x -= lean + work.crouch*.95;
         rig.leftPropAnchor.rotateX(work.crouch*.95);
       }
       rig.armRGroup.rotation.z += work.spread;
       // Set the tool pitch in actor space instead of amplifying the elbow bend.
       rig.toolAnchor.rotation.x = work.pitch - rig.torsoGroup.rotation.x - work.arm - work.elbow*.6;
-    } else rig.toolAnchor.rotation.x = 0;
+      if (work.assist !== undefined) {
+        rig.armLGroup.rotation.x -= .92*work.assist;
+        rig.armLGroup.rotation.z += .24*work.assist;
+        left.bend.rotation.x -= .46*work.assist;
+      }
+      if(work.power){
+        const {wind,hit,chop}=work.power;
+        rig.bodyPivot.position.z=h*(work.power.forward*hit-.05*wind);
+        // Solve both wrists along a single shaft in shoulder space.
+        const size=armLength/9;
+        reach.set(1.1+.75*wind,-4.3+4.25*wind-.55*hit,5.2+.85*wind+.65*hit);
+        grip(rig.armRGroup,right,reach,size);
+        shaft.setFromEuler(tilt.set(work.pitch-rig.torsoGroup.rotation.x,
+          chop?.28*wind+.26*hit:0,.27-.74*wind-.23*hit,"YXZ"));
+        rig.toolAnchor.quaternion.copy(rig.armRGroup.quaternion)
+          .multiply(right.bend.quaternion).multiply(right.end.quaternion).invert().multiply(shaft);
+        reach.add(offsetGrip.set(0,2.65,0).applyQuaternion(shaft));
+        grip(rig.armLGroup,left,reach,size);
+      }
+    }
     // Long skirts use a shorter step. Apply the leg solution after atelier limits.
     for (const sign of [1, -1]) {
       const moving = sign === (support % 2 ? -1 : 1);
@@ -298,6 +322,7 @@ export function bindLocomotion(rig: VoxelHumanRig, gait: Gait) {
   }
   // The two hands share a workpiece. Solve from shoulder to grip, rather
   // than animating two independent swings and hoping they meet.
+  const shaft=new T.Quaternion(), tilt=new T.Euler(), offsetGrip=new T.Vector3();
   const target = new T.Vector3(), axis = new T.Vector3(0,1,0);
   const rotation = new T.Quaternion();
   function grip(arm:T.Group, chain:typeof left, point:T.Vector3, scale:number) {
@@ -313,14 +338,18 @@ export function bindLocomotion(rig: VoxelHumanRig, gait: Gait) {
     chain.end.rotation.x = .35*bend;
   }
   let duty: ReturnType<typeof createDuty> | undefined;
+  const dutyCache = new Map<Duty,ReturnType<typeof createDuty>>();
   function profession(id:Duty|undefined,t:number) {
     if (!id) {
       if (duty) duty.root.visible = false;
-      rig.leftPropAnchor.visible = true;
+      rig.leftPropAnchor.visible = !twoHanded;
       return;
     }
+    if (duty) duty.root.visible=false;
+    duty=dutyCache.get(id);
     if (!duty) {
       duty = createDuty(id);
+      dutyCache.set(id,duty);
       rig.torsoGroup.add(duty.root);
       duty.root.position.y = rig.armRGroup.position.y;
       duty.root.scale.setScalar(armLength/9);

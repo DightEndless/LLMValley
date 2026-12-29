@@ -21,7 +21,7 @@ const maps = {
 };
 const buildingNames: Record<string, string> = {
   shipping_bin: "出货箱", cottage_north: "北侧小屋", cottage_west: "西侧小屋",
-  lighthouse: "灯塔", fish_hut: "渔夫小屋", forest_cabin: "森林木屋", mine_entrance: "矿洞入口",
+  lighthouse: "灯塔", lake_boathouse: "湖边废屋（不可进入）", fish_hut: "渔夫小屋", forest_cabin: "森林木屋", mine_entrance: "矿洞入口",
 };
 const directions = ["正东", "东南", "正南", "西南", "正西", "西北", "正北", "东北"] as const;
 const contains = ({ x, y, w, h }: Rect, p: Cell) => p.x >= x && p.x < x + w && p.y >= y && p.y < y + h;
@@ -77,7 +77,7 @@ export function buildLocalTextView(world: GameWorld, bot: Bot): string {
     if (portalCells.has(key(point)) || portals.some(({ dest }) =>
       isInteriorMap(dest.map) && INTERIORS[dest.map].buildingId === building.id)) continue;
     const name = ("name" in building && typeof building.name === "string" && building.name) || buildingNames[building.id] || buildingNames[building.type];
-    if (name) landmarks.push({ ...point, name, symbol: building.id === "shipping_bin" ? "." : "D" });
+    if (name) landmarks.push({ ...point, name, symbol: (building.id === "shipping_bin" || building.id === "lake_boathouse") ? "." : "D" });
   }
   landmarks.push(
     ...FISHING_SPOTS.filter((spot) => spot.map === map).map((spot) => ({ ...spot, name: `${spot.name}（可钓）`, symbol: "*" })),

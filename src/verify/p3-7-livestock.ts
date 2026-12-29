@@ -209,3 +209,53 @@ test("每日喂食抚摸、4-8 天成长产蛋奶、高健康值特大产出与�
   assert.ok(rBot.bag.some((item) => item.id === "omelette"));
   assert.ok(rBot.bag.some((item) => item.id === "cheese_gratin"));
 });
+
+test("牧草分季阶梯定价（第1季6G、第2季8G、第3季起10G）与畜牧知识按本人所行情境召回", () => {
+  const world = freshWorld();
+  const bot = world.bots.get("bot_1")!;
+  bot.wallet = 5000;
+  bot.position = { map: "town", x: 10, y: 10 };
+
+  // 1) 未学过畜牧课时，不透题
+  const rawRanch = executeTool(ctxOf(world), "visit", { place: "玛茜牧场", action: "browse" });
+  assert.equal(rawRanch.ok, true, String(rawRanch.error));
+  assert.equal(rawRanch.学过的畜牧知识, undefined);
+  const hayMenu1 = (rawRanch.商品 as Array<{ id: string; 价格: string; 季节阶梯价?: string }>).find((i) => i.id === "hay")!;
+  assert.equal(hayMenu1.价格, "6 G");
+  assert.match(String(hayMenu1.季节阶梯价), /6 G.*8 G.*10 G/);
+  const rawCarp = executeTool(ctxOf(world), "visit", { place: "木木木匠铺", action: "browse" });
+  assert.equal(rawCarp.ok, true, String(rawCarp.error));
+  assert.equal(rawCarp.学过的畜牧知识, undefined);
+  bot.pocketNote = "想搭低矮围栏养鸡";
+  assert.doesNotMatch(buildContext(bot, world), /养鸡的第一天/);
+
+  // 2) 第 1 季买草按 6 G（好感 9 折后 5 G > 4 G 卖价）
+  const beforeS1 = bot.wallet;
+  assert.equal(executeTool(ctxOf(world), "visit", { place: "玛茜牧场", action: "buy", item: "牧草饲料", count: 3 }).ok, true);
+  assert.equal(bot.wallet, beforeS1 - 18);
+
+  // 3) 第 2 季（day 29）按 8 G；第 3 季（day 57）按 10 G
+  world.day = 29;
+  world.season = "summer";
+  world.time = (world.day - 1) * 1440 + 600;
+  const beforeS2 = bot.wallet;
+  assert.equal(executeTool(ctxOf(world), "visit", { place: "玛茜牧场", action: "buy", item: "牧草饲料", count: 2 }).ok, true);
+  assert.equal(bot.wallet, beforeS2 - 16);
+
+  world.day = 57;
+  world.season = "autumn";
+  world.time = (world.day - 1) * 1440 + 600;
+  const beforeS3 = bot.wallet;
+  assert.equal(executeTool(ctxOf(world), "visit", { place: "玛茜牧场", action: "buy", item: "牧草饲料", count: 2 }).ok, true);
+  assert.equal(bot.wallet, beforeS3 - 20);
+
+  // 4) 本人看过《养鸡的第一天》电视课并听过街坊讲牧草后，上下文和逛牧场/木匠铺均召回
+  bot.knowledge.add("tv:animals");
+  bot.neighborLessons = [{ key: "hay", source: "玛茜", day: 9 }];
+  assert.match(buildContext(bot, world), /养鸡的第一天/);
+  const learnedRanch = executeTool(ctxOf(world), "visit", { place: "玛茜牧场", action: "browse" });
+  assert.match(String(learnedRanch.学过的畜牧知识), /养鸡的第一天/);
+  assert.match(String(learnedRanch.学过的畜牧知识), /牧草种子/);
+  const learnedCarp = executeTool(ctxOf(world), "visit", { place: "木木木匠铺", action: "browse" });
+  assert.match(String(learnedCarp.学过的畜牧知识), /低矮围栏/);
+});

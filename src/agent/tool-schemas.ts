@@ -62,7 +62,7 @@ export const TOOL_SCHEMAS = Object.freeze([
     type: "function",
     function: {
       name: "go",
-      description: "按地图、田、建筑、镇民 NPC 或居民 Bot 姓名/ID 走路（走路不消耗体力）。寻人只解析一次当前位置；可指定 activity_id 赴约，并用 wait_minutes 等候，到达后确认见到、迟到或扑空。种田工具和 visit 已包含路程。",
+      description: "按地图、田、建筑、镇民 NPC 或居民 Bot 姓名/ID 走路（走路不消耗体力）。寻人只解析一次当前位置；可指定 activity_id 赴约，并用 wait_minutes 等候，到达后确认见到、迟到或扑空。安排等候会结束本轮计划，待碰面或超时后再唤醒决定发言与后续行动。种田工具和 visit 已包含路程。",
       parameters: {
         type: "object",
         properties: {
@@ -546,7 +546,7 @@ export const TOOL_SCHEMAS = Object.freeze([
     type: "function",
     function: {
       name: "craft",
-      description: "在灶台做饭，或操作工坊。list 主动查阅制作目录、材料与设备说明。",
+      description: "在灶台做饭，或操作工坊。cook 默认按配方从背包自动选料；含鲜鱼的配方可用 fish 指定鱼种（缺货或不符配方时报错，不自动换鱼），不填则沿用自动选料。list 主动查阅制作目录、材料与设备说明。",
       parameters: {
         type: "object",
         properties: { proceed,
@@ -556,6 +556,7 @@ export const TOOL_SCHEMAS = Object.freeze([
             description: "list 查说明；make 制作；cook 做饭；refill_pantry 补调料；load 投料；collect 收货；install 安装；move 搬动；line/unline 连接或断开。",
           },
           item: { type: "string", description: "list 可填背包作物名试算直售与加工；make/cook 的配方名或 ID，refill_pantry 的压榨油/菜酱，load 的原料名，或 install 的洒水器名" },
+          fish: { type: "string", description: "选填（仅 cook 含鲜鱼的配方）：指定要用的鱼名或 ID，如「海鲷」；缺货或不符配方时直接失败，不自动换鱼。省略则自动选料。" },
           count: { type: "number", description: "本次处理的数量或批数。cook 填正整数份数，默认1，每份占用10–30分钟，材料和时间须够整批" },
           to: { type: "string", description: "接收方设备编号或目的地" },
           target: { type: "string", description: "line/unline 用机器ID；load/collect/move 可用机器 ID 或名称" },
@@ -631,7 +632,7 @@ export const TOOL_SCHEMAS = Object.freeze([
     type:"function",
     function:{
       name: "personal_goal",
-      description: "标题与下一步在玩家手账可见，勿写私信。自愿维护一个跨日个人目标，区别于随身便笺和对别人的约定。start 写目标和下一步；update 改下一步；完成用 finish，决定放弃用 drop。无变化不必调用。",
+      description: "标题与下一步在玩家手账可见，勿写私信。自愿维护一个跨日个人目标，区别于随身便笺和对别人的约定。start 写目标和下一步；update 必填下一步，可同时更新标题，省略标题则沿用原题；完成用 finish，决定放弃用 drop。无变化不必调用。",
       parameters: {type:"object", properties:{
         action:{type:"string",enum:["start","update","finish","drop"]},
         title:{type:"string",maxLength:60},

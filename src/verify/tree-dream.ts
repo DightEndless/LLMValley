@@ -895,13 +895,18 @@ test("连续培育：种子鉴定至八阶，梦境材料自产且不挑战辉�
 });
 
 import { listRelevantTutorialHints } from "../core/tutorial-hints.ts";
-test("叶琳与温蒂按鉴定、持有材料和树阶引导",()=>{
+test("薇拉、叶琳与温蒂按鉴定、持有材料和树阶引导",()=>{
   const w=fresh(0), b=w.bots.get("bot_1")!, tree=ensureWorldTree(w);
   tree.planted=false;
   const has=(id:string)=>listRelevantTutorialHints(w,w.npcs.get(id.slice(0,6))!,b).some(h=>h.id===id);
+  b.bag=[];
+  assert.equal(has("npc_07_hint_5"),false);
   b.bag=[resourceItem("strange_seed",1).item];
+  assert.equal(has("npc_07_hint_5"),true);
+  assert.ok(!listRelevantTutorialHints(w,w.npcs.get("npc_07")!,w.bots.get("bot_2")!).some(h=>h.id==="npc_07_hint_5"));
   assert.ok(!has("npc_16_hint_2")&&!has("npc_18_hint_3"));
   w.townProjects!.libraryAppraisals=["strange_seed"];
+  assert.equal(has("npc_07_hint_5"),false);
   assert.ok(has("npc_16_hint_2"));
   tree.planted=true;
   assert.ok(!has("npc_16_hint_2")&&has("npc_16_hint_3"));

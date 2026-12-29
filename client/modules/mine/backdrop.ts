@@ -1,13 +1,13 @@
 import * as T from "../../vendor/three.module.min.js";
 const themes={
-  copper:["#181525","#604052","#493040","#312436","#221d2c","#ffae64"],
-  blue:["#0e1733","#3988a0","#285577","#183759","#12233c","#7afaff"],
-  vent:["#112137","#965050","#633849","#342439","#211e32","#ff9145"],
   wood:["#102632","#679072","#406450","#244540","#142f32","#ffe784"],
-  sky:["#4879bc","#ffc6a1","#948dbe","#696fa5","#494d80","#fff5cd"]
+  sky:["#519bd3","#fff2da","#b7d8e6","#95bad8","#7699bd","#fff5cd"]
 };
 const cache=new Map<string,T.Texture>();
-export function backdrop(key:keyof typeof themes){
+export function backdrop(key:keyof typeof themes|"blue"|"copper"|"vent"){
+  if(key==="vent")return new T.Color(0x040b16);
+  if(key==="copper")return new T.Color(0x0d090e);
+  if(key==="blue")return new T.Color(0x060912);
   const cached=cache.get(key);
   if(cached)return cached;
   const c=document.createElement("canvas");

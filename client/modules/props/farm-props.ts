@@ -48,6 +48,16 @@ function fenceBuilder(vb: VoxelBuilder, rand: () => number, season: string) {
       vb.box(x, 0.10, z, 0.29, 0.20, 0.29, 0x78675a, { skipBottom: true });
       vb.box(x, 0.81, z, 0.28, 0.08, 0.28, season === "winter" ? 0xf6fbff : 0xc48d54);
       vb.box(x, 0.61, z + 0.115, 0.07, 0.07, 0.04, 0xecbd67);
+      // 端柱缠绳，沿栅栏脚长出稀疏草簇。
+      if (i===0 || i===steps) {
+        for(const y of [.66,.715]) vb.box(x,y,z,.246,.04,.246,0xcba66a);
+      }
+      if (season !== "winter" && i%3===1) {
+        for(let j=-2;j<=2;j++){
+          const h=.26-Math.abs(j)*.062;
+          vb.box(x+j*.08,h/2,z+.16+(j%2)*.036,.076,h,.08,season==="autumn"?0xb48a43:j%2?0x688537:0x8caa45);
+        }
+      }
       if (i < steps) {
         const nx = x1 + ((x2 - x1) * (i + 1)) / Math.max(1, steps);
         const nz = z1 + ((z2 - z1) * (i + 1)) / Math.max(1, steps);
@@ -110,8 +120,7 @@ export function buildFarmProps(
   // ---------- 4. 田间矮木栅栏（星露谷韵味） ----------
   const addFenceRow = fenceBuilder(vb, rand, season);
 
-  // 北田南沿，避开畜舍围场和工坊台架。
-  addFenceRow(10, 16, 17, 16);
+  // 北田南沿 y=16 是可生树、可站立的清障区，留空不铺固定围栏。
   // 北侧小屋正门在 x=40，北方新田解锁后再让出 x=35..36 通道。
   addFenceRow(northAnnexUnlocked ? 37 : 35, 8, 38, 8);
   addFenceRow(41, 8, 43, 8);

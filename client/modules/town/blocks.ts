@@ -1,3 +1,5 @@
+import { millDrive, joinery, hearth, workLamp } from "./crafts.ts";
+import { marketFront } from "../grocery.ts";
 // ============================================================
 // 城镇欧式石砖体素积木套件（Town Voxel Kit）
 //
@@ -14,7 +16,7 @@ import { getSeasonPalette, COMMON_COLORS } from "../../engine/palette.ts";
 import type { AtmosphereSystem } from "../../engine/lighting.ts";
 import { appendPineTree, appendBroadleafTree } from "../props/trees.ts";
 import { buildLighthouseRenovationMesh, buildLibraryRenovationMesh } from "./renovations.ts";
-import { appendRock, appendBerryBush, appendTuft } from "../props/understory.ts";
+import { appendRock, appendBerryBush, grassTile } from "../props/understory.ts";
 import { appendFountain, cafeTable, marketStall, parkBench, streetLamp, townGate, type GroundAt } from "./public-space.ts";
 import { appendStreetFront, appendTownClock } from "./street-front.ts";
 
@@ -63,6 +65,7 @@ export type TownBuildingType =
   | "forest_cabin"; // 林间伐木/采集小木屋
 
 export type TownPropType =
+  | "hedgerow" | "picket" | "vine_post" | "crop_bed" | "garden_lantern"
   | "fountain"      // 广场石砌喷泉（占 3×3）
   | "stall"         // 市集木棚摊位（占 2×1.5）
   | "bench"         // 公园木长椅
@@ -198,10 +201,7 @@ export function appendTownTile(
 
   switch (kind) {
     case "grass": {
-      vb.block(x, -0.06, y, 1, 0.08, 1, pick(pal.grass, rand()), { topOnly: true });
-      if (rand() > 0.78) {
-        appendTuft(vb,x+.3+rand()*.4,y+.3+rand()*.4,pick(pal.grassAccent,rand()),season);
-      }
+      grassTile(vb,x,y,season);
       break;
     }
 
@@ -343,7 +343,16 @@ export function appendTownTile(
         const u = x + (first ? .15 : last ? .85 : .5);
         vb.box(u, .54, edge, .20, .31, .23, 0x788289);
         vb.box(u, .71, edge, .26, .09, .27, 0xe5d8bc);
+        // 以两端为拱脚，桥心留出水线；朝外压一层浅色拱石。
+        for (let j=0;j<4;j++) {
+          const h=(first ? 3-j : last ? j : -1)*.08+.145;
+          const a=x+.124+j*.25;
+          vb.box(a,.18-h/2,edge,.251,h,.27,EURO_STONE.dark);
+          vb.box(a,.21-h,edge+side*.14,.241,.124,.075,j%2?0xb3a78e:0xc8bca5);
+        }
+        vb.box(u,.45,edge+side*.129,.086,.086,.05,0xe1ae55);
         if (first || last) {
+          vb.box(u,.86,edge+side*.12,.12,.13,.03,0xffd67a);
           vb.box(u, .86, edge, .22, .23, .22, 0x365766);
           vb.box(u, 1, edge, .25, .09, .25, 0xe7b758);
         }
@@ -402,6 +411,17 @@ export function appendTownTile(
     }
 
     case "pier_wood": {
+      // 榫钉沿外侧承重梁分布，内侧不加围栏。
+      for (const s of [-1,1]) {
+        if (ground?.(x+s,y)==="pier_wood") continue;
+        const a=x+.5+s*.387;
+        vb.box(a,.102,y+.5,.19,.14,1,0x633f2a);
+        for (let j=0;j<3;j++) {
+          const t=y+.165+j*.33;
+          vb.box(a,.258,t,.055,.019,.055,0x465158);
+          vb.box(a-s*.23,.253,t+.073,.26,.008,.019,0x926038);
+        }
+      }
       // 架在水面上的木质钓鱼码头/栈桥（水下粗木桩 + 抬高木板横条 + 边沿低挡条）
       vb.block(x, -0.58, y, 1, 0.18, 1, 0x3b768f, { skipBottom: true });
       if ((x + y) % 2 === 0) {
@@ -415,17 +435,7 @@ export function appendTownTile(
     }
 
     case "forest_floor": {
-      // 湖畔苔藓林地（柔和深绿草苔色 + 偶尔浅苔/落叶微粒）
-      const mossTones =
-        season === "winter"
-          ? [0x8ea69a, 0x7e968b, 0x9eb5aa]
-          : season === "autumn"
-            ? [0x6e8549, 0x7d8c46, 0x5d7442]
-            : [0x4c7c48, 0x568a50, 0x437041, 0x629659];
-      vb.block(x, -0.06, y, 1, 0.08, 1, pick(mossTones, rand()), { topOnly: true });
-      if (rand() > 0.74) {
-        appendTuft(vb,x+.25+rand()*.45,y+.25+rand()*.45,pick(pal.grassAccent,rand()),season);
-      }
+      grassTile(vb,x,y,season,"moss");
       break;
     }
 
@@ -536,6 +546,85 @@ function appendWindow(
   }
 }
 
+// 局部坐标随房屋转向，远处淡出细纹，避免俯视缩放时闪烁。
+function windowFinish(geometry: THREE.BufferGeometry, material: THREE.MeshStandardMaterial) {
+  // VoxelBuilder 为每个面连续写入四个顶点。只给竖直的宽窗面分配局部坐标。
+  const pos=geometry.getAttribute("position"), normal=geometry.getAttribute("normal");
+  const pane=new Float32Array(pos.count*3);
+  for(let i=0;i<pos.count;i+=4){
+    if(normal.getY(i)!==0)continue;
+    const side=normal.getX(i)!==0;
+    const u=(k:number)=>side?pos.getZ(k):pos.getX(k);
+    let left=Infinity,right=-Infinity,bottom=Infinity,top=-Infinity;
+    for(let k=i;k<i+4;k++){
+      left=Math.min(left,u(k));right=Math.max(right,u(k));
+      bottom=Math.min(bottom,pos.getY(k));top=Math.max(top,pos.getY(k));
+    }
+    if(right-left<.4||top-bottom<.4)continue;
+    for(let k=i;k<i+4;k++){
+      pane[k*3]=u(k)-left;
+      pane[k*3+1]=(pos.getY(k)-bottom)/(top-bottom);
+      pane[k*3+2]=right-left;
+    }
+  }
+  geometry.setAttribute("pane",new THREE.BufferAttribute(pane,3));
+  material.onBeforeCompile=shader=>{
+    shader.vertexShader="attribute vec3 pane; varying vec3 glassUV;\n"+shader.vertexShader.replace(
+      "#include <begin_vertex>","#include <begin_vertex>\nglassUV=pane;");
+    shader.fragmentShader="varying vec3 glassUV;\n"+shader.fragmentShader.replace(
+      "#include <color_fragment>",`#include <color_fragment>
+      float visibility=1.-smoothstep(.022,.08,fwidth(glassUV.x));
+      if(glassUV.z>0.){
+        vec2 cell=floor(glassUV.xy*26.)/26.;
+        float d=fract((cell.x-.62*cell.y+.38)/1.19);
+        float sheen=.32*(1.-step(.098,d))+.17*step(.15,d)*(1.-step(.19,d));
+        float edge=min(min(glassUV.x,glassUV.z-glassUV.x),min(glassUV.y,1.-glassUV.y));
+        float light=1.-smoothstep(.01,.55,emissive.r);
+        diffuseColor.rgb*=1.+visibility*light*(cell.y*.56-.23+sheen);
+        diffuseColor.rgb+=visibility*light*sheen*vec3(.19,.16,.1);
+        float bevel=mix(.72,1.,smoothstep(.0,.052,edge));
+        diffuseColor.rgb*=mix(1.,bevel,visibility);
+        totalEmissiveRadiance*=mix(1.,bevel*(1.04-.21*cell.y),visibility);
+      }`);
+  };
+}
+
+function facadeFinish(material: THREE.MeshStandardMaterial) {
+  material.onBeforeCompile = (shader) => {
+    shader.vertexShader = "varying vec3 facadePos; varying vec3 facadeN;\n" + shader.vertexShader.replace(
+      "#include <begin_vertex>", "#include <begin_vertex>\nfacadePos=position; facadeN=normal;"
+    );
+    shader.fragmentShader = `
+      varying vec3 facadePos;
+      varying vec3 facadeN;
+      float grain(vec2 p){
+        vec3 q=fract(vec3(p.xyx)*vec3(.1031,.1030,.0973));
+        q+=dot(q,q.yzx+33.33);
+        return fract((q.x+q.y)*q.z)-.5;
+      }
+    ` + shader.fragmentShader.replace("#include <color_fragment>",`
+      #include <color_fragment>
+      vec2 face=vec2(abs(facadeN.x)>.5?facadePos.z:facadePos.x,facadePos.y);
+      float detail=1.-smoothstep(.024,.085,length(fwidth(face)));
+      if(abs(facadeN.y)<.5){
+        vec2 p=floor(face*24.);
+        float tone=grain(floor(p/vec2(4.,2.)))*.085+grain(p)*.072;
+        if(facadePos.y<.37){
+          vec2 tiles=face/vec2(.62,.185);
+          tiles.x+=.5*mod(floor(tiles.y),2.);
+          tone+=grain(floor(tiles))*.26;
+          if(fract(tiles.x)<.027||fract(tiles.y)<.082)tone-=.23;
+        }else if(diffuseColor.r>diffuseColor.b*1.8 && diffuseColor.g<.34){
+          tone+=grain(floor(p/vec2(8.,1.)))*.18;
+        }else{
+          tone+=grain(floor((p+vec2(mod(floor(p.y/4.),2.)*5.,0.))/vec2(10.,4.)))*.105;
+        }
+        diffuseColor.rgb*=1.+detail*tone*vec3(.9,1.,1.12);
+      }
+    `);
+  };
+}
+
 function appendDoor(
   vb: VoxelBuilder,
   doorCx: number,
@@ -556,6 +645,17 @@ function appendDoor(
     opts?.arched ? EURO_STONE.mid : COMMON_COLORS.timberDark,
   );
   vb.block(doorCx - doorW * 0.5, wallY, frontZ, doorW, doorH, 0.11, doorCol);
+  const plank=doorW/6;
+  for(let i=0;i<6;i++){
+    const x=doorCx+(i-2.5)*plank;
+    const col=new THREE.Color(doorCol).multiplyScalar([1.23,1.6,1.35,1.52,1.22,1.44][i]!);
+    vb.box(x,wallY+doorH/2,frontZ+.117,plank-.013,doorH-.042,.021,col.getHex());
+    vb.box(x+.032,wallY+doorH*(.23+.11*(i%5)),frontZ+.129,.016,.28,.005,doorCol);
+  }
+  for(const h of [.16,.84]){
+    vb.box(doorCx,wallY+doorH*h,frontZ+.139,doorW-.032,.093,.027,doorCol);
+    vb.box(doorCx-doorW*.35,wallY+doorH*h,frontZ+.16,doorW*.3,.058,.022,0x373437);
+  }
   if (opts?.arched) {
     vb.block(
       doorCx - doorW * 0.38,
@@ -686,6 +786,214 @@ function appendPitchedRoof(
  * 为朝东/朝西建筑的「面向镜头南侧立面」补充丰富的欧式窗饰、花箱、木柱/石柱与夜间暖光，
  * 避免固定斜俯视镜头看到一面光秃秃的侧墙。
  */
+// 温蒂家：西面正门与朝南长廊共用转角柱。上层逐层退台，给紫藤留出垂挂空间。
+function residentialGardens(v:VoxelBuilder,id:string,depth:number,winter:boolean){
+  // 局部坐标：外墙距建筑边缘约 .7 格。门阶和公共道路留空。
+  const z=depth-.31, wood=0x875132, honey=0xb87943, cream=0xffedbd;
+  function tuft(x:number,y:number,d:number,h:number,color:number){
+    for(let j=-1;j<=1;j++){
+      const height=h*(j===0?1:.61+.1*j);
+      v.box(x+j*.072,y+height/2,d+.034*j,.092,height,.124,
+        winter?0x57796b:j===0?0x548044:0x799847);
+    }
+    v.box(x,y+h,d,.132,.097,.138,winter?0xf3f7ff:color);
+  }
+  function border(x:number,w:number,stone:boolean,colors:number[]){
+    v.box(x,.108,z,w,.216,.45,0x583725);
+    const n=Math.ceil(w/.33);
+    for(let i=0;i<n;i++){
+      const u=x-w/2+w*(i+.5)/n;
+      v.box(u,.12,z+.23,w/n-.009,.24,.084,stone?(i%2?0xbaab90:0xd4c7a6):i%2?wood:honey);
+      tuft(u,.21,z+.045,.255+.112*Math.sin(i*2+x),colors[i%colors.length]!);
+      tuft(u+.044,.21,z-.107,.325+.086*Math.cos(i*3),colors[(i+1)%colors.length]!);
+    }
+    for(const s of [-1,1])v.box(x+s*w/2,.135,z,.072,.27,.53,stone?0xaea284:wood);
+  }
+  function pot(x:number,d:number,y:number,r:number){
+    for(let i=0;i<4;i++){
+      const w=r*(1.32+i*.23);
+      v.box(x,y+r*(.25+.5*i),d,w,r*.51,w,[0x984827,0xbc5b32,0xd27e45,0xea945e][i]!);
+    }
+    v.box(x,y+r*2,d,r*1.65,.03,r*1.65,0x513223);
+  }
+  switch(id){
+    case "house_west_1":
+      border(1.03,1.66,true,[0xe36c80,cream,0xd24b63]);
+      border(4.95,1.59,true,[cream,0xf48892]);
+      // 窗边攀花格架，另一侧放绿顶信箱
+      for(const x of [.24,.53])v.box(x,1.08,z-.228,.045,1.86,.044,wood);
+      for(let i=0;i<10;i++){
+        v.box(.385,.48+i*.162,z-.219,.39,.039,.05,honey);
+        tuft(.365+.115*Math.sin(i),.38+i*.162,z-.14,.139,i%3?0x729146:0xea6380);
+      }
+      v.box(4.04,.43,z,.125,.86,.125,wood);
+      v.box(4.04,.94,z,.421,.33,.31,0x38715a);
+      v.box(4.04,1.132,z,.49,.065,.39,0x204c43);
+      v.box(4.04,1,z+.16,.275,.052,.021,0x252c2d);
+      v.box(4.04,.89,z+.16,.137,.081,.021,cream);
+      break;
+    case "house_west_2":
+      // 靠墙放置箍桶与装着当季收成的板条筐
+      for(let i=0;i<5;i++){
+        const w=i===0||i===4?.442:.51;
+        v.box(.43,.073+.146*i,z,w,.146,w,i===1||i===3?0x474343:honey);
+      }
+      for(const x of [1.12,1.93]){
+        v.box(x,.17,z,.72,.33,.46,0x613920);
+        for(let i=0;i<3;i++)v.box(x,.074+i*.116,z+.238,.73,.091,.042,i%2?0xc28751:0xa0673a);
+        for(const s of [-1,1])v.box(x+s*.313,.207,z+.265,.063,.407,.04,wood);
+        for(let j=0;j<8;j++){
+          const u=x-.249+j%4*.166,d=z-.098+Math.floor(j/4)*.18;
+          v.box(u,.369,d,.146,.147,.153,winter?0xd7ae69:x<1.5?0xe49a30:0xaf4833);
+          v.box(u+.03,.456,d,.07,.04,.058,0x537635);
+        }
+      }
+      border(5.01,1.56,false,[0xe89d21,0xfdd652,cream]);
+      break;
+    case "house_east_1":
+      // 柑橘陶盆与拱廊之间留出空隙
+      for(const x of [.72,5.28]){
+        pot(x,z,0,.235);
+        v.box(x,.808,z,.089,.76,.097,wood);
+        for(let i=0;i<9;i++){
+          const a=i*2.4,u=x+.24*Math.sin(a),d=z+.119*Math.cos(a);
+          const y=1.05+i*.052;
+          v.box(u,y,d,.315,.306,.27,winter?0x627965:i%2?0x437447:0x668f45);
+          if(i%2===0)v.box(u,y,d+.144,.123,.117,.112,winter?0xeff4fb:0xffad28);
+        }
+      }
+      for(const x of [1.27,4.7]){
+        pot(x,z,0,.154);
+        tuft(x,.31,z,.27,0xa67cd9);
+      }
+      break;
+    case "house_east_2":
+      // 陶缸接雨，旁边错落种一排香草。
+      border(3.93,1.65,true,[0x9e83c3,0x6f9450,cream]);
+      for(let i=0;i<8;i++){
+        const w=[.32,.42,.51,.55,.53,.46,.358,.413][i]!;
+        v.box(.43,.055+i*.103,z,w,.105,w,i===4||i===7?0x66a49a:0x326661);
+      }
+      v.box(.43,.832,z,.31,.018,.31,winter?0xcde5ef:0x25404b);
+      pot(1.03,z,0,.18);
+      tuft(1.03,.36,z,.23,cream);
+      break;
+  }
+}
+
+function wendyVilla(v:VoxelBuilder, lights:VoxelBuilder, winter:boolean, door:number) {
+  const plaster=0xfff4dc, rim=0xfff9ea, blue=0x227681, clay=0xbd5938, sand=0xd6b88a;
+  v.block(.09,0,.09,5.82,.32,5.38,sand);
+  v.block(.16,.32,.16,4.95,2.1,4.63,plaster);
+  v.block(.04,2.35,.04,5.96,.18,5.52,rim);
+  v.block(.16,2.53,.16,4.03,1.78,3.46,plaster);
+  v.block(.07,4.27,.07,4.21,.16,3.64,rim);
+  // 小阁楼的赤陶瓦顶
+  v.block(.32,4.43,.34,1.97,1.09,2.27,plaster);
+  for(let i=0;i<6;i++){
+    const w=2.36-i*.35,d=2.65-i*.35;
+    v.box(1.31,5.51+i*.126,1.47,w,.14,d,winter?0xf5f8ff:clay);
+    for(const s of [-1,1]) for(let j=0;j<11;j++)
+      v.box(1.31+w*((j+.5)/11-.5),5.59+i*.126,1.47+s*(d/2-.08),.056,.05,.2,winter?0xffffff:0xe47e4a);
+  }
+  appendDoor(v,door,.32,4.79,.94,1.57,{doorCol:blue,arched:true,stoneSteps:1});
+  for(const side of [false,true]){
+    // u 为沿墙位置，z 为从屋内向街道方向的距离。
+    function box(u:number,y:number,z:number,w:number,h:number,d:number,c:number,b=v){
+      if(side)b.box(z,y,u,d,h,w,c);
+      else b.box(u,y,z,w,h,d,c);
+    }
+    const edge=side?5.84:5.4, span=side?1.73:1.89;
+    for(let i=0;i<=3;i++){
+      const u=.17+i*span;
+      if(!side||i!==3){
+        box(u,1.24,edge,.23,2.22,.23,plaster);
+        for(const y of [.39,1.67])box(u,y,edge,.34,.16,.34,rim);
+      }
+      if(i===3)break;
+      const center=u+span/2;
+      for(let j=-9;j<=9;j++){
+        const h=.17+.6*(1-Math.sqrt(1-(j/9.5)**2));
+        box(center+j*span/19,2.4-h/2,edge,span/19+.001,h,.25,plaster);
+      }
+      if(side||i!==1)windowBay(center,1.21,side?5.11:4.79,.7);
+    }
+    function windowBay(u:number,y:number,z:number,w:number){
+      box(u,y,z+.04,w+.1,.97,.11,blue);
+      box(u,y,z+.1,w,.86,.05,0x86bdcd,lights);
+      box(u,y,z+.14,.055,.89,.04,blue);
+      box(u,y+.12,z+.14,w,.055,.04,blue);
+      box(u,y-.5,z+.1,w+.29,.09,.33,sand);
+      for(const s of [-1,1])for(let j=0;j<7;j++)
+        box(u+s*(w/2+.15),y-.39+j*.13,z+.08,.19,.122,.082,j%2?0x358d91:blue);
+    }
+    for(const u of [1.1,2.92])windowBay(u,3.42,side?4.19:3.62,.73);
+    windowBay(1.39,4.98,side?2.29:2.61,.46);
+    for(const upper of [false,true]){
+      const length=upper?(side?3.66:4.2):(side?5.44:5.92);
+      const y=upper?4.43:2.53,z=upper?(side?4.15:3.57):edge;
+      box(length/2,y+.17,z,length,.34,.15,plaster);
+      box(length/2,y+.37,z,length,.08,.24,sand);
+      for(let i=0;i<Math.floor(length/.17);i++){
+        const u=.16+i*.17;
+        if(u>1.25 && u<length-1.06)continue;
+        const drop=2+Math.floor(5*(1+Math.sin(i*1.74)));
+        const top=y+.47+.068*Math.sin(i*2.4);
+        box(u,top,z,.23,.24,.39,i%2?0x396e45:0x60944b);
+        if(winter)box(u,y+.61,z,.23,.07,.39,0xf7faff);
+        else for(let j=0;j<drop;j++)
+          box(u+.032*Math.sin(j+i),top-j*.103,z+.22+.031*Math.cos(i+j),.164-.009*j,.12,.13,j<2?0x477b41:j<drop*.68?0x9560b5:0xc492e2);
+      }
+    }
+  }
+  // 蓝木遮阳架与露台茶桌
+  for(const x of [2.61,3.93])for(const z of [.42,3.16])
+    v.box(x,5.02,z,.105,1.2,.105,blue);
+  for(const x of [2.61,3.93])v.box(x,5.63,1.79,.13,.13,3.12,blue);
+  for(let i=0;i<10;i++)v.box(3.27,5.75,.29+i*.33,1.74,.12,.16,winter?0xffffff:0x469a9b);
+  v.box(3,2.8,4.54,.14,.55,.14,blue);
+  for(let j=-4;j<=4;j++){
+    const w=.86*Math.sqrt(1-(j/4.65)**2);
+    v.box(3,3.09,4.54+j*.09,w,.08,.088,j%2?0xbd743f:0xd69254);
+  }
+  for(const s of [-1,1]){
+    const x=3+s*.69;
+    for(const a of [-1,1])for(const b of [-1,1])
+      v.box(x+a*.16,2.69,4.54+b*.17,.054,.33,.054,blue);
+    v.box(x,2.87,4.54,.43,.072,.46,blue);
+    v.box(x,2.925,4.54,.38,.058,.4,0xffc35b);
+    for(let j=-1;j<=1;j++)v.box(x+s*.196,3.08,4.54+j*.16,.061,.45,.065,blue);
+    v.box(x+s*.196,3.32,4.54,.08,.08,.47,0x379893);
+    v.box(3+s*.25,3.15,4.6,.18,.03,.18,rim);
+    v.box(3+s*.25,3.214,4.6,.105,.101,.105,rim);
+    v.box(3+s*.25,3.266,4.6,.085,.008,.085,0x72381f);
+  }
+  for(const [x,z] of [[.68,4.63],[5.2,.65],[5.06,3.96]] as const){
+    for(let j=0;j<5;j++){
+      const d=.31+j*.052;
+      v.box(x,2.58+j*.092,z,d,.094,d,j===4?0xe48553:j===2?sand:clay);
+    }
+    v.box(x,3,z,.44,.035,.44,0x523224);
+    for(let i=0;i<11;i++){
+      const a=i*2.4,dx=x+.083*Math.sqrt(i)*Math.sin(a),dz=z+.083*Math.sqrt(i)*Math.cos(a);
+      const h=.49-i*.023+.086*Math.sin(i*4);
+      v.box(dx,3+h/2,dz,.082,h,.091,i%2?0x467d41:0x77a850);
+      v.box(dx+.07*Math.sin(a),3+h*.69,dz+.07*Math.cos(a),.15,.105,.15,0x589245);
+      if(i%3!==1){
+        v.box(dx,3+h,dz,.139,.113,.138,winter?rim:i%2?0xffbc44:0xef624c);
+        v.box(dx,3+h+.063,dz,.064,.03,.064,rim);
+      }
+    }
+  }
+  v.box(3,3.22,4.54,.15,.21,.15,clay);
+  v.box(3,3.37,4.54,.24,.17,.24,0x548744);
+  for(const x of [door-.78,door+.78]){
+    v.box(x,1.79,4.92,.25,.07,.29,blue);
+    lights.box(x,1.62,4.92,.18,.27,.17,0xffbc5b);
+    v.box(x,1.46,4.92,.22,.06,.21,blue);
+  }
+}
+
 function appendSouthFacingSideFacade(
   vb: VoxelBuilder,
   glowVb: VoxelBuilder,
@@ -851,6 +1159,7 @@ export function buildTownBuildingBlock(
   let updater: TownBuildingHandle["update"];
   let setClock: TownBuildingHandle["setClock"];
 
+  const derelict = spec.id === "lake_boathouse";
   switch (spec.type) {
     // --------------------------------------------------------
     // (1) 钟楼市政厅（全镇制高点：石砌大厅 + 尖顶钟楼 + 四面时钟表盘）
@@ -911,7 +1220,7 @@ export function buildTownBuildingBlock(
       const towerX = W * 0.5 - towerW * 0.5;
       const towerZ = bodyD * 0.5 - towerW * 0.5;
       const towerBaseY = wallY + hallH + roofH * 0.35;
-      const towerH = 3.55;
+      const towerH = 4.35;
       vb.block(towerX, towerBaseY, towerZ, towerW, towerH, towerW, EURO_STONE.light);
       appendStoneCornerQuoins(vb, towerX, towerBaseY, towerZ, towerW, towerH, towerW, EURO_STONE.mid, EURO_STONE.dark);
       // 钟楼顶部石挑檐
@@ -919,26 +1228,45 @@ export function buildTownBuildingBlock(
 
       // 醒目大时钟表盘（正南面与东西侧面，入夜表盘微发暖光！）
       const dialY = towerBaseY + towerH * 0.56;
-      const dialS = Math.min(1.38, towerW * 0.56);
+      const dialS = towerW * .56;
       const dialFrontZ = towerZ + towerW + 0.02;
       setClock = appendTownClock(modelRoot, vb, atmosphere, W / 2, dialY, dialFrontZ, dialS);
-      // 东西侧面小表盘
+      const frontClock = setClock;
+      const sideClocks: Array<(minutes:number)=>void> = [];
       for (const side of [-1, 1]) {
-        const sx = side < 0 ? towerX - 0.08 : towerX + towerW;
-        vb.block(sx, dialY - dialS * 0.42, bodyD * 0.5 - dialS * 0.42, 0.08, dialS * 0.84, dialS * 0.84, 0xd4a442);
-        glowVb.block(sx + (side < 0 ? -0.02 : 0.03), dialY - dialS * 0.34, bodyD * 0.5 - dialS * 0.34, 0.06, dialS * 0.68, dialS * 0.68, 0xfff3cf);
+        const frame=new THREE.Group(), trim=new VoxelBuilder();
+        frame.position.set(W/2+side*(towerW/2+.02),dialY,bodyD/2);
+        frame.rotation.y=side*Math.PI/2;
+        sideClocks.push(appendTownClock(frame,trim,atmosphere,0,0,0,dialS));
+        frame.add(trim.toMesh());
+        modelRoot.add(frame);
       }
+      setClock=minutes=>{frontClock(minutes);for(const clock of sideClocks)clock(minutes);};
 
       // 陡峭四坡尖顶 + 金色风向标（层高与步距严格一致，零共面重叠）
-      const spireBaseY = towerBaseY + towerH + 0.08;
-      const spireSteps = 7;
+      const sill=towerBaseY+towerH+.08;
+      const tier=(y:number,w:number,h:number,c:number)=>vb.box(W/2,y,bodyD/2,w,h,w,c);
+      tier(sill-.27,towerW+.18,.08,0xbb8b44);
+      tier(dialY-1.22,towerW+.12,.12,0x786658);
+      tier(sill+.05,towerW+.44,.1,0x274057);
+      for(const s of [-1,1])for(const t of [-1,1]){
+        const x=W/2+s*1.08,z=bodyD/2+t*1.08;
+        vb.box(x,sill+.82,z,.26,1.5,.26,0x344554);
+        for(const h of [.19,1.43])vb.box(x,sill+h,z,.41,.18,.41,0xd6ba84);
+      }
+      tier(sill+.34,.18,.22,0x714524);
+      for(const [i,w] of [1.22,1.06,.91,.82,.8,.67,.36].entries())
+        tier(sill+.52+i*.142,w,.146,i===0||i===4?0xffc960:0xbe7632);
+      tier(sill+1.49,2.81,.16,0x273c50);
+      const spireBaseY = sill+1.57;
+      const spireSteps = 12;
       for (let i = 0; i < spireSteps; i++) {
         const t = i / (spireSteps - 1);
-        const sw = (towerW + 0.42) * (1 - t * 0.86);
-        const col = isWinter && i >= 3 ? 0xeef5fa : pick(theme.main, rand());
-        vb.block(W * 0.5 - sw * 0.5, spireBaseY + i * 0.32, bodyD * 0.5 - sw * 0.5, sw, 0.32, sw, col);
+        const sw=.32+2.8*(1-t)**1.48;
+        tier(spireBaseY+.108+i*.216,sw,.216,isWinter&&i>=2?0xeef5fa:i%2?0x355570:0x29445a);
       }
-      const topY = spireBaseY + spireSteps * 0.32;
+      const topY = spireBaseY + spireSteps * .216;
+      tier(topY+.1,.32,.24,0xd59232);
       vb.block(W * 0.5 - 0.06, topY, bodyD * 0.5 - 0.06, 0.12, 0.95, 0.12, 0xe8b948);
       vb.block(W * 0.5 - 0.28, topY + 0.65, bodyD * 0.5 - 0.05, 0.56, 0.12, 0.10, 0xe8b948);
 
@@ -1037,6 +1365,22 @@ export function buildTownBuildingBlock(
       // 一层红砖石墙
       vb.block(0.1, 0, 0.1, W - 0.2, wallY, bodyD - 0.15, EURO_STONE.dark, { skipBottom: true });
       vb.block(0.16, wallY, 0.16, W - 0.32, floor1H, bodyD - 0.28, EURO_STONE.warmBrick);
+      // 酒馆正面与临街山墙共用错缝砖皮，灰缝直接露出底墙。
+      const brick = [0xb4553d, 0xab503a, 0xc26448, 0xb95940, 0xc16a50];
+      for (const side of [false, true]) {
+        const end = side ? bodyD - .12 : W - .16;
+        for (let row = 0; row < 9; row++) {
+          for (let i = 0; ; i++) {
+            const start = .16 + (i - (row % 2) * .5) * .49;
+            const u = Math.max(.16, start);
+            if (u >= end - .03) break;
+            const len = Math.min(end, start + .49) - u - .017;
+            const color = brick[(row * 7 + i * 3 + row * i) % brick.length]!;
+            vb.block(side ? .132 : u, wallY + .012 + row * .202, side ? u : frontZ + .035,
+              side ? .03 : len, .186, side ? len : .028, color);
+          }
+        }
+      }
       // 层间木梁腰线
       vb.block(0.08, wallY + floor1H - 0.12, 0.08, W - 0.16, 0.2, bodyD - 0.16, COMMON_COLORS.timberDark);
 
@@ -1068,6 +1412,25 @@ export function buildTownBuildingBlock(
       const balW = Math.min(W - 0.9, Math.max(2.2, W * 0.56));
       const balX = W * 0.5 - balW * 0.5;
       const balY = wallY + floor1H + 0.04;
+      for (const s of [-1, 1]) {
+        const post = W / 2 + s * (balW / 2 - .12);
+        for (let j = 0; j < 5; j++)
+          vb.block(post - .08, balY - .45 + j * .09, frontZ + .04, .16, .095, .13 + j * .115, 0x633824);
+        vb.block(post - .1, balY + .16, frontZ + .61, .2, .67, .2, 0x613522);
+        vb.block(post - .12, balY + .83, frontZ + .59, .24, .06, .24, 0xd79b49);
+        for (let j = 0; j < 6; j++)
+          vb.block(W / 2 + s * (1.88 + j * .17) - .1, balY + .27 + j * .21, frontZ + .04, .21, .25, .11, 0x633824);
+      }
+      // 檐下灯串，中央略低。
+      for (let j = 0; j <= 16; j++) {
+        const u = balX + j * balW / 16;
+        const y = balY - .17 + .0024 * (j - 8) ** 2;
+        vb.box(u, y, frontZ + .72, balW / 16 + .01, .044, .045, COMMON_COLORS.iron);
+        if (j % 2) {
+          vb.box(u, y - .06, frontZ + .72, .085, .09, .085, 0x73442a);
+          glowVb.box(u, y - .15, frontZ + .72, .13, .14, .13, 0xffc45d);
+        }
+      }
       vb.block(balX, balY, frontZ + 0.06, balW, 0.16, 0.72, COMMON_COLORS.timberDark);
       // 阳台立柱与横栏
       for (let px = balX + 0.06; px <= balX + balW - 0.12; px += 0.55) {
@@ -1098,6 +1461,35 @@ export function buildTownBuildingBlock(
         isWinter,
         rand,
       );
+      // 横向主脊前伸成一座覆住阳台的尖山墙，留出两侧低檐。
+      const ridgeX = W / 2, sill = wallY + totalH, face = frontZ + .74;
+      const beam = COMMON_COLORS.timberDark;
+      vb.box(ridgeX, sill - .08, face, balW + .26, .19, .24, beam);
+      for (const side of [-1, 1]) {
+        vb.box(ridgeX + side * (balW / 2 - .12), (sill + balY + .89) / 2, face,
+          .13, sill - balY - .89, .14, beam);
+      }
+      for (let i = 0; i < 10; i++) {
+        const y = sill + .275 * i, half = (10 - i) * .218;
+        const back = bodyD * .49;
+        vb.block(ridgeX - half, y, back, half * 2, .275, face - back, 0xffe2ac);
+        for (const s of [-1, 1]) {
+          const x = ridgeX + s * half;
+          vb.block(x - .15, y, back, .3, .276, face + .32 - back,
+            isWinter && i > 2 ? 0xeff5f7 : theme.main[i % theme.main.length]!);
+          vb.box(x, y + .137, face + .34, .29, .28, .11, beam);
+          if (i < 5) vb.box(ridgeX + s * (.84 + i * .13), y + .137, face + .05, .16, .275, .11, beam);
+        }
+      }
+      vb.box(ridgeX, sill + 2.81, (bodyD * .49 + face + .42) / 2, .48, .18, face + .42 - bodyD * .49, isWinter ? 0xffffff : theme.trim);
+      vb.box(ridgeX, sill + 2.16, face + .05, .14, 1.14, .12, beam);
+      vb.box(ridgeX, sill + 1.52, face + .06, 2.24, .13, .15, beam);
+      for (const s of [-1, 1]) {
+        const x = ridgeX + s * .33;
+        vb.box(x, sill + .75, face + .07, .66, 1.13, .16, beam);
+        glowVb.box(x, sill + .75, face + .16, .48, .93, .055, 0xffd689);
+        vb.box(x, sill + .79, face + .2, .51, .068, .06, beam);
+      }
       vb.block(W - 1.0, wallY + totalH + 0.1, 0.45, 0.68, roofH + 0.85, 0.68, EURO_STONE.warmBrickDark);
       vb.block(W - 1.08, wallY + totalH + roofH + 0.92, 0.37, 0.84, 0.16, 0.84, EURO_STONE.light);
 
@@ -1147,23 +1539,7 @@ export function buildTownBuildingBlock(
 
       // 集市门前木货架与多彩蔬果篮（market 专属强化）
       if (spec.type === "market") {
-        const shelfX = winX;
-        const shelfW = Math.max(1.1, winW - 0.1);
-        vb.block(shelfX, 0, frontZ + 0.18, shelfW, 0.56, 0.52, COMMON_COLORS.timberMid, { skipBottom: true });
-        vb.block(shelfX - 0.04, 0.54, frontZ + 0.14, shelfW + 0.08, 0.1, 0.60, COMMON_COLORS.timberLight);
-        const goods = [0xe76f51, 0xe9c46a, 0x6ab547, 0xd95d8f];
-        const cnt = Math.max(2, Math.floor(shelfW / 0.45));
-        for (let i = 0; i < cnt; i++) {
-          vb.block(
-            shelfX + 0.1 + i * (shelfW / cnt),
-            0.64,
-            frontZ + 0.24,
-            0.34,
-            0.22,
-            0.36,
-            goods[i % goods.length]!,
-          );
-        }
+        marketFront(vb, doorCx, frontZ, winX, winW - .1);
       }
 
       const roofH = appendPitchedRoof(vb, 0, wallY + wallH, 0, W, bodyD, 0xf5ebd6, theme, isWinter, rand);
@@ -1309,9 +1685,18 @@ export function buildTownBuildingBlock(
         const plantCols = [0x4c9a45, 0x62b552, 0x3b7d3b, pal.foliageLight[0]!];
         const flowerCols = [0xf26d85, 0xf6c945, 0xa875e8, 0xfff5e4];
         for (let gx = ghX + 0.46; gx < W - 0.65; gx += 0.62) {
-          vb.block(gx, baseH + 0.42, 0.62, 0.44, 0.50 + rand() * 0.42, 0.48, pick(plantCols, rand()));
-          vb.block(gx + 0.08, baseH + 0.92, 0.70, 0.20, 0.20, 0.20, pick(flowerCols, rand()));
-          vb.block(gx, baseH + 0.42, bodyD - 1.24, 0.42, 0.42 + rand() * 0.34, 0.42, pick(plantCols, rand()));
+          const tall = .78 + rand() * .45, leaf = pick(plantCols, rand());
+          const petal = pick(flowerCols, rand());
+          const low = .45 + rand() * .32, sprout = pick(plantCols, rand());
+          for (const [z, height, green] of [[.86, tall, leaf], [bodyD - 1, low, sprout]] as const) {
+            const x = gx + .2, y = baseH + .44;
+            vb.box(x, y + height / 2, z, .06, height, .06, 0x41733b);
+            for (let j = 0; j < 4; j++)
+              vb.box(x + (j % 2 ? .1 : -.1), y + height * (.16 + j * .17), z, .24, .11, .21, j < 2 ? 0x357546 : green);
+            vb.box(x, y + height, z, .31, .16, .16, petal);
+            vb.box(x, y + height, z, .16, .18, .31, petal);
+            vb.box(x, y + height + .08, z + .12, .105, .11, .10, 0xffcf60);
+          }
         }
         const cols = Math.max(2, Math.round(ghW / 1.2));
         for (let i = 0; i <= cols; i++) {
@@ -1327,17 +1712,55 @@ export function buildTownBuildingBlock(
         glassVb.block(W - 0.28, baseH, 0.24, 0.08, frameH - 0.08, bodyD - 0.48, EURO_STONE.glassTint);
 
         const roofBaseY = baseH + frameH;
-        const gLayers = 4;
-        for (let i = 0; i < gLayers; i++) {
-          const t = i / (gLayers - 1);
-          const ld = (bodyD - 0.28) * (1 - t * 0.78);
-          const lz = bodyD * 0.5 - ld * 0.5;
-          const ly = roofBaseY + i * 0.28;
-          glassVb.block(ghX + 0.10, ly, lz, ghW - 0.28, 0.26, 0.28, EURO_STONE.glassTint);
-          glassVb.block(ghX + 0.10, ly, lz + ld - 0.28, ghW - 0.28, 0.26, 0.28, EURO_STONE.glassTint);
+        vb.block(ghX + .08, roofBaseY - .55, bodyD - .22, ghW - .2, .055, .08, frameCol);
+        for (let j = 1; j <= 3; j++) {
+          const z = .15 + j * (bodyD - .3) / 4;
+          vb.block(W - .27, baseH, z, .11, frameH, .09, frameCol);
         }
-        vb.block(ghX + 0.06, roofBaseY + gLayers * 0.28, bodyD * 0.5 - 0.12, ghW - 0.20, 0.14, 0.22, frameCol);
-        glowVb.block(ghX + ghW * 0.5 - 0.22, roofBaseY - 0.22, bodyD * 0.5 - 0.22, 0.44, 0.24, 0.44, 0xffe49c);
+        for (let j = 0; j < cols; j++) {
+          const x = ghX + .14 + (j + .5) * (ghW - .3) / cols;
+          const y = roofBaseY - (j % 2 ? .44 : .28);
+          vb.box(x, (roofBaseY + y) / 2, bodyD - .64, .035, roofBaseY - y, .035, 0x664831);
+          vb.box(x, y, bodyD - .64, .32, .19, .31, 0xb86944);
+          vb.box(x, y + .09, bodyD - .64, .39, .07, .38, 0xe7a672);
+          for (let i = 0; i < 5; i++) {
+            vb.box(x + .09 * (i - 2), y + .16 - .04 * (i % 2), bodyD - .58, .13, .14, .22, plantCols[i % 3]!);
+            if (i % 2 === 0) vb.box(x + .09 * (i - 2), y + .18, bodyD - .45, .11, .1, .11, flowerCols[j % 4]!);
+          }
+        }
+        // 纵向玻璃拱廊：同一条椭圆截线控制玻璃、拱肋和前后封窗。
+        const lampX = ghX + ghW / 2 - .01, lampZ = bodyD / 2;
+        const radius = (ghW - .30) / 2, rise = 2.04, length = bodyD - .44;
+        const mint = 0x457962;
+        for (let i = 0; i < 10; i++) {
+          const y = roofBaseY + i * rise / 10;
+          const outer = radius * Math.sqrt(1 - (i / 10) ** 2);
+          const inner = radius * Math.sqrt(1 - ((i + 1) / 10) ** 2);
+          for (const s of [-1, 1]) {
+            const x = lampX + s * (inner + outer) / 2;
+            glassVb.box(x, y + .102, lampZ, outer - inner + .035, .204, length, EURO_STONE.glassTint);
+            for (let j = 0; j <= 4; j++)
+              vb.box(x, y + .102, .22 + length * j / 4, outer - inner + .105, .21, .11, j % 4 ? frameCol : mint);
+          }
+          if (inner > 0) for (const z of [.22, bodyD - .22])
+            glassVb.box(lampX, y + .102, z, inner * 2, .204, .045, EURO_STONE.glassTint);
+        }
+        for (const s of [-1, 0, 1]) {
+          const h = s ? 1.63 : rise;
+          vb.box(lampX + s * .96, roofBaseY + h / 2, frontZ, .073, h, .09, frameCol);
+        }
+        vb.box(lampX, roofBaseY + rise, lampZ, .23, .14, length + .32, mint);
+        for (const z of [.22, bodyD - .22]) {
+          vb.box(lampX, roofBaseY + rise + .17, z, .11, .42, .11, mint);
+          vb.box(lampX, roofBaseY + rise + .39, z, .17, .17, .17, 0xe4b558);
+        }
+        vb.box(lampX, roofBaseY + rise / 2, lampZ, .05, rise, .05, COMMON_COLORS.iron);
+        vb.box(lampX, roofBaseY, lampZ, .55, .09, .55, 0x386655);
+        glowVb.box(lampX, roofBaseY - .16, lampZ, .35, .24, .35, 0xffe49c);
+        const growLight = new THREE.PointLight(0xffe7a8, 0, 4.6, 1.65);
+        growLight.position.set(lampX, roofBaseY - .36, lampZ + .45);
+        modelRoot.add(growLight);
+        atmosphere.registerNightTarget({ pointLight: growLight, baseIntensity: 3 });
         sideFacadeWallY = wallY;
         sideFacadeWallH = wallH;
         break;
@@ -1568,25 +1991,37 @@ export function buildTownBuildingBlock(
 
       vb.block(0.1, 0, 0.1, W - 0.2, wallY, bodyD - 0.15, EURO_STONE.dark, { skipBottom: true });
       const wallCol = isTimber ? COMMON_COLORS.timberLight : isBlacksmith ? 0xece8df : EURO_STONE.mid;
-      vb.block(0.18, wallY, 0.18, W - 0.36, wallH, bodyD - 0.32, wallCol);
-      if (isTimber) {
-        for (const bx of [0.14, W - 0.36]) {
-          for (const bz of [0.14, bodyD - 0.36]) {
-            vb.block(bx, wallY, bz, 0.24, wallH, 0.24, COMMON_COLORS.timberDark);
-          }
-        }
-        vb.block(0.16, wallY + wallH * 0.5, 0.16, W - 0.32, 0.16, bodyD - 0.32, COMMON_COLORS.timberMid);
+      const carpenter = spec.id === "shop_carpenter";
+      // Recess the work bay into the existing footprint rather than extending into the lane.
+      const bay = carpenter ? 2.5 : isBlacksmith ? 2.12 : 0;
+      const inset = carpenter ? 2.48 : isBlacksmith ? 1.9 : 0;
+      vb.block(.18, wallY, .18, W-.36, wallH, bodyD-.32-inset, wallCol);
+      if (bay) {
+        vb.block(.18+(isBlacksmith?bay:0),wallY,bodyD-.14-inset,W-.36-bay,wallH,inset,wallCol);
+        vb.block(.08,wallY+wallH-.18,.1,W-.16,.18,bodyD-.16,COMMON_COLORS.timberDark);
+      } else if (isTimber) {
+        for (const bx of [.14,W-.36]) for (const bz of [.14,bodyD-.36])
+          vb.block(bx,wallY,bz,.24,wallH,.24,COMMON_COLORS.timberDark);
+        vb.block(.16,wallY+wallH*.5,.16,W-.32,.16,bodyD-.32,COMMON_COLORS.timberMid);
       } else {
-        appendStoneCornerQuoins(vb, 0.18, wallY, 0.18, W - 0.36, wallH, bodyD - 0.32, EURO_STONE.light, EURO_STONE.dark);
+        appendStoneCornerQuoins(vb, .18, wallY, .18, W-.36, wallH, bodyD-.32, EURO_STONE.light, EURO_STONE.dark);
       }
+      if (isBlacksmith) updater = hearth(modelRoot, vb, bodyD);
 
       doorCx = W * 0.42;
       appendDoor(vb, doorCx, wallY, frontZ, 0.96, 1.58, { stoneSteps: 1, doorCol: isBlacksmith ? 0x3b3532 : 0x6b4226 });
-      if (W >= 4.5) {
+      if (!carpenter && W >= 4.5) {
         appendWindow(vb, glowVb, W - 1.5, wallY + 0.72, frontZ, 0.85, 0.86);
       }
 
-      if (isTimber) {
+      if (carpenter) {
+        joinery(vb, bodyD, isWinter);
+        workLamp(modelRoot, atmosphere, vb, glowVb, 4.48, 2.2, bodyD-.94, false);
+        appendWindow(vb, glowVb, .49, 1.17, frontZ+.09, .86, .94);
+        appendWindow(vb, glowVb, 2.33, 3.24, bodyD-.09, .86, .42);
+        vb.box(2.5,2.31,frontZ+.23,1.53,.13,.63,0x633420);
+        glowVb.box(2.5,2.12,frontZ+.43,.17,.25,.17,0xffc66a);
+      } else if (isTimber) {
         const roofH = appendPitchedRoof(vb, 0, wallY + wallH, 0, W, bodyD, wallCol, theme, isWinter, rand);
         // 木木木匠铺：小巧铁皮暖炉烟管 + 门前原木堆 + 右侧锯木马与码放松木板
         vb.block(0.46, wallY + wallH + roofH * 0.45, 0.55, 0.36, roofH * 0.65 + 0.65, 0.36, COMMON_COLORS.iron);
@@ -1648,12 +2083,14 @@ export function buildTownBuildingBlock(
         }
         vb.block(0.18, shedY + 2.84, 0.24, 1.14, 0.12, 1.14, 0x2c323b);
 
-        // 左墙外突石砌拱形明火锻炉（朝向左侧石路，红彤彤炭火 + 鼓风风箱）
-        vb.block(-0.56, 0, bodyD * 0.34, 0.76, 1.28, 1.32, EURO_STONE.dark, { skipBottom: true });
-        vb.block(-0.62, 1.28, bodyD * 0.30, 0.84, 0.16, 1.40, 0x454a52);
-        vb.block(-0.46, 1.44, bodyD * 0.40, 0.64, 0.56, 0.96, 0x52565e);
-        glowVb.block(-0.60, 0.56, bodyD * 0.44, 0.14, 0.42, 0.72, 0xff6e24);
-        vb.block(-0.52, 0.16, bodyD * 0.48, 0.12, 0.30, 0.56, 0x23262b);
+        for (let row=0;row<6;row++) {
+          const y = shedY + 1.23 + row*.195;
+          vb.box(.75,y,.81,1.07,.176,1.07,row%2 ? 0x56545a : 0x646066);
+        }
+        for (let i=0;i<5;i++) {
+          const h = .06 + (4-i)*.28;
+          vb.block(.08,shedY,.04+i*(bodyD-.08)/5,W-.16,h,(bodyD-.08)/5,0x494148);
+        }
 
         // 门口重型木铁雨棚 + 铁艺剑盾立体招牌 + 锻造暖灯
         vb.block(doorCx - 0.68, wallY + 1.68, frontZ + 0.04, 1.36, 0.14, 0.56, 0x3a322d);
@@ -1702,6 +2139,29 @@ export function buildTownBuildingBlock(
         vb.block(W + 0.10, 0, bodyD * 0.64, 0.68, 0.46, 0.64, COMMON_COLORS.timberMid, { skipBottom: true });
         vb.block(W + 0.16, 0.46, bodyD * 0.70, 0.26, 0.18, 0.24, 0x262930);
         vb.block(W + 0.44, 0.46, bodyD * 0.74, 0.24, 0.20, 0.24, 0xc8743a);
+      } else if (spec.id === "watermill") {
+        const loft = wallY + wallH;
+        // Raised timber granary with a lower transverse machine shed.
+        vb.block(.08,loft,.09,3.75,1.36,bodyD-.16,0xc18b59);
+        for (let i=0;i<6;i++) {
+          vb.box(1.955,loft+.116+i*.218,bodyD-.064,3.74,.205,.06,i%2?0xb47a4e:0xad7244);
+          vb.box(.08,loft+.116+i*.218,bodyD/2,.05,.205,bodyD-.17,0xb47a4e);
+        }
+        for (const x of [.22,1.96,3.69]) vb.box(x,loft+.68,bodyD,.16,1.4,.17,0x523421);
+        for (const x of [.63,2.40]) appendWindow(vb,glowVb,x,loft+.27,bodyD,.88,.81);
+        vb.box(1.95,loft+1.34,bodyD,3.93,.16,.2,0x523421);
+        appendPitchedRoof(vb,0,loft+1.36,0,3.93,bodyD,0xd3a469,theme,isWinter,rand,{axis:"ns",heightScale:1.12});
+        appendPitchedRoof(vb,3.63,loft,0,W-3.63,bodyD,0xbb905b,theme,isWinter,rand,{heightScale:.69,overX:.16});
+        for(let j=0;j<10;j++){
+          for(let i=0;i<10;i++){
+            const z=.18+i*.51+(j%2)*.255;
+            if(z+.49<bodyD-.1) vb.block(W-.185,.435+.26*j,z,.04,.243,.49,[0xa49a87,0xaaa092,0xb4a995][(i*3+j+i*j)%3]!);
+          }
+        }
+        vb.box(W-.06,1.57,bodyD*.49,.47,.57,.6,0x47382e);
+        vb.box(doorCx,2.29,frontZ+.23,1.64,.14,.64,0x45746a);
+        updater=millDrive(modelRoot,vb,W,bodyD);
+        workLamp(modelRoot, atmosphere, vb, glowVb, W+1.18, 2.17, bodyD-.79, true);
       } else {
         // 瓦特工坊（水车机械磨坊）：暖灰金属平顶 + 镂空铁艺护栏 + 铜顶机械观象阁 + 屋顶黄铜锅炉齿轮组 + 临河超大木水车
         const roofY = wallY + wallH;
@@ -1801,29 +2261,7 @@ export function buildTownBuildingBlock(
         vb.block(W - 0.16, 0, bodyD * 0.52 - 0.36, 0.32, 1.56, 0.72, EURO_STONE.dark, { skipBottom: true });
         vb.block(W - 0.12, 1.32, bodyD * 0.52 - 0.22, 0.42, 0.34, 0.44, 0xb8743a);
 
-        if (hasWaterwheel) {
-          const wheelGroup = new THREE.Group();
-          const wheelVb = new VoxelBuilder();
-          const R = 1.45;
-          wheelVb.box(0, 0, 0, 0.62, 0.40, 0.40, COMMON_COLORS.timberDark);
-          for (let i = 0; i < 8; i++) {
-            const ang = (i / 8) * Math.PI * 2;
-            const cy = Math.sin(ang) * R;
-            const cz = Math.cos(ang) * R;
-            wheelVb.box(0.08, cy, cz, 0.48, 0.34, 0.34, COMMON_COLORS.timberMid);
-            wheelVb.box(0.08, cy * 0.52, cz * 0.52, 0.18, 0.24, 0.24, COMMON_COLORS.timberDark);
-          }
-          for (let i = 0; i < 12; i++) {
-            const ang = (i / 12) * Math.PI * 2;
-            wheelVb.box(0.08, Math.sin(ang) * (R * 0.84), Math.cos(ang) * (R * 0.84), 0.20, 0.28, 0.28, COMMON_COLORS.timberLight);
-          }
-          wheelGroup.add(wheelVb.toMesh({ castShadow: true, receiveShadow: true, roughness: 0.88 }));
-          wheelGroup.position.set(W + 0.18, 1.48, bodyD * 0.52);
-          modelRoot.add(wheelGroup);
-          updater = (elapsedSec: number) => {
-            wheelGroup.rotation.x = elapsedSec * 0.75;
-          };
-        }
+        if (hasWaterwheel) updater=millDrive(modelRoot,vb,W,bodyD);
       }
       sideFacadeWallY = wallY;
       sideFacadeWallH = wallH;
@@ -1859,8 +2297,30 @@ export function buildTownBuildingBlock(
       for (let i = 0; i < segs.length; i++) {
         const seg = segs[i]!;
         vb.block(cx - seg.s * 0.5, curY, cz - seg.s * 0.5, seg.s, seg.h, seg.s, seg.col);
+        // 迎海的四面都有错缝石皮；门窗洞口留空。
+        for (const sign of [-1,1]) {
+          const n=Math.round(seg.s/.55);
+          for(let row=0;row<4;row++)for(let j=0;j<n;j++){
+            const u=(j+.5-n/2)*seg.s/n, t=sign*(seg.s/2+.007);
+            const h=curY+(row+.5)*seg.h/4;
+            const tone=(j*7+row*3+i)%5;
+            const c=i%2 ? [0xb94738,0xc84e3e,0xbf483b,0xc44938,0xd35846][tone]!
+              : [0xe6e1d5,0xebe8e0,0xf0ebdf,0xece6db,0xf7f2e5][tone]!;
+            vb.box(cx+t,h,cz+u,.024,seg.h/4-.021,seg.s/n-.017,c);
+            if(sign<0 || i>0 && i%2===0 || Math.abs(u)>.65)
+              vb.box(cx+u,h,cz+t,seg.s/n-.017,seg.h/4-.021,.024,c);
+          }
+          vb.box(cx,curY+.045,cz+sign*(seg.s/2+.036),seg.s+.14,.09,.112,i%2?0x9b3d30:0xcbbfa8);
+          vb.box(cx+sign*(seg.s/2+.036),curY+.045,cz,.112,.09,seg.s,i%2?0x9b3d30:0xcbbfa8);
+        }
         // 阶梯小圆窗（面向南侧）
         if (i === 1 || i === 3) {
+          const face=cz+seg.s/2+.084;
+          for(const side of [-1,1]){
+            vb.box(cx+side*.26,curY+seg.h*.35+.28,face,.083,.66,.14,0x324854);
+            vb.box(cx,curY+seg.h*.35+.28+side*.31,face,.66,.1,.18,0xffe4ab);
+          }
+          vb.box(cx,curY+seg.h*.35+.28,face+.049,.041,.53,.054,0x425963);
           glowVb.block(cx - 0.22, curY + seg.h * 0.35, cz + seg.s * 0.5 + 0.02, 0.44, 0.56, 0.08, COMMON_COLORS.windowNight);
           vb.block(cx - 0.28, curY + seg.h * 0.30, cz + seg.s * 0.5 - 0.02, 0.56, 0.08, 0.10, COMMON_COLORS.iron);
         }
@@ -1886,6 +2346,15 @@ export function buildTownBuildingBlock(
       const lampRoomH = 1.25;
       glassVb.block(cx - lampRoomS * 0.5, railY, cz - lampRoomS * 0.5, lampRoomS, lampRoomH, lampRoomS, 0xd8f3ff);
       vb.box(cx,railY+.61,cz,.57,.70,.57,0x515d66);
+      for(const s of [-1,1]){
+        for(const t of [-1,1]){
+          vb.box(cx+s*lampRoomS/2,railY+.62,cz+t*lampRoomS/2,.12,1.25,.12,0x384957);
+        }
+        for(let i=-2;i<=2;i++){
+          vb.box(cx+i*.49,railY+.22,cz+s*(deckS*.5-.04),.047,.44,.047,0x384957);
+          vb.box(cx+s*(deckS*.5-.04),railY+.22,cz+i*.49,.047,.44,.047,0x384957);
+        }
+      }
       // 灯室屋顶穹顶
       const domeY = railY + lampRoomH;
       vb.block(cx - lampRoomS * 0.62, domeY, cz - lampRoomS * 0.62, lampRoomS * 1.24, 0.24, lampRoomS * 1.24, stripeCol);
@@ -1920,6 +2389,43 @@ export function buildTownBuildingBlock(
     // (9) 海边/湖畔木质渔夫小屋/船屋（原木墙 + 斜坡瓦顶 + 挂渔网/木桶/鱼篓）
     // --------------------------------------------------------
     case "fish_hut": {
+      if (derelict) {
+        // Collapsed west roof bay; the rafters remain visible between missing shingles.
+        const boards=[0x665443,0x75614f,0x887461,0x5a4d41,0x756b59];
+        const moss=isWinter?0xd5dddb:0x68704a;
+        vb.block(.18,0,.15,4.64,.32,3.46,0x534c42);
+        vb.block(.34,.28,.26,4.32,1.19,3.1,0x292421);
+        for(let i=0;i<22;i++){
+          const x=.22+.207*i, h=i<7?1.14+.4*rand():1.95+.12*rand();
+          for(const z of [.2,3.4]){
+            const gap=z>3 && (i>=8&&i<=12 || i>=15&&i<=18);
+            vb.block(x,.26,z,.197,gap?.59:h,.13,pick(boards,rand()));
+            if(gap) vb.block(x,1.73,z,.197,.52,.13,pick(boards,rand()));
+          }
+          if(i%5===0)vb.block(x,.12,3.53,.12,h+.18,.12,0x483c30);
+        }
+        for(const x of [.16,4.69])for(let j=0;j<15;j++)
+          vb.block(x,.22,.2+.22*j,.15,(x<1?1.27:2)+Math.min(j,14-j)*.135,.211,pick(boards,rand()));
+        for(let i=0;i<15;i++){
+          const x=.07+i*.324, sag=i<7?(7-i)*.131:0;
+          for(let j=0;j<13;j++){
+            const z=.09+j*.28,y=2.24+Math.min(j,12-j)*.17-sag;
+            if(i%3===0)vb.block(x,y-.19,z,.13,.21,.33,0x483929);
+            if((i<6&&j>5&&j<11)||(i<9&&rand()<.2)||rand()<.055)continue;
+            vb.block(x,y,z,.321,.197,.319,rand()<.15?moss:pick([0x434747,0x555653,0x5d615e,0x434b4b],rand()));
+          }
+        }
+        for(let i=0;i<4;i++){
+          vb.block(1.92+i*.195,.28+i*.07,3.55,.183,1.3,.09,pick(boards,rand()));
+          vb.block(3.24+i*.22,1.45-i*.084,3.59,.24,.145,.08,0x907455);
+        }
+        for(let i=0;i<38;i++){
+          const x=.09+rand()*4.76,z=3.66+rand()*.21;
+          vb.block(x,0,z,.09,.08+rand()*.51,.09,rand()<.5?moss:0x817644);
+          if(i%3===0) vb.block(x,.06,z,.21,.11,.12,pick(boards,rand()));
+        }
+        break;
+      }
       const theme = resolveRoofTheme(spec.roof, "blue");
       const wallY = 0.42;
       const wallH = 2.15;
@@ -1946,6 +2452,59 @@ export function buildTownBuildingBlock(
       }
 
       // 门口海蓝挂网 + 木鱼桶 + 救生圈点缀
+      if(spec.id==="beach_hut"){
+        const z=frontZ, oak=0x75432b, cream=0xffedbc, red=0xe45835;
+        // Weatherboards stop at the jambs and window frame.
+        for(let i=0;i<10;i++){
+          const y=.53+i*.19, c=[0xb27348,0xad6840,0xa8623e,0xb7754d][i%4]!;
+          for(const [a,b] of [[.36,1.55],[2.65,3.98],[5.12,5.64]] as const)
+            vb.block(a,y-.09,z+.022,b-a,.178,.036,c);
+        }
+        for(const x of [1.53,2.66,3.98,5.12])vb.box(x,1.41,z+.083,.105,1.96,.115,oak);
+        vb.box(doorCx,2.06,z+.14,1.43,.14,.34,0x306365);
+        vb.box(doorCx,2.14,z+.16,1.5,.055,.4,cream);
+        vb.box(doorCx+.26,1.14,z+.18,.087,.088,.083,0xf2b553);
+        vb.box(4.55,1.01,z+.16,1.36,.11,.35,0x3e7977);
+        for(const x of [3.89,5.21])for(let i=0;i<6;i++)
+          vb.box(x,1.15+i*.14,z+.16,.25,.124,.09,i%2?0x397675:0x488783);
+        // Net sags between pegs. Floats repeat the colours on Finn's cap.
+        vb.box(3.31,2.17,z+.18,1.42,.09,.13,oak);
+        for(let i=0;i<=8;i++){
+          const x=2.77+i*.135, y=2.12-.19*Math.sin(i*Math.PI/8);
+          vb.box(x,y-.51,z+.22,.028,1.06,.035,0x78bdb1);
+          for(let j=0;j<7;j++)vb.box(x,y-.14*j,z+.23,.14,.032,.03,0x99cabb);
+          if(i%2===0){
+            vb.box(x,y,z+.27,.113,.19,.12,cream);
+            vb.box(x,y+.054,z+.27,.117,.092,.124,i%4?red:0xeaa440);
+            vb.box(x,y-1.05,z+.22,.064,.09,.07,0x364b57);
+          }
+        }
+        for(let i=0;i<3;i++){
+          const x=.56+i*.26,h=2.16-i*.19;
+          vb.box(x,h/2,z+.18,.046,h,.052,0x372f29);
+          vb.box(x,h-.19,z+.18,.055,.19,.06,cream);
+          vb.box(x,h-.08,z+.18,.061,.09,.063,red);
+          vb.box(x+.05,.85,z+.23,.14,.13,.09,0xbf9658);
+        }
+        // Slatted fish box and a low mending stool, both inside the facade strip.
+        vb.box(.87,.2,z+.38,1.14,.38,.51,oak);
+        for(let i=0;i<3;i++)vb.box(.87,.13+i*.14,z+.65,1.16,.115,.05,i===1?0xb77948:0xd59860);
+        for(const x of [.4,1.34])vb.box(x,.26,z+.68,.085,.49,.05,oak);
+        for(let i=0;i<3;i++){
+          const x=.56+i*.29;
+          vb.box(x,.46,z+.42,.19,.14,.39,0x6597a6);
+          vb.box(x,.47,z+.57,.195,.08,.12,0xdfe9d5);
+          vb.box(x,.55,z+.54,.055,.035,.046,0x233236);
+        }
+        for(const x of [3.02,3.59])for(const d of [.2,.55])vb.box(x,.24,z+d,.09,.45,.1,oak);
+        vb.box(3.3,.47,z+.38,.79,.11,.52,0xd69552);
+        for(let i=0;i<3;i++)vb.box(3.18,.55+i*.056,z+.36,.32,.06,.29,i===1?0x398685:0x77b2a3);
+        // Painted lifebuoy on the corner post.
+        for(let i=0;i<16;i++){
+          const a=i*Math.PI/8;
+          vb.box(5.51+.29*Math.cos(a),1.44+.29*Math.sin(a),z+.28,.147,.147,.13,i%4===0?cream:red);
+        }
+      }else{
       const netX = Math.min(W - 0.95, doorCx + 0.75);
       vb.block(netX, wallY + 0.15, frontZ + 0.08, 0.76, 0.92, 0.08, 0x6ea8c9);
       vb.block(netX + 0.12, wallY + 0.32, frontZ + 0.12, 0.52, 0.10, 0.06, 0xdbe9f2);
@@ -1956,6 +2515,7 @@ export function buildTownBuildingBlock(
       vb.block(0.30, 0.40, frontZ + 0.12, 0.48, 0.08, 0.48, COMMON_COLORS.iron);
       vb.block(0.82, 0, frontZ + 0.20, 0.40, 0.46, 0.40, 0x9c653a, { skipBottom: true });
 
+      }
       const roofH = appendPitchedRoof(vb, 0, wallY + wallH, 0, W, bodyD, wallCol, theme, isWinter, rand);
       vb.block(W - 1.0, wallY + wallH + 0.15, 0.45, 0.56, roofH + 0.58, 0.56, EURO_STONE.dark);
       sideFacadeWallY = wallY;
@@ -1983,6 +2543,14 @@ export function buildTownBuildingBlock(
       vb.block(W - 0.28, 0, 0.60, 0.72, 1.48, bodyD - 1.05, rockDark, { skipBottom: true });
       vb.block(0.62, 4.95, 0.12, W * 0.36, 0.18, bodyD - 1.15, isWinter ? 0xeef5fa : pal.grass[1]!);
 
+      // Iron-rich bands exposed in the cut above the entrance.
+      for(let row=0;row<6;row++)for(let i=0;i<14;i++){
+        const x=.28+i*.48,y=2.57+row*.295+.12*Math.sin(i*.73+row);
+        if(y>3.54&&x>3.2||y>3.84&&x<.63)continue;
+        const z=bodyD-(y<3.9?(x<3.22?.34:.40):.81);
+        vb.box(x,y,z,.46,.11+rand()*.16,.23,pick([0x67625b,0x817568,0x706962,0x887b69],rand()));
+        if(row===1||row===3)vb.box(x,y-.08,z+.105,.47,.056,.065,0xb49069);
+      }
       // 粗原木矿洞门框与顶部双层支护横梁
       doorCx = W * 0.5;
       const holeW = Math.min(2.35, W * 0.44);
@@ -2041,7 +2609,6 @@ export function buildTownBuildingBlock(
     // (11) 林间伐木/采集小木屋（原木圆木墙 + 深绿/深褐坡屋顶 + 门口木柴堆）
     // --------------------------------------------------------
     case "forest_cabin": {
-      const theme = resolveRoofTheme(spec.roof, "green");
       const wallY = 0.36;
       const wallH = 2.20;
       const logA = 0x8f5b34;
@@ -2050,11 +2617,15 @@ export function buildTownBuildingBlock(
       // 低矮青石基础
       vb.block(0.10, 0, 0.10, W - 0.20, wallY, bodyD - 0.14, EURO_STONE.dark, { skipBottom: true });
       // 原木圆木交错层叠墙体
-      const logRows = 5;
+      const logRows = 10;
       const rowH = wallH / logRows;
       for (let i = 0; i < logRows; i++) {
         const col = i % 2 === 0 ? logA : logB;
         vb.block(0.16, wallY + i * rowH, 0.16, W - 0.32, rowH, bodyD - 0.30, col);
+        for(const x of [.22,W-.22]){
+          vb.box(x,wallY+(i+.5)*rowH,frontZ+.09,.29,.206,.29,i%2?0xb67746:0xd39155);
+          vb.box(x,wallY+(i+.5)*rowH,frontZ+.24,.14,.11,.024,logA);
+        }
       }
       // 四角凸出圆木榫头
       for (const bx of [0.06, W - 0.26]) {
@@ -2070,6 +2641,31 @@ export function buildTownBuildingBlock(
       }
 
       // 门口右侧整齐码放的劈柴木柴堆
+      const face=frontZ+.34;
+      for(const x of [1.52,2.8]){
+        vb.box(x,1.16,face,.145,1.98,.16,0x583221);
+        vb.box(x,.23,face,.25,.42,.27,0x776857);
+        for(let j=0;j<4;j++)vb.box(x,1.72+j*.105,face+j*.08,.16,.15,.13,0x97603d);
+      }
+      for(let i=0;i<4;i++)vb.box(2.16,2.36-i*.076,frontZ+.1+i*.19,1.99,.13,.22,isWinter?0xf2f2ed:i%2?0x345c49:0x47725a);
+      vb.box(2.16,2.01,face+.31,2.04,.12,.12,0x643820);
+      vb.box(.91,1.95,face-.14,1.08,.09,.12,logA);
+      for(let i=0;i<3;i++){
+        const x=.56+i*.34;
+        vb.box(x,1.76,face-.14,.035,.37,.035,0xeec88e);
+        for(let j=0;j<3;j++)vb.box(x,1.57-j*.112,face-.14,.105+j*.075,.14,.13,i===1?0x78834a:0x577843);
+        vb.box(x,1.28,face-.14,.13,.12,.12,i===1?0x986595:0xe3ac52);
+      }
+      vb.box(.91,.26,face+.06,.56,.53,.52,logB);
+      vb.box(.91,.55,face+.06,.59,.07,.54,0xe6ae6d);
+      vb.box(.86,.66,face+.06,.32,.21,.1,0x72858c);
+      for(let i=0;i<6;i++)vb.box(.94+i*.065,.74+i*.065,face+.06,.117,.113,.095,0xc98039);
+      for(let i=0;i<3;i++){
+        const x=3.15+i*.25;
+        vb.box(x,1.73,face-.09,.026,.79,.026,0xf4d199);
+        vb.box(x,1.42+i*.1,face-.09,.14,.2,.14,0xb37739);
+        vb.box(x,1.16+i*.1,face-.09,.08,.28,.06,i===1?0x86b2be:0xf7e2bd);
+      }
       const stackX = Math.min(W - 1.25, doorCx + 0.82);
       for (let row = 0; row < 3; row++) {
         for (let col = 0; col < 3 - (row === 2 ? 1 : 0); col++) {
@@ -2086,10 +2682,59 @@ export function buildTownBuildingBlock(
         }
       }
 
-      const roofH = appendPitchedRoof(vb, 0, wallY + wallH, 0, W, bodyD, logB, theme, isWinter, rand);
+      // 山墙朝林道。偏置的屋脊与西侧低坡柴棚共用一面承重墙。
+      const timber=0x553422, plaster=0xf3d499, ridge=3.88;
+      const tiles=[0x32534a,0x41634e,0x486b50,0x39594b,0x567449];
+      const roofRand=seededRand(392);
+      const shingles=(x:number,y:number,z:number,w:number,d:number)=>{
+        vb.box(x,y,z,w,.21,d,timber);
+        for(let j=0;j<8;j++){
+          vb.box(x,y+.124,z+d*((j+.5)/8-.5),w+.012,.065,d/8-.009,
+            isWinter?0xf1f5ee:tiles[Math.floor(roofRand()*tiles.length)]!);
+        }
+      };
+      vb.block(1.86,2.53,.12,4.04,.72,bodyD-.15,plaster);
+      for(let i=0;i<16;i++){
+        const y=3.24+i*.169,half=2.04-i*.129;
+        vb.box(ridge,y,bodyD/2,2*half,.18,bodyD-.14,plaster);
+        for(const sign of [-1,1]){
+          const x=ridge+sign*(half+.145);
+          shingles(x,y,bodyD/2,.26,bodyD+.72);
+          vb.box(x,y,bodyD+.38,.255,.245,.13,timber);
+          if(i<7)vb.box(ridge+sign*(1.61-i*.14),y,bodyD,.19,.21,.16,timber);
+        }
+      }
+      vb.box(ridge,5.97,bodyD/2,.31,.21,bodyD+.95,0x314438);
+      for(const y of [2.6,3.19,4.48])vb.box(ridge,y,bodyD,y>4?2.11:4.18,.14,.2,timber);
+      for(const x of [1.94,3.21,4.55,5.82])vb.box(x,2.86,bodyD,.14,.65,.17,timber);
+      vb.box(ridge,5.06,bodyD,.125,1.15,.17,timber);
+      appendWindow(vb,glowVb,ridge,3.44,bodyD+.06,.94,.86,{flowerBox:true,rand});
+      for(let i=0;i<11;i++)shingles(-.1+i*.2,2.73+i*.121,bodyD/2,.25,bodyD+.52);
+      for(let i=0;i<10;i++){
+        const x=.19+i*.17,h=.27+i*.103;
+        vb.box(x,2.54+h/2,bodyD/2,.171,h,bodyD-.16,plaster);
+        vb.box(x,2.54+h,bodyD,.19,.145,.18,timber);
+      }
+      vb.box(.98,2.56,bodyD,1.84,.14,.18,timber);
+      vb.box(1.82,3.24,bodyD,.19,1.39,.19,timber);
+      for(let i=0;i<5;i++){
+        vb.box(doorCx,1.83+i*.066,frontZ+.094,.86-i*.127,.07,.1,0x744126);
+        for(const s of [-1,1])vb.box(doorCx+s*(.47-i*.058),1.83+i*.066,frontZ+.13,.105,.09,.11,0xb49061);
+      }
+      vb.box(1.34,1.86,face,.29,.06,.36,timber);
+      glowVb.box(1.34,1.67,face+.08,.195,.285,.18,0xffc454);
+      vb.box(1.34,1.5,face+.08,.25,.06,.24,0x382921);
+      for(let i=0;i<16;i++){
+        const x=5.69+.08*Math.sin(i),y=.53+.157*i;
+        vb.box(x,y,frontZ+.21,.1,.21,.085,0x395436);
+        vb.box(x+(i%2?.108:-.108),y,frontZ+.23,.19,.145,.12,i%3?0x64843e:0x92a448);
+      }
       // 粗犷石砌壁炉烟囱
-      vb.block(W - 1.05, 0, 0.40, 0.76, wallY + wallH + roofH + 0.72, 0.76, EURO_STONE.dark, { skipBottom: true });
-      vb.block(W - 1.13, wallY + wallH + roofH + 0.72, 0.32, 0.92, 0.16, 0.92, EURO_STONE.light);
+      const chimney=4.85;
+      for(let i=0;i<12;i++)for(let j=0;j<2;j++)
+        vb.block(1+j*.39,chimney*i/12,1.66,.38,chimney/12-.006,.78,[0x877c6d,0xa09886,0x716b61][(i+j)%3]!);
+      vb.block(.91,chimney,1.58,.95,.18,.95,EURO_STONE.light);
+      vb.box(1.39,chimney+.18,2.05,.62,.02,.62,0x38332e);
       sideFacadeWallY = wallY;
       sideFacadeWallH = wallH;
       break;
@@ -2100,6 +2745,11 @@ export function buildTownBuildingBlock(
     // --------------------------------------------------------
     case "town_house":
     default: {
+      if(spec.id==="house_east_1"){
+        doorCx=W*.34;
+        wendyVilla(vb,glowVb,isWinter,doorCx);
+        break;
+      }
       const theme = resolveRoofTheme(spec.roof, "red");
       const variants = ["cottage", "gable", "balcony"] as const;
       const v =
@@ -2187,6 +2837,27 @@ export function buildTownBuildingBlock(
         for (let bz = postZ0; bz <= postZ1 + 0.06; bz += 0.68) {
           vb.block(postX0 - 0.12, roofBaseY + 1.26, bz, W - 0.90, 0.10, 0.14, COMMON_COLORS.timberMid);
         }
+        // 温蒂的紫藤沿棚架两边下垂，中间留出采光带。
+        for(const x of [postX0+.1,postX1+.04]){
+          for(let i=0;i<16;i++){
+            const z=postZ0+.13+i*(postZ1-postZ0)/16;
+            const y=roofBaseY+1.39+.046*Math.sin(i*2);
+            vb.box(x,y,z,.84+.18*Math.cos(i),.23,.34,i%3?0x447857:0x689651);
+            if(isWinter)vb.box(x,y+.14,z,.82,.09,.33,0xf2f6f8);
+            else for(let j=0;j<2+i%4;j++){
+              vb.box(x+(x<W/2?-.39:.39),y-.1*j,z,.19-.022*j,.12,.16,j<2?0x9564bc:0xc792da);
+            }
+          }
+        }
+        for(let i=0;i<21;i++){
+          if(i>7&&i<14)continue;
+          const x=.58+i*(W-1.16)/20,z=postZ1+.15;
+          const y=roofBaseY+1.39+.055*Math.cos(i*4);
+          vb.box(x,y,z,.27,.21,.59,i%3?0x477b48:0x699b57);
+          if(isWinter)vb.box(x,y+.145,z,.27,.09,.57,0xffffff);
+          else for(let j=0;j<3+(i*3)%5;j++)
+            vb.box(x,y-.09*j,z+.25,.162-.012*j,.1,.14,j<3?0x9060ad:0xd3a6f4);
+        }
         // 凉棚顶部攀缘绿藤与花簇
         vb.block(postX0 - 0.08, roofBaseY + 1.36, postZ0 + 0.04, W - 0.96, 0.14, 0.52, 0x5c9b52);
         vb.block(postX0 + 0.35, roofBaseY + 1.48, postZ0 + 0.18, 0.22, 0.10, 0.20, 0xf27d95);
@@ -2205,6 +2876,47 @@ export function buildTownBuildingBlock(
           vb.block(fpx + 0.10, roofBaseY + 0.70, bodyD - 0.56, 0.16, 0.14, 0.16, fpx < 1 ? 0xf26d85 : 0xf6c945);
         }
         roofH = 1.42;
+      } else if (spec.id==="house_east_2") {
+        // 东坡：宽檐陶瓦、四角脊瓦与一座通风采光亭。
+        const cx=W/2,cz=bodyD/2;
+        for(let i=0;i<10;i++){
+          const w=W+.45-i*.38,d=bodyD+.45-i*.38,y=roofBaseY+i*.115;
+          vb.box(cx,y,cz,w,.16,d,i?0xa3462d:0x583322);
+          for(const side of [-1,1]){
+            for(let j=0;j<16;j++){
+              const c=isWinter?0xf5f5ef:[0xce633b,0xc45832,0xb94d2a,0xda7447][(i*3+j*7+j%3)%4]!;
+              vb.box(cx+w*((j+.5)/16-.5),y+.082,cz+side*(d/2-.107),w/16-.007,.055,.222,c);
+              vb.box(cx+side*(w/2-.107),y+.082,cz+d*((j+.5)/16-.5),.222,.055,d/16-.007,c);
+            }
+            for(const s of [-1,1])vb.box(cx+side*(w/2-.09),y+.12,cz+s*(d/2-.09),.235,.14,.235,isWinter?0xffffff:0x863921);
+          }
+        }
+        const y=roofBaseY+1.16;
+        glowVb.box(cx,y+.32,cz,1.13,.73,1.13,COMMON_COLORS.windowNight);
+        for(const s of [-1,1])for(const t of [-.56,0,.56]){
+          vb.box(cx+t,y+.32,cz+s*.58,.094,.78,.1,0x653820);
+          vb.box(cx+s*.58,y+.32,cz+t,.1,.78,.094,0x653820);
+        }
+        for(let i=0;i<6;i++)vb.box(cx,y+.72+i*.13,cz,1.89-.31*i,.15,1.89-.31*i,isWinter?0xf7f6ef:i%2?0x39756d:0x265d59);
+        vb.box(cx,y+1.51,cz,.15,.22,.15,0xe3a042);
+        // 青釉瓦脊下的铜铃与格栅门廊
+        for(const s of [-1,1]){
+          for(const t of [-1,1]){
+            const x=cx+s*.84,z=cz+t*.84;
+            vb.box(x,y+.55,z,.038,.31,.038,0x613920);
+            vb.box(x,y+.37,z,.117,.124,.117,0xf7b442);
+            vb.box(x,y+.225,z,.047,.17,.047,0xbc3b23);
+          }
+          const x=doorCx+s*.75;
+          vb.box(x,1.13,frontZ+.47,.117,2.23,.123,0x683422);
+          vb.box(x,.22,frontZ+.47,.225,.41,.22,0xb29775);
+          vb.box(x,2.04,frontZ+.47,.27,.12,.21,0xbd6a38);
+          glowVb.box(x,1.68,frontZ+.595,.173,.29,.15,0xffaf49);
+          for(const h of [1.51,1.85])vb.box(x,h,frontZ+.59,.215,.058,.19,0x633323);
+          vb.box(x,1.95,frontZ+.56,.044,.18,.06,0x633323);
+        }
+        for(let i=0;i<5;i++)vb.box(cx,2.36-.041*i,frontZ+.08+i*.15,2.04,.087,.173,isWinter?0xffffff:i%2?0x265d59:0x39756d);
+        roofH=1.22;
       } else if (v === "cottage" && spec.id !== "house_west_2") {
         // 东坡民居等：四坡歇山顶（四面逐层收拢的庄园小屋顶）
         const hipLayers = 5;
@@ -2218,42 +2930,105 @@ export function buildTownBuildingBlock(
         roofH = hipLayers * 0.34;
       } else {
         // 西北尖顶阁楼（gable）与玛茜海克农庄（house_west_2）
-        roofH = appendPitchedRoof(
-          vb,
-          0,
-          roofBaseY,
-          0,
-          W,
-          bodyD,
-          wallCol,
-          theme,
-          isWinter,
-          rand,
-          { axis: v === "gable" ? "ns" : "ew", heightScale: v === "gable" ? 1.22 : 0.98 },
-        );
-        if (v === "gable") {
+        if(spec.id==="house_west_2"){
+          // 农庄折线屋面：低处陡，上半部平缓，留出储草阁楼。
+          for(let i=0;i<14;i++){
+            const inset=i<7?i*.094:.658+(i-7)*.236;
+            const y=roofBaseY+(i<7?i*.176:1.232+(i-7)*.107);
+            const d=bodyD+.35-2*inset;
+            vb.box(W/2,y,bodyD/2,W-.15,.19,d-.25,wallCol);
+            for(const s of [-1,1]){
+              const z=bodyD/2+s*(d/2-.105);
+              vb.box(W/2,y, z,W+.38,.19,.295,0x842f22);
+              for(let j=0;j<19;j++)vb.box((W+.38)*(j+.5)/19-.19,y+.09,z,(W+.38)/19-.007,.07,.31,
+                isWinter?0xfafafa:[0xad3929,0xc25035,0xb74630][(i+j*7+Math.floor(j/4))%3]!);
+            }
+          }
+          roofH=2.05;
+          vb.box(W/2,roofBaseY+1.99,bodyD/2,W+.45,.16,.35,isWinter?0xffffff:0x882b20);
+          const x=1.1,y=roofBaseY+2.06,z=bodyD/2;
+          vb.box(x,y+.4,z,.067,.87,.067,0x372a26);
+          vb.box(x,y+.61,z,1.04,.067,.07,0xf6bc44);
+          for(let i=0;i<3;i++)vb.box(x+.38+i*.08,y+.61,z,.09,.33-.115*i,.076,0xe59934);
+          vb.box(x-.4,y+.61,z,.2,.24,.08,0xd88e37);
+        }else{
+          roofH=appendPitchedRoof(vb,0,roofBaseY,0,W,bodyD,wallCol,theme,isWinter,rand,{axis:"ns",heightScale:1.22});
+        }
+        if (v === "gable" && spec.id!=="house_west_1") {
           // 陡坡山墙阁楼圆窗感装饰
           glowVb.block(W * 0.5 - 0.30, roofBaseY + 0.52, frontZ + 0.04, 0.60, 0.60, 0.08, COMMON_COLORS.windowNight);
           vb.block(W * 0.5 - 0.36, roofBaseY + 0.46, frontZ + 0.01, 0.72, 0.08, 0.10, COMMON_COLORS.timberDark);
         }
         if (spec.id === "house_west_2") {
           // 玛茜与海克的家：屋顶老虎窗 + 侧边金黄干草垛 + 门旁蓝白救生圈
-          vb.block(W * 0.5 - 0.68, roofBaseY + 0.24, frontZ - 0.75, 1.36, 0.88, 0.82, wallCol);
-          glowVb.block(W * 0.5 - 0.28, roofBaseY + 0.42, frontZ + 0.08, 0.56, 0.46, 0.08, COMMON_COLORS.windowNight);
-          vb.block(W * 0.5 - 0.78, roofBaseY + 1.10, frontZ - 0.82, 1.56, 0.22, 0.94, theme.main[0]!);
-          // 墙挂海克水手蓝白救生圈
-          vb.block(doorCx + 0.68, wallY + 0.88, frontZ + 0.04, 0.44, 0.44, 0.10, 0xd64545);
-          vb.block(doorCx + 0.76, wallY + 0.96, frontZ + 0.08, 0.28, 0.28, 0.08, 0xfaf7f0);
-          // 右侧玛茜牧场干草垛 + 木围栏
-          vb.block(W + 0.08, 0, bodyD * 0.38, 0.82, 0.68, 0.96, 0xd9b35b, { skipBottom: true });
-          vb.block(W + 0.16, 0.68, bodyD * 0.44, 0.66, 0.42, 0.78, 0xe6c36c);
+          vb.block(W*.5-.68,roofBaseY+.17,frontZ-.75,1.36,1.14,1.13,wallCol);
+          glowVb.box(W*.5,3.18,frontZ+.395,.85,.67,.065,COMMON_COLORS.windowNight);
+          for(const dx of [-.46,0,.46])vb.box(W*.5+dx,3.18,frontZ+.44,.075,.74,.09,0x573423);
+          for(const y of [2.8,3.55])vb.box(W*.5,y,frontZ+.44,1.12,.09,.15,0x573423);
+          for(let i=0;i<4;i++)vb.box(W*.5,3.74+i*.14,frontZ-.15,1.7-i*.36,.15,1.52,isWinter?0xffffff:0x344f65);
+          // 阁楼百叶、晾晒绳与扎好的草捆
+          for(const s of [-1,1]){
+            for(let j=0;j<6;j++)vb.box(doorCx+s*.59,2.88+j*.116,frontZ+.447,.18,.105,.095,j%2?0x345573:0x446783);
+            vb.box(doorCx+s*.54,2.77,frontZ+.57,.067,.27,.067,0x65432c);
+          }
+          for(let i=-6;i<=6;i++){
+            const x=doorCx+i*.085,h=2.82+.07*(i/6)**2;
+            vb.box(x,h,frontZ+.58,.092,.03,.04,0xe6c796);
+            if(i%4===0)vb.box(x,h-.129,frontZ+.58,.19,.24,.045,i===0?0xf0c059:0xffefdb);
+          }
+          for(let i=0;i<3;i++){
+            const x=W+.49,y=i===2?.73:i*.36;
+            for(let j=0;j<5;j++)vb.box(x,y+.038+j*.072,bodyD*.49,.8-i*.072,.073,.99-i*.105,j%2?0xe7b95c:0xd99b42);
+            for(const s of [-1,1])vb.box(x,y+.18,bodyD*.49+s*.243,.816-i*.072,.375,.061,0x946337);
+          }
         }
       }
 
-      // 烟囱
-      const chimX = v === "gable" ? 0.55 : W - 1.1;
-      vb.block(chimX, roofBaseY + 0.15, 0.45, 0.6, roofH + 0.55, 0.6, COMMON_COLORS.chimneyBrick[0]!);
-      vb.block(chimX - 0.06, roofBaseY + 0.15 + roofH + 0.55, 0.39, 0.72, 0.15, 0.72, EURO_STONE.light);
+      if(spec.id==="house_west_1"){
+        // 西街：以八角角楼打破正面山墙的对称轮廓。
+        const x=.79,z=1.12;
+        const oct=(y:number,r:number,h:number,col:number)=>{
+          for(let j=-2;j<=2;j++)vb.box(x,y,z+r*j*.4,2*r*(Math.abs(j)===2?.56:Math.abs(j)===1?.86:1),h,r*.4,col);
+        };
+        oct(2.37,.88,4.72,0xdfcbae);
+        // 尖顶下的黄铜饰带和山墙玫瑰窗
+        for(const h of [3.78,4.57])oct(h,.91,.053,0xd89c45);
+        for(let j=-7;j<=7;j++){
+          const w=Math.sqrt(1-(j/7.55)**2);
+          vb.box(W/2,3.62+j*.078,frontZ+.2,1.17*w,.08,.12,0x593521);
+          vb.box(W/2,3.62+j*.063,frontZ+.28,.954*w,.065,.061,0xd4a362);
+          glowVb.box(W/2,3.62+j*.053,frontZ+.323,.807*w,.055,.04,0x78c7cf);
+        }
+        for(let i=0;i<8;i++){
+          const a=i*Math.PI/4;
+          for(let j=1;j<=5;j++)vb.box(W/2+j*.074*Math.cos(a),3.62+j*.074*Math.sin(a),frontZ+.36,.069,.07,.042,0x633b27);
+        }
+        vb.box(W/2,3.62,frontZ+.39,.183,.18,.08,0xffc753);
+        for(const y of [3.66,4.69])oct(y,.95,.155,0x533226);
+        for(const s of [-1,1]){
+          glowVb.box(x+s*.89,4.19,z,.06,.71,.32,COMMON_COLORS.windowNight);
+          glowVb.box(x,4.19,z+s*.89,.32,.71,.06,COMMON_COLORS.windowNight);
+          vb.box(x,4.19,z+s*.93,.055,.78,.045,0x573b2b);
+        }
+        for(let i=0;i<11;i++)oct(4.86+i*.163,1.11-i*.095,.17,isWinter?0xf1f6fa:i%2?0x384d62:0x455e72);
+        vb.box(x,6.67,z,.136,.34,.136,0xf5b749);
+      }else{
+        const chimX = v==="gable"?.55:W-1.1;
+        vb.block(chimX,roofBaseY+.15,.45,.6,roofH+.55,.6,COMMON_COLORS.chimneyBrick[0]!);
+        vb.block(chimX-.06,roofBaseY+roofH+.7,.39,.72,.15,.72,EURO_STONE.light);
+        if(spec.id==="house_west_2"||spec.id==="house_east_2"){
+          const top=roofBaseY+roofH+.85;
+          vb.box(chimX+.3,top+.015,.75,.46,.035,.46,0x402b26);
+          for(let j=0;j<8;j++){
+            const y=top-.24-j*.168;
+            for(let k=0;k<3;k++){
+              const c=[0x95422f,0xb35a41,0xa5482f,0x87382a][(j*3+k*2+Math.floor(j/3))%4]!;
+              vb.box(chimX+.1+k*.2,y,1.056,.192,.159,.028,c);
+              vb.box(chimX-.006,y,.55+k*.2,.028,.159,.192,c);
+            }
+          }
+        }
+      }
       sideFacadeWallY = wallY;
       sideFacadeWallH = wallH;
       sideFacadeTwoStory = v === "balcony";
@@ -2262,7 +3037,7 @@ export function buildTownBuildingBlock(
   }
 
   // 多朝向渲染硬规则：当建筑朝东或朝西时，给面向固定镜头的南侧立面补齐欧式暖窗/花箱/木柱/壁灯
-  if (isSideFacing && spec.type !== "greenhouse") {
+  if (isSideFacing && spec.id !== "shop_carpenter" && spec.type !== "greenhouse" && spec.id!=="house_east_1") {
     const southLocalSide = facing === "east" ? "left" : "right";
     if (spec.type === "library") {
       sideFacadeWallY = 0.52;
@@ -2303,8 +3078,12 @@ export function buildTownBuildingBlock(
     );
   }
 
-  appendStreetFront(vb, glowVb, spec, W, bodyD, doorCx, season);
-  modelRoot.add(vb.toMesh({ castShadow: true, receiveShadow: true, roughness: 0.88 }));
+  if(spec.type==="town_house")residentialGardens(vb,spec.id,D,isWinter);
+  if(!derelict && spec.id!=="house_east_1") appendStreetFront(vb, glowVb, spec, W, bodyD, doorCx, season);
+  const solid=vb.toMesh({castShadow:true,receiveShadow:true,roughness:.88});
+  if(["town_house","forest_cabin","fish_hut","market","clock_hall"].includes(spec.type))
+    facadeFinish(solid.material as THREE.MeshStandardMaterial);
+  modelRoot.add(solid);
 
   if (!glassVb.isEmpty) {
     const glassMat = new THREE.MeshStandardMaterial({
@@ -2329,14 +3108,18 @@ export function buildTownBuildingBlock(
       roughness: 0.25,
       metalness: 0.1,
     });
-    modelRoot.add(new THREE.Mesh(glowVb.toGeometry(), winMat));
+    const windows=glowVb.toGeometry();
+    windowFinish(windows,winMat);
+    modelRoot.add(new THREE.Mesh(windows, winMat));
     atmosphere.registerNightTarget({ emissiveMaterial: winMat, baseIntensity: 1.9 });
   }
 
+  if (!derelict) {
   const frontLight = new THREE.PointLight(0xffbe66, 0, lightRange, 1.75);
   frontLight.position.set(doorCx, lightY, frontZ + 1.1);
   modelRoot.add(frontLight);
   atmosphere.registerNightTarget({ pointLight: frontLight, baseIntensity: 2.3 });
+  }
 
   // 按朝向旋转并严丝合缝对齐到世界占格 [0, worldW] × [0, worldD]
   if (facing === "east") {
@@ -2381,6 +3164,15 @@ export function buildTownProps(
   const pal = getSeasonPalette(season);
   const vb = new VoxelBuilder();
   const lampGlowVb = new VoxelBuilder();
+  // 踏石只铺在院内草地上，不增加行走障碍。
+  function steppingStones(points:number[][]){
+    points.forEach(([x,z],i)=>{
+      const w=i%2?.58:.69;
+      vb.box(x!, .018,z!,w,.058,.39,i%2?0xc2b597:0xd6caad);
+      vb.box(x!+.03,.017,z!-.231,w-.14,.055,.083,0xb7aa92);
+      for(const s of [-1,1])vb.box(x!+s*.39,.042,z!+.12*s,.105,.092,.113,season==="winter"?0xe1efee:0x749848);
+    });
+  }
 
   const lampMat = new THREE.MeshStandardMaterial({
     color: 0xffe6a3,
@@ -2396,6 +3188,71 @@ export function buildTownProps(
     const rand = seededRand(Math.round(x * 131) ^ Math.round(z * 577) ^ p.type.length * 19);
 
     switch (p.type) {
+      case "hedgerow":
+      case "picket":
+      case "vine_post":
+      case "crop_bed":
+      case "garden_lantern": {
+        if(p.type==="garden_lantern"&&x===11)
+          steppingStones([[12.47,9.59],[12.69,8.9],[12.49,8.17],[12.72,7.47],[13.14,6.82],[13.04,6.13],[12.68,5.46]]);
+        if(p.type==="garden_lantern"&&x===64)
+          steppingStones([[63.52,16.9],[64.31,16.63],[65.19,16.77],[65.94,17.13],[66.83,17.26]]);
+        if(p.type==="vine_post"&&x===55)
+          steppingStones([[56.5,23.63],[56.69,22.96],[57.48,22.62],[58.32,22.69]]);
+        const box=(u:number,h:number,d:number,w:number,t:number,l:number,color:number)=>{
+          if(p.rot)vb.box(x+.5+d,h,z+.5+u,l,t,w,color);
+          else vb.box(x+.5+u,h,z+.5+d,w,t,l,color);
+        };
+        const snow=0xf1f6f8, cream=0xeedab0, wood=0x85502f;
+        const leaf=season==="autumn"?0xaa6634:winter?0x406355:0x437337;
+        if(p.type==="hedgerow"){
+          for(let i=0;i<4;i++){
+            const u=i*.25-.375,h=.48+rand()*.21;
+            box(u,h/2,0,.25,h,.58,leaf);
+            box(u,h,.025,.249,.16,.51,winter?snow:season==="autumn"?0xe3a23f:0x749e45);
+            for(const s of [-1,1]){
+              box(u,h*.55,.3*s,.219,.22,.121,leaf);
+              if(!winter&&rand()<.53)box(u,h*.76,.338*s,.115,.125,.103,x<16?0xf78c99:x<62?0xc1a0df:cream);
+            }
+          }
+        }else if(p.type==="picket"){
+          const farm=z>30;
+          for(const h of [.21,.49])box(0,h,0,1,.095,.104,farm?wood:0xbfa07b);
+          for(let j=0;j<(farm?1:4);j++){
+            const u=farm?0:j*.25-.375;
+            box(u,.334,.069,.155,.668,.132,farm?0xb47644:cream);
+            box(u,.7,.069,.103,.08,.12,winter?snow:farm?0xd29458:0xffedce);
+          }
+        }else if(p.type==="crop_bed"){
+          box(0,.108,0,1,.216,.88,0x68402b);
+          for(const s of [-1,1])box(0,.17,s*.43,1,.16,.08,0xb47842);
+          for(const u of [-.26,.24])for(const d of [-.19,.19]){
+            box(u,.32,d,.27,.23,.26,winter?snow:z===39?0xea9031:0x548945);
+            for(const s of [-1,1])box(u+s*.094,.445,d,.123,.15,.16,winter?snow:z===39?0x547e35:0x86af52);
+          }
+        }else if(p.type==="vine_post"){
+          box(0,.94,0,.14,1.88,.16,wood);
+          box(0,.23,0,.32,.46,.32,cream);
+          for(const d of [-.22,.22])box(0,1.83,d,1,.126,.107,wood);
+          for(let i=0;i<4;i++){
+            const u=i*.25-.375;
+            box(u,1.76,0,.13,.112,.77,0x99623a);
+            box(u,1.95+rand()*.083,0,.25,.219,.58+rand()*.18,winter?snow:i%2?leaf:0x60944f);
+            if(!winter&&i%2)box(u,2.112,.113,.132,.088,.186,0xb087ce);
+            if(!winter)for(const s of [-1,1]){
+              const n=2+Math.floor(rand()*5);
+              for(let j=0;j<n;j++)box(u,1.94-j*.109,.37*s,.18-j*.014,.125,.13,j<3?0x935bb4:0xcaa0df);
+            }
+          }
+        }else{
+          box(0,.1,0,.62,.2,.62,0x958975);
+          box(0,.45,0,.24,.61,.24,0xb8af95);
+          box(0,.76,0,.53,.106,.53,0x756e5e);
+          lampGlowVb.box(x+.5,.98,z+.5,.34,.34,.34,0xffdb85);
+          for(let j=0;j<4;j++)box(0,1.19+j*.09,0,.7-j*.16,.107,.7-j*.16,winter?snow:0x52605c);
+        }
+        break;
+      }
       case "fountain":
         appendFountain(vb, x + 1.5, z + 1.5, winter);
         break;
@@ -2453,11 +3310,28 @@ export function buildTownProps(
         vb.block(x + 0.04, 1.72, z + 0.24, 1.72, 0.16, 0.52, COMMON_COLORS.timberDark);
         vb.block(x + 0.10, 1.86, z + 0.32, 1.60, 0.12, 0.36, ROOF_THEMES.slate.main[0]!);
         vb.box(x + .9, .70, z + .51, 1.68, .11, .28, 0x754129);
-        vb.box(x + .9, 2, z + .5, 1.92, .09, .44, winter ? 0xeef4fa : 0x37797a);
-        for (const [dx, dy] of [[.52, 1.50], [.91, 1.50], [1.3, 1.48], [.73, 1.06]] as const) {
-          vb.box(x + dx, dy, z + .62, .065, .06, .04, 0xba4537);
-          for (const offset of [.10, .17]) vb.box(x + dx, dy - offset, z + .62, .17, .025, .02, 0x986644);
+        vb.box(x + .9, 1.963, z + .5, 1.84, .048, .46, 0x274544);
+        for(let i=0;i<9;i++){
+          vb.box(x+.34+i*.14,1.18,z+.568,.137,.917,.015,i%3===0?0x935631:0xab6a3e);
+          vb.box(x+.1+i*.2,2.012,z+.50,.197,.09,.576,winter?0xf3f8fe:i%2?0x336262:0x428785);
         }
+        for(const u of [.25,1.55]){
+          vb.box(x+u,.36,z+.49,.365,.079,.36,0xbaad95);
+          for(const y of [.77,1.58])vb.box(x+u,y,z+.592,.059,.059,.04,0xe1ad58);
+        }
+        // 像素图钉、招贴画和短笺
+        for(const [dx,dy] of [[.52,1.50],[.91,1.50],[1.3,1.48],[.73,1.06]] as const){
+          vb.box(x+dx,dy,z+.625,.036,.042,.032,0xb64235);
+          vb.box(x+dx-.006,dy+.008,z+.643,.012,.013,.008,0xffb98b);
+        }
+        for(const [u,y,rows] of [[.52,1.423,4],[.73,.986,3]] as const)
+          for(let j=0;j<rows;j++)vb.box(x+u-.013*(j%2),y-j*.047,z+.62,.21-.034*(j%2),.016,.015,j?0x996345:0x5c3930);
+        for(let j=0;j<5;j++){
+          vb.box(x+.86+j*.023,1.314+j*.027,z+.622,.094-j*.006,.031,.017,0xdb7027);
+          vb.box(x+1.30,1.254+j*.033,z+.622,.186-.033*j,.034,.017,0x32745b);
+        }
+        vb.box(x+.967,1.446,z+.625,.085,.04,.017,0x578444);
+        vb.box(x+1.3,1.217,z+.622,.034,.053,.018,0x895131);
         vb.box(x + 1.26, .94, z + .595, .26, .20, .065, 0xc66641);
         vb.box(x + 1.26, .94, z + .64, .09, .09, .04, 0xffcf73);
         // 贴在公告板上的彩色便签纸条
@@ -2494,14 +3368,38 @@ export function buildTownProps(
       }
 
       case "crates": {
-        // 错落堆叠的木箱与蔬果篮
-        vb.block(x + 0.06, 0, z + 0.12, 0.68, 0.64, 0.68, COMMON_COLORS.timberMid, { skipBottom: true });
-        vb.block(x + 0.04, 0.56, z + 0.10, 0.72, 0.10, 0.72, COMMON_COLORS.timberDark);
-        vb.block(x + 0.78, 0, z + 0.18, 0.62, 0.56, 0.62, COMMON_COLORS.timberLight, { skipBottom: true });
-        vb.block(x + 0.32, 0.66, z + 0.18, 0.56, 0.52, 0.56, COMMON_COLORS.timberLight);
-        // 旁边装满果蔬的小木篮
-        vb.block(x + 0.86, 0.56, z + 0.26, 0.44, 0.20, 0.44, 0x9c653a);
-        vb.block(x + 0.92, 0.72, z + 0.32, 0.32, 0.16, 0.32, 0xe76f51);
+        for (const [u,h] of [[x+.4,.59],[x+1.085,.39]] as const) {
+          vb.box(u,h/2,z+.46,.57,h,.57,0x603627);
+          for (let j=0;j<3;j++) {
+            vb.box(u,(j+.5)*h/3,z+.46,.62,h/3-.024,.62,j===1?0xb9723f:0xc88648);
+          }
+          for (const s of [-1,1]) for (const t of [-1,1]) {
+            vb.box(u+s*.274,h/2,z+.46+t*.274,.102,h+.035,.102,0x90512c);
+            vb.box(u+s*.274,h-.05,z+.46+t*.274,.108,.055,.108,0x494344);
+          }
+          vb.box(u,h-.08,z+.778,.19,.054,.024,0x492b1d);
+        }
+        vb.box(x+.4,.615,z+.46,.65,.054,.65,0xe0a862);
+        const parcel=x===15 && z===20 ? new VoxelBuilder() : vb;
+        parcel.box(x+.43,.814,z+.45,.53,.344,.48,0xc89462);
+        parcel.box(x+.43,.814,z+.45,.055,.356,.49,0xffe4ad);
+        parcel.box(x+.43,.814,z+.45,.54,.36,.052,0xffe4ad);
+        parcel.box(x+.57,.83,z+.695,.144,.116,.015,0xfff1ca);
+        parcel.box(x+.57,.84,z+.705,.09,.026,.012,0xb44529);
+        if(parcel!==vb){
+          const mesh=parcel.toMesh({castShadow:true,receiveShadow:true,roughness:.9});
+          mesh.name="shop_general:delivery";
+          mesh.scale.setScalar(.68);
+          mesh.position.set((x+.43)*.32,.642*.32,(z+.45)*.32+.21);
+          group.add(mesh);
+        }
+        for (let i=0;i<9;i++) {
+          const u=x+.91+i%3*.174, d=z+.29+Math.floor(i/3)*.174;
+          const top=.54+(i===4?.075:0);
+          vb.box(u,top-.08,d,.162,.16,.16,i%3===1?0xe35427:0xbd3625);
+          vb.box(u,top,d,.123,.048,.118,0xf37738);
+          vb.box(u+.028,top+.046,d,.082,.046,.049,0x53813b);
+        }
         break;
       }
 
@@ -2582,6 +3480,14 @@ export function buildTownProps(
           vb.block(x + 1.55, 0.24, z + 0.32, 0.26, 0.08, 0.88, seat);
           vb.block(x + 0.55, 0.34, z + 0.44, 1.45, 0.08, 0.10, COMMON_COLORS.timberLight);
           vb.block(x + 0.35, -0.22, z - 0.20, 0.22, 0.80, 0.22, COMMON_COLORS.timberDark, { skipBottom: true });
+          if(x===28 && z===21){
+            vb.box(31.1,.25,z+.79,.16,1.06,.16,hullDark);
+            for(let i=0;i<=16;i++){
+              const t=i/16;
+              vb.box(x+2.27+.83*t,.49+.17*t-.16*Math.sin(Math.PI*t),z+.79,.065,.047,.047,0xe6bf7f);
+            }
+            for(const h of [.59,.66])vb.box(31.1,h,z+.79,.21,.052,.21,0xe6bf7f);
+          }
         }
         break;
       }

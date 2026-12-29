@@ -5,6 +5,7 @@ import {loadNpcRoster,makeNpcs,npcSlotsForDay,resolveNpcPlace,resolveNpcStation}
 import {route,MAP_LANDING,withinWalkingSteps} from '../core/navigation.ts';
 import {startNpcSlot,settleNpcWalk,npcPose} from '../core/npcs.ts';
 import {GameWorld} from '../core/world.ts';
+import {toRenderWorld} from '../render/export-state.ts';
 import {makeWorld} from '../data/init-world.ts';
 import {serializeWorld,deserializeWorld} from '../core/save.ts';
 import {interiorVisualFootprints,intersectsFootprint,interiorDoorwayCells} from '../../client/shared/interior-geometry.ts';
@@ -88,6 +89,26 @@ test('典型活动有真实语义：百货洗漱/烘焙/看店，酒馆员工在
  for(const n of roster)for(const list of Object.values(n.schedule))if(Array.isArray(list))for(const slot of list){
   if(/洗漱|冲凉|沐浴|洗脸|刷牙/.test(slot.activity))assert.equal(slot.zone,'wash',`${n.id}:${slot.activity}`);
   if(/玻璃温室/.test(slot.activity)&&slot.place==='shop_flower')assert.fail(`${n.id} 玻璃温室地点尚未对齐`);
+ }
+});
+
+test('春季到货：查验后携包返店，理货和核账期间门外不再显示包裹',()=>{
+ const world=new GameWorld(makeWorld({botPersona:persona}),{agent:async()=>({})});
+ world.queue=[];
+ const npc=world.npcs.get('npc_01')!;
+ const slots=npcSlotsForDay(npc,'sunny',1,false,'spring');
+ const snapshot=()=>toRenderWorld(world).npcs!.find(n=>n.id===npc.id)!;
+ for(const from of [390,415,440]){
+   world.time=from;
+   startNpcSlot(world,npc,slots.find(s=>s.from===from)!);
+   const state=snapshot();
+   assert.equal(!!state.deliveryCollected,from>=415);
+   if(from===415){assert.ok(state.moving);assert.match(state.activity,/抱回/);}
+   if(from===440)assert.match(state.activity,/账目/);
+   const arrival=npc.currentAction?.until??from;
+   assert.ok(arrival<from+25);
+   settleNpcWalk(npc,arrival);
+   assert.equal(key(npc.position),from===390?'town:15,21':'in_shop_general:7,2');
  }
 });
 

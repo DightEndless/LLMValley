@@ -162,6 +162,21 @@ export function dressWilds(vb:VoxelBuilder,bp:TownBlueprint,at:Ground,season:str
   }
   for(const b of bp.buildings)for(let i=0;i<b.w;i++)for(let j=0;j<=b.h;j++)reserve(b.x+i,b.y+j,1);
   for(const p of [...(bp.fishingSpots??[]),...Object.values(bp.exits??{})])reserve(p.x,p.y,2);
+  if(id==="lake"){
+    for(const tile of bp.tiles){
+      if(tile.kind!=="pier_wood")continue;
+      for(const side of [-1,1]){
+        if(at(tile.x,tile.y+side)==="pier_wood")continue;
+        const z=tile.y+.5+side*.485,x=tile.x+.5;
+        vb.box(x,.066,z,1,.14,.078,0x593e2e);
+        if(tile.x%3===1){
+          vb.box(x,.18,z,.16,.69,.16,0x73533e);
+          for(const y of [.36,.41])vb.box(x,y,z,.19,.042,.19,0xdac39c);
+          vb.box(x,.54,z,.175,.05,.175,season==="winter"?0xeeeeff:0xaa8054);
+        }
+      }
+    }
+  }
   if(id==="forest"){reserve(35,27,5);reserve(27,27,2)}
   if(id==="beach"){
     headland(vb,bp,season);
@@ -236,6 +251,11 @@ export function dressWilds(vb:VoxelBuilder,bp:TownBlueprint,at:Ground,season:str
       vb.block(x,.65,z,1,wall,1,pick(wood.cliffRock,rand()));
       vb.block(x+.02,.64+wall,z+.02,.96,.13,.96,season==="winter"?0xdfe6e4:0x938b79);
       if(at(x,z+1)!=="cliff_ledge"){
+        for(let band=0;band<3;band++){
+          const y=.65+wall*(.17+.29*band);
+          vb.box(x+.5,y,z+1,.98,.04,.04,band===1?0x938577:0x645f59);
+          if(rand()<.5)vb.box(x+.3+rand()*.4,y+.04,z+1,.36,.05,.055,0xb7a48a);
+        }
         vb.box(x+.50,.47+wall*.36,z+1,.98,.11,.08,0xa88b70);
         if(at(x-1,z)==="road_stone"||at(x+1,z)==="road_stone")trailPost(vb,x+.5,z+.5,wall+.77);
         else if(x%6===1)appendPineTree(vb,x+.5,wall+.75,z+.5,.5+rand()*.24,rand,season);
@@ -245,12 +265,31 @@ export function dressWilds(vb:VoxelBuilder,bp:TownBlueprint,at:Ground,season:str
     }
     if(protectedCells.has(x+","+z))continue;
     if(id==="forest"&&kind==="forest_floor"){
+      const trailEdge=at(x-1,z)==="road_dirt"||at(x+1,z)==="road_dirt"||
+        at(x,z-1)==="road_dirt"||at(x,z+1)==="road_dirt";
+      if(trailEdge && patch>.1){
+        for(let n=0;n<5;n++){
+          const u=x+.25+rand()*.5,v=z+.25+rand()*.5;
+          vb.box(u,.054,v,.26,.065,.18,season==="winter"?0xc3d5d6:pal.foliageDark[1]!);
+          if(n<2 && patch>1 && season!=="winter"){
+            vb.box(u,.13,v,.045,.14,.045,0xe6c888);
+            vb.box(u,.206,v,.13,.062,.12,n?0xb65b34:0xe49852);
+          }
+        }
+      }
       if(patch>.78 && rand()<.72)meadow(vb,x,z,season);
       else if(patch<-.9&&rand()<.5){
         const leaf=season==="winter"?0xc6d7dc:season==="autumn"?0xd68832:0x9b9550;
         for(let i=0;i<4;i++)vb.box(x+rand(),.045,z+rand(),.19,.045,.11,leaf);
       }
     }else if(id==="lake"){
+      if(kind==="grass"&&[at(x+1,z),at(x-1,z),at(x,z+1),at(x,z-1)].includes("shallow_water") && patch>0){
+        for(let n=0;n<6;n++){
+          const u=x+.2+rand()*.6,v=z+.2+rand()*.6,h=.12+rand()*.29;
+          vb.box(u,h/2,v,.04,h,.045,season==="winter"?0xa79363:0x748444);
+          if(n%3===0)vb.box(u,h,v,.066,.13,.066,0x855834);
+        }
+      }
       if(kind==="grass"&&patch>.86&&rand()<.69)meadow(vb,x,z,season);
       if((kind==="shallow_water"||kind==="deep_water")&&season!=="winter"&&patch>-.4&&
          [[7,14],[19,8],[11,26],[24,24],[5,19]].some(([u,v])=>Math.hypot(x-u,z-v)<1.7))lily(vb,x,z);

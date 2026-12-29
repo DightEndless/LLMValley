@@ -16,10 +16,26 @@ export function paveStreet(v: VoxelBuilder, x: number, z: number, kind: Surface,
   const rand = seededRand((x * 73856093) ^ (z * 19349663));
   const y = terrace ? .68 : square ? .08 : cobble ? .09 : .10;
   if (cobble) {
-    v.block(x, 0, z, 1, .04, 1, 0x918776, { topOnly: true });
-    for (let i = 0; i < 4; i++) {
-      const u = x + (i % 2) * .5 + .25, w = z + Math.floor(i / 2) * .5 + .25;
-      v.box(u, .065, w, .45, .05, .45, pick([0xbdb2a0, 0xcac1ae, 0xb2a897, 0xd4c9b3], rand()), { skipBottom: true });
+    v.block(x, 0, z, 1, .064, 1, 0xa99b84, { topOnly: true });
+    for (let row = 0; row < 2; row++) {
+      const along = (row + z) % 2 === 0;
+      const split = (along ? .64 : .36) + (rand() - .5) * .12;
+      const back = z + row * .5;
+      for (const [start,end] of [[0,split],[split,1]] as const) {
+        const u = x + start + .014, w = end - start - .028;
+        v.block(u,.064,back+.014,w,.026,.472,
+          pick([0xc8bca6,0xd5c9b3,0xc4b9a8,0xd9cfbe,0xccc2af],rand()),{skipBottom:true});
+        v.block(u,.09,back+.014,w,.002,.026,0xe5d9bf,{topOnly:true});
+        if (rand()<.36) v.block(u+w*.22,.09,back+.34,w*.24,.002,.046,0xbeb39f,{topOnly:true});
+      }
+    }
+    for (const [dx,dz] of directions) {
+      if (at(x+dx,z+dz)!=="grass") continue;
+      for (const offset of [-.25,.25]) {
+        const u=x+.5+dx*.421+dz*offset, t=z+.5+dz*.421+dx*offset;
+        v.box(u,.098,t,dx?.158:.478,.016,dz?.158:.478,0x918672,{skipBottom:true});
+        v.box(u,.108,t,dx?.126:.45,.006,dz?.126:.45,0xb3ad9a,{topOnly:true});
+      }
     }
     return true;
   }
@@ -40,7 +56,16 @@ export function paveStreet(v: VoxelBuilder, x: number, z: number, kind: Surface,
   for (const [dx, dz] of directions) {
     const next = at(x + dx, z + dz);
     if (next === kind || next === "stairs_stone" || next?.startsWith("bridge_")) continue;
-    if (kind === "road_stone" && dx) continue;
+    if (kind === "road_stone" && next !== "grass" && next !== "water") continue;
+    if (kind === "road_stone") {
+      const u=x+.5+dx*.398, t=z+.5+dz*.398;
+      for (const s of [-1,1]) {
+        v.box(u+dz*s*.25,.119,t+dx*s*.25,dx?.19:.481,.039,dz?.19:.481,
+          (x+z+s)%3 ? 0x908d80 : 0x807f78,{skipBottom:true});
+      }
+      if ((x+z)%5===0) v.box(u,.147,t,.106,.02,.106,brass);
+      continue;
+    }
     const edge = (inset: number, h: number, t: number, col: number) =>
       v.box(x + .5 + dx * (.5 - inset), y + h / 2, z + .5 + dz * (.5 - inset),
         dx ? t : .99, h, dz ? t : .99, col, { skipBottom: true });
@@ -103,7 +128,29 @@ export function appendFountain(v: VoxelBuilder, x: number, z: number, winter: bo
   for (const [dx, dz] of directions) {
     const radial = (r: number, y: number, side: number, w: number, h: number, d: number, col: number) =>
       v.box(x + r * dx - side * dz, y, z + r * dz + side * dx, dx ? d : w, h, dz ? d : w, col);
-    for (let k = -2; k <= 2; k++) radial(1.37, .49, k * .49, .48, .17, .25, winter ? snow : 0xf2e4c9);
+    // 错缝砂岩包边，蓝釉嵌带和四向铜花饰。
+    for(let k=-4;k<=4;k++){
+      radial(1.487,.184,k*.33,.322,.177,.036,[0x928779,0xb2a38c,0xa39886][(k+5)%3]!);
+      radial(1.467,.318,k*.32,.305,.078,.036,k%2?0x418488:0x276369);
+    }
+    for(let k=-2;k<=2;k++){
+      radial(1.37,.49,k*.49,.48,.17,.25,winter?snow:k%2?0xe7d5b6:0xf2e4c9);
+      radial(1.483,.39,k*.49,.48,.047,.04,0xd2b990);
+    }
+    for(const s of [-1,1]){
+      radial(1.49,.312,s*.126,.076,.08,.046,brass);
+      radial(.44,.74,s*.288,.083,.37,.14,stone);
+      radial(.322,1.069,s*.235,.064,.28,.067,brass);
+      for(let j=0;j<6;j++){
+        const side=s*(.27+.15*j);
+        radial(.73+.13*Math.sin(j*4),.505,side,.128,.012,.12+j*.021,j%2?0x62cdda:0x39b5c8);
+        radial(1.13,.51,side,.11,.014,.061,j%2?0x84dfe7:0x60cedb);
+      }
+    }
+    radial(1.49,.315,0,.148,.19,.062,brass);
+    radial(1.524,.315,0,.084,.092,.019,teal);
+    radial(.764,1.375,0,1.52,.049,.032,brass);
+    for(let j=-3;j<=3;j++)radial(.778,1.46,j*.218,.206,.075,.074,j%2?teal:0x498790);
     radial(1.32, .48, 1.32, .34, .19, .34, stone);
     radial(.71, 1.49, 0, 1.54, .13, .19, cream);
     radial(.82, 1.55, 0, .27, .10, .53, 0x8deafa);
@@ -233,16 +280,22 @@ export function marketStall(v: VoxelBuilder, glow: VoxelBuilder, x: number, z: n
 
 export function cafeTable(v: VoxelBuilder, x: number, z: number, col: number, winter: boolean) {
   v.box(x, .48, z, .17, .8, .17, iron);
-  v.box(x, .83, z, 1, .13, .88, oak);
-  v.box(x, 1.56, z, .09, 1.42, .09, timber);
+  v.box(x, .14, z, .48, .08, .42, iron);
+  v.box(x, .78, z, .93, .08, .81, timber);
+  for (let i = -2; i <= 2; i++)
+    v.box(x + i * .2, .856, z, .194, .08, .88, i % 2 ? oak : 0xac7040);
+  v.box(x, 1.72, z, .09, 1.71, .09, timber);
+  v.box(x, 1, z, .16, .21, .16, brass);
   for (const s of [-1, 1]) {
     const u = x + s * .75;
     for (const t of [-1, 1]) v.box(u, .31, z + t * .16, .29, .48, .07, iron);
     v.box(u, .56, z, .4, .09, .45, oak);
-    for (const y of [.71, .89]) v.box(u + s * .16, y, z, .08, .18, .44, timber);
+    for (const t of [-1, 1]) v.box(u + s * .16, .78, z + t * .18, .065, .48, .065, timber);
+    for (const y of [.77, .95]) v.box(u + s * .16, y, z, .08, .125, .44, oak);
     v.box(x + s * .29, .93, z + .21, .23, .045, .22, cream);
     v.box(x + s * .29, 1.04, z + .21, .14, .18, .14, s === 1 ? brass : cream);
     v.box(x + s * .29, 1.14, z + .21, .10, .018, .10, timber);
+    v.box(x + s * .376, 1.05, z + .21, .055, .085, .05, cream);
   }
   // 四对双色伞面分片，逐层缩进，边缘垂下短穗。
   for (let i = -4; i <= 4; i++) for (let j = -4; j <= 4; j++) {
@@ -258,14 +311,27 @@ export function cafeTable(v: VoxelBuilder, x: number, z: number, col: number, wi
 
 export function townGate(v: VoxelBuilder, glow: VoxelBuilder, p: TownPropSpec, winter: boolean) {
   const side = p.rot === 1 || p.rot === 3;
-  const x = p.x + .5, z = p.y + .5;
+  const x = p.x + .5, z = p.y + (side && p.id?.startsWith('gate_') ? 1 : .5);
   function part(u: number, y: number, d: number, w: number, h: number, t: number, col: number, target = v) {
     if (side) target.box(x + d, y, z + u, t, h, w, col);
     else target.box(x + u, y, z + d, w, h, t, col);
   }
   const cap = winter ? snow : slate;
   for (const s of [-1, 1]) {
-    const u = s * 1.65;
+    const u = s * (side ? 1.65 : 2.01);
+    // 石门的翼墙、铜饰和花槽顺着路边延伸，不挤占路面。
+    const leaf = winter ? snow : side ? 0x568246 : 0x428575;
+    for (let j=0;j<3;j++) {
+      const a=u+s*(.72+j*.54), h=1.18-j*.27;
+      part(a,h/2,0,.54,h,.61,j===1?stone:0xada390);
+      part(a,h+.06,0,.56,.12,.72,cap);
+      for (const d of [-1,1]) {
+        part(a,.32,d*.52,.55,.54,.43,timber);
+        part(a,.56,d*.52,.56,.09,.47,oak);
+        part(a,.69,d*.52,.51,.24,.4,leaf);
+        if (!winter) part(a+s*.11,.85,d*.57,.18,.12,.17,side?0xf5bc56:0xcda8ee);
+      }
+    }
     part(u, .26, 0, .92, .52, .92, slate);
     for (let i = 0; i < 7; i++) part(u, .71 + i * .36, 0, .75, .35, .76, i % 2 ? stone : 0xc7baa3);
     part(u, 3.09, 0, .91, .21, .91, slate);
@@ -282,8 +348,8 @@ export function townGate(v: VoxelBuilder, glow: VoxelBuilder, p: TownPropSpec, w
       part(u, 1.58, t * .46, .49, .10, .065, brass);
     }
   }
-  part(0, 3.47, 0, 3.98, .46, .81, stone);
-  part(0, 3.77, 0, 4.16, .17, .97, cap);
+  part(0, 3.47, 0, side?3.98:4.86, .46, .81, stone);
+  part(0, 3.77, 0, side?4.16:5.04, .17, .97, cap);
   for (let i = 0; i < 3; i++) part(0, 3.91 + i * .14, 0, 2.54 - i * .65, .15, .85, cap);
   for (const s of [-1, 1]) {
     part(0, 3.61, .46 * s, .84, .78, .14, iron);

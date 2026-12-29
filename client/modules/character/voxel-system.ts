@@ -1,3 +1,5 @@
+import { createGroundShadowTexture, groundShadow, shadowScale, shadowY, townShadowY } from "./ground-shadow.ts";
+import { sceneHeight } from "./scene-height.ts";
 import { mascotPose } from "./mascot-motion.ts";
 import { leisureKind, sitsFor } from "./leisure-motion.ts";
 import { lifeKind, roomSpots, nearestSpot, restMesh, heldMeal, biteAt, type RestSpot, type Snack } from "./life-motion.ts";
@@ -7,7 +9,7 @@ import { ActionCues } from "./action-cues.ts";
 import { dutyFor, dutyLabel } from "./npc-motion.ts";
 import { originalDye } from "./cloth-dye.ts";
 import { bindLocomotion, gaitFor } from "./human-motion.ts";
-import { labels, workKind, workPose, workPhase, toolEffect, type WorkKind } from "./work-motion.ts";
+import { isChopping, labels, workKind, workPose, workPhase, toolEffect, type WorkKind } from "./work-motion.ts";
 // ============================================================
 // 3D 精细体素角色统一驱动器（VoxelCharacterSystem）
 //
@@ -73,6 +75,7 @@ interface VoxelActor {
   badgeTex: THREE.CanvasTexture;
   lastBadgeKey: string;
 
+  standingVoxels: number;
   humanRig: VoxelHumanRig | null;
   motion?: ReturnType<typeof bindLocomotion>;
   workFx?: ReturnType<typeof toolEffect>;
@@ -309,6 +312,7 @@ function moodToExpression(mood: BotMoodId): ExpressionId {
 }
 
 function stepToWorkActivity(step: RenderActionStep): string {
+  if (isChopping(step)) return labels.chop;
   const hint = `${step.type ?? ""} ${step.desc ?? ""}`.toLowerCase();
   if (hint.includes("till") || hint.includes("开垦") || hint.includes("锄")) return "开垦";
   if (hint.includes("water") || hint.includes("浇水")) return "浇水";
@@ -347,6 +351,7 @@ function simplifySceneActivity(raw: string): string {
 }
 
 function formatCompactActivity(raw: string, step?: RenderActionStep | null): string {
+  if (step && isChopping(step)) return labels.chop;
   const src = `${step?.desc ?? ""} ${step?.type ?? ""} ${raw ?? ""}`.trim();
   if (!src) return "";
   const lower = src.toLowerCase();
@@ -525,18 +530,6 @@ function wrapAngle(a: number): number {
   return x;
 }
 
-function createGroundShadowTexture(): THREE.CanvasTexture {
-  const c = document.createElement("canvas");
-  c.width = 64;
-  c.height = 64;
-  const ctx = c.getContext("2d")!;
-  const grad = ctx.createRadialGradient(32, 32, 4, 32, 32, 28);
-  grad.addColorStop(0, "rgba(25, 22, 18, 0.40)");
-  grad.addColorStop(1, "rgba(25, 22, 18, 0)");
-  ctx.fillStyle = grad;
-  ctx.fillRect(0, 0, 64, 64);
-  return new THREE.CanvasTexture(c);
-}
 
 function disposeGroup(g: THREE.Group): void {
   g.traverse((obj) => {
@@ -579,7 +572,7 @@ export class VoxelCharacterSystem {
   private spots = new Map<string, RestSpot[]>();
   private anvils = new Map<string, {x:number;z:number}>();
   setRoomFurniture(id: string, furniture: Parameters<typeof roomSpots>[0], upgraded=false) {
-    this.spots.set(id, roomSpots(furniture, id === "house",upgraded));
+    this.spots.set(id, roomSpots(furniture, id === "house",upgraded,id==="in_forest_cabin"));
     const anvil = furniture.find(f => f.type === "anvil");
     if (anvil) this.anvils.set(id, {x:anvil.x+anvil.w/2,z:anvil.y+anvil.h/2});
     else this.anvils.delete(id);
@@ -685,7 +678,7 @@ export class VoxelCharacterSystem {
     const sprite = new THREE.Sprite(mat);
     sprite.scale.set(2.1, 0.84, 1);
     sprite.renderOrder = 100;
-    const baseY = Math.max(actor.badgeSprite.position.y, actor.appearance.worldHeight + 0.65) + 0.8 + (slotIndex % 3) * 0.55;
+    const baseY = Math.max(actor.badgeSprite.position.y, (sceneHeight(actor.effectiveMap, actor.appearance.worldHeight) ?? actor.appearance.worldHeight) + 0.65) + 0.8 + (slotIndex % 3) * 0.55;
     // Offset beside the head: the centered indoor-location HUD otherwise covers high pickups.
     const offsetX = 3.2 + (slotIndex % 3) * 0.25;
     sprite.position.set(actor.root.position.x + offsetX, baseY, actor.root.position.z);
@@ -1009,7 +1002,7 @@ export class VoxelCharacterSystem {
 
       const dx = tx - actor.targetX;
       const dz = tz - actor.targetZ;
-      if (Math.abs(dx) > 0.04 || Math.abs(dz) > 0.04) {
+      if ((Math.abs(dx) > 0.04 || Math.abs(dz) > 0.04) && !(b.facing && !b.moving && (b.activity==="砍树"||b.activity==="挖矿"))) {
         actor.targetYaw = Math.atan2(dx, dz);
         const horiz = dx >= 0 ? "Right" : "Left";
         const vert = dz < -0.05 ? "back" : "front";
@@ -1019,8 +1012,8 @@ export class VoxelCharacterSystem {
         const job = workKind(b.activity);
         // Fishing spots and upland nodes provide an exact interaction direction.
         // Keep the tool hand on the target rather than turning towards the camera.
-        actor.targetYaw = !b.isNpc && (job === "fish" || job === "mine" || job === "forage")
-          ? { up: Math.PI, down: 0, left: -Math.PI/2, right: Math.PI/2 }[b.facing] - .26
+        actor.targetYaw = !b.isNpc && (job === "chop" || job === "fish" || job === "mine" || job === "forage")
+          ? { up: Math.PI, down: 0, left: -Math.PI/2, right: Math.PI/2 }[b.facing] - (job==="fish" || job==="forage" ? .26 : .04)
           : facing4ToYaw(actor.facing4);
       }
 
@@ -1159,8 +1152,8 @@ export class VoxelCharacterSystem {
         activeActivityOverride === null && !lifeKind(actor.activity) ? dutyFor(actor.id,actor.activity) : undefined;
       const kind = scheduledDuty ? undefined : activeActivityOverride !== null ? workKind(activeActivityOverride)
         : step?.target?.startsWith("outing_") ? ((elapsedSec+actor.rhythm*3)%8>5.8?"forage":
-            step.target==="outing_beach"?"till":"mine")
-        : step && !actor.isNpc ? workKind(step.type) ?? workKind(tlSample?.workActivity ?? "")
+            step.target==="outing_beach"?"till":step.target==="outing_forest"?"chop":"mine")
+        : step && !actor.isNpc ? (isChopping(step)?"chop":workKind(step.type) ?? workKind(tlSample?.workActivity ?? ""))
         : workKind(actor.activity);
       const walking = !activeStageSpot && (tlSample ? tlSample.walking || (!tlSample.working && dist > .08) : dist > .09);
       const isWorking = Boolean(kind && !walking);
@@ -1213,7 +1206,9 @@ export class VoxelCharacterSystem {
       else if (!walking && leisure==="sunset") actor.targetYaw=-Math.PI/2;
       if (forge) actor.targetYaw = .42;
       // An upward-facing workstation otherwise hides both hands behind the head.
-      if (scheduledDuty && !walking && Math.abs(actor.targetYaw)>Math.PI/2) {
+      if (!walking && (scheduledDuty==="inspectDelivery" || scheduledDuty==="carryDelivery")) {
+        actor.targetYaw = scheduledDuty==="carryDelivery" ? Math.PI-.48 : Math.PI;
+      } else if (scheduledDuty && !walking && Math.abs(actor.targetYaw)>Math.PI/2) {
         actor.targetYaw = Math.sign(actor.targetYaw)*1.04;
       }
       const furnishing = inCottage ? "" : sleeping ? spot && !spot.roll ? "quilt" : "roll" : seat && !spot ? "stool" : "";
@@ -1301,9 +1296,14 @@ export class VoxelCharacterSystem {
         const diff = wrapAngle(desiredYaw - actor.currYaw);
         actor.currYaw = wrapAngle(actor.currYaw + diff * yawSpeed);
       }
-      const height = THREE.MathUtils.clamp(actor.appearance.worldHeight,1.1,2.8);
+      const stature = THREE.MathUtils.clamp(actor.appearance.worldHeight,1.1,2.8);
+      const target = sceneHeight(room, stature);
+      const height = target ?? stature;
+      actor.shadow.scale.setScalar(target === undefined ? 1 : shadowScale(height));
+      actor.shadow.position.y = room === "town" ? townShadowY : shadowY;
       const rigHeight = actor.humanRig?.totalHeightVoxels ?? actor.mascotRig!.totalHeightVoxels;
-      const scale = (sleeping ? Math.min(height,1.79) : height)/Math.max(10,rigHeight);
+      const scale = sleeping ? Math.min(stature,1.79)/Math.max(10,rigHeight) :
+        height / (target === undefined ? Math.max(10,rigHeight) : actor.standingVoxels);
       actor.modelHost.scale.setScalar(scale);
       actor.modelHost.rotation.y = sleeping ? 0 : actor.currYaw;
       const hip = (actor.humanRig?.hipY ?? 0)*scale;
@@ -1316,14 +1316,14 @@ export class VoxelCharacterSystem {
       // A queued walk must not borrow the next field action's tool.
       if (walking && actor.mascotRig) actor.walkPhase += Math.min(moved * 8.5, dt * 12);
       const mealId = food && step?.type === "eat" ? step.itemId : undefined;
-      const toolKey = step?.target==="outing_forest" && kind==="mine" ? "探林" : kind ?? mealId ?? food ?? "";
+      const toolKey = kind ?? mealId ?? food ?? "";
       if (actor.toolKey !== toolKey) actor.workStart = elapsedSec;
       this.syncActorTool(actor, toolKey, kind, food, mealId);
       const delay = actor.isNpc ? .32 + actor.rhythm*.12 : 0;
       const bite = food ? biteAt(Math.max(0, elapsedSec - actor.workStart - delay), step, gameTimeMin) : 0;
       const phase = kind ? workPhase(kind, elapsedSec - actor.workStart, gameTimeMin,
         activeActivityOverride !== null || actor.isNpc ? undefined : tlSample?.workWindow ?? step) : 0;
-      const work = kind && isWorking ? workPose(kind, phase) : undefined;
+      const work = kind && isWorking ? workPose(kind, phase, step?.target) : undefined;
       const audible = this.group.visible && actor.root.visible && !this.studioOpen &&
         !activeStageSpot && !activeTurntable && !activeActivityOverride;
       if (!actor.isNpc) {
@@ -1343,7 +1343,9 @@ export class VoxelCharacterSystem {
           ? Math.sin((blinkAge / 0.14) * Math.PI)
           : 0;
 
-      const duty = !walking && !interacting && !seat ? scheduledDuty : undefined;
+      const duty = interacting || seat ? undefined : scheduledDuty==="carryDelivery"
+        ? walking || room==="town" ? "carryDelivery" : "stockDelivery"
+        : walking ? undefined : scheduledDuty;
       if (!walking && !isWorking && !duty && !interacting && !activeTurntable && !food && !sleeping) {
         if (elapsedSec >= actor.nextLookAt) {
           actor.lookTargetYaw = Math.random() < 0.35 ? 0 : (Math.random() - 0.5) * 0.52;
@@ -1465,7 +1467,8 @@ export class VoxelCharacterSystem {
 
       // 世界朝向情绪符号柔和上下浮动（始终正对镜头，永不随转身镜像）
       if (actor.hasEmotionMark) {
-        const worldH = Math.max(1.1, Math.min(2.8, actor.appearance.worldHeight));
+        const worldH = height;
+        actor.emotionHost.scale.setScalar(.11 * height / 1.85);
         const baseY =
           actor.appearance.body === "crab"
             ? worldH * 0.72
@@ -1498,7 +1501,7 @@ export class VoxelCharacterSystem {
     disposeGroup(anchor);
     if (food) anchor.add(heldMeal(food, mealId));
     if (!kind) return;
-    const tool = createVoxelTool(key==="探林"?key:labels[kind], actor.appearance.voxelStyle ?? "outline", true);
+    const tool = createVoxelTool(labels[kind], actor.appearance.voxelStyle ?? "outline", true);
     if (tool) {
       // The rod passes beside the head when casting, not through the hair.
       if (actor.humanRig && kind === "fish") tool.rotation.z = -.28;
@@ -1524,24 +1527,27 @@ export class VoxelCharacterSystem {
     if (app.body === "orca") {
       const rig = createVoxelOrcaRig(app);
       actor.mascotRig = rig;
-      actor.modelHost.add(rig.root);
       totalVoxels = rig.totalHeightVoxels;
     } else if (app.body === "crab") {
       const rig = createVoxelCrabRig(app);
       actor.mascotRig = rig;
-      actor.modelHost.add(rig.root);
       totalVoxels = rig.totalHeightVoxels;
     } else {
       const rig = createVoxelHumanRig(app);
       actor.humanRig = rig;
       actor.motion = bindLocomotion(rig, gaitFor(app,rig,actor.elder));
-      actor.modelHost.add(rig.root);
       totalVoxels = rig.totalHeightVoxels;
     }
 
-    // 统一按 worldHeight 归一化缩放到游戏世界高度（脚底严格踩在石板顶面）
-    const worldH = Math.max(1.1, Math.min(2.8, app.worldHeight));
-    const scale = worldH / Math.max(10, totalVoxels);
+    // Measure once in local space, before attaching tools or applying animated poses.
+    const model = (actor.humanRig ?? actor.mascotRig!).root;
+    const bounds = new THREE.Box3().setFromObject(model);
+    actor.modelHost.add(model);
+    actor.standingVoxels = bounds.max.y - bounds.min.y || Math.max(10, totalVoxels);
+    const stature = Math.max(1.1, Math.min(2.8, app.worldHeight));
+    const target = sceneHeight(actor.effectiveMap, stature);
+    const worldH = target ?? stature;
+    const scale = worldH / (target === undefined ? Math.max(10, totalVoxels) : actor.standingVoxels);
     actor.modelHost.scale.setScalar(scale);
 
     // 应用角色独立迎镜倾角（向镜头方向微仰，减小与屏幕夹角，露出更多脸/衣领/翅膀细节）
@@ -1585,14 +1591,7 @@ export class VoxelCharacterSystem {
     root.position.set(x, 0, z);
 
     // 1. 脚底柔和阴影（抬高至 0.085 对齐小院石板顶面 0.08）
-    const shadowMat = new THREE.MeshBasicMaterial({
-      map: this.shadowTexture,
-      transparent: true,
-      depthWrite: false,
-    });
-    const shadow = new THREE.Mesh(new THREE.PlaneGeometry(1.18, 0.95), shadowMat);
-    shadow.rotation.x = -Math.PI / 2;
-    shadow.position.y = 0.085;
+    const shadow = groundShadow(this.shadowTexture);
     root.add(shadow);
 
     // 2. 脚底轻光环（玩家 bot 暖金光环，NPC 改用更低调柔和的淡青/浅绿光环）
@@ -1653,6 +1652,7 @@ export class VoxelCharacterSystem {
       badgeCanvas,
       badgeTex,
       lastBadgeKey: "",
+      standingVoxels: 0,
       humanRig: null,
       mascotRig: null,
       toolKey: "",

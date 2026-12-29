@@ -8,7 +8,7 @@ import { normalizeAppearance } from "./voxel-system.ts";
 import { createVoxelHumanRig } from "./voxel-human.ts";
 import { createVoxelTool } from "./voxel-mascots.ts";
 import { bindLocomotion } from "./human-motion.ts";
-import { labels, workKind, workPose, workPhase, toolEffect, type WorkKind } from "./work-motion.ts";
+import { isChopping, labels, workKind, workPose, workPhase, toolEffect, type WorkKind } from "./work-motion.ts";
 
 test("16 套预设、18 位 NPC 及换装形态、自制袖子：步行转作业再收步", () => {
   const roster: { ageGroup: string; appearance: unknown; alternateAppearances?: Record<string,{appearance:unknown}> }[] =
@@ -70,4 +70,39 @@ test("钓线随竿梢收放但保持垂直；离开作业格立即停用效果",
   assert.ok(line.scale.y < length);
   draw(0, false, actor);
   assert.equal(effect.visible, false);
+});
+
+test("采木与采果分流，挥斧和落镐的碎屑跟随接触时刻",()=>{
+  for(const target of ["farm_tree","fallen_timber","pine_grove","cedar_hollow"])
+    assert.ok(isChopping({type:"forage",target}));
+  assert.ok(!isChopping({type:"forage",target:"berry"}));
+  for(const kind of ["chop","mine","till"] as const){
+    const actor=new T.Group(),tool=createVoxelTool(labels[kind],"clean",true)!;
+    actor.add(tool);
+    const draw=toolEffect(tool,kind)!;
+    const contact=kind==="chop"?.42:.53;
+    const piece=tool.children.at(-1)!.children[0]!;
+    draw(contact-.01,true,actor);
+    assert.equal(piece.visible,false);
+    draw(contact,true,actor);
+    assert.equal(piece.visible,true);
+    assert.equal(workPose(kind,contact).power?.hit,1);
+  }
+});
+
+test("双手作业临时收起灯笼，切换工具不闪回，收工恢复原物",()=>{
+  const app=starterAppearance("basic_tee");
+  app.outfit.handAcc="lantern";
+  const rig=createVoxelHumanRig(app);
+  const motion=bindLocomotion(rig,"light");
+  const prop=rig.leftPropAnchor.children[0];
+  assert.ok(prop);
+  for(const kind of ["chop","mine","till","plant","water","harvest","fish",undefined] as const){
+    motion.advance(.04,1,0,0,0,0,kind?workPose(kind,.42):undefined);
+    motion.profession(undefined,1);
+    assert.equal(rig.leftPropAnchor.visible,!kind);
+    assert.equal(rig.leftPropAnchor.children[0],prop);
+    assert.ok(rig.toolAnchor.visible);
+  }
+  motion.dispose();
 });

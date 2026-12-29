@@ -2,6 +2,7 @@ import { playing, channels } from "../core/television.ts";
 import { planJournal, type PlanJournal } from "./plan-journal.ts";
 import { profile } from "../core/growth.ts";
 import { FARM_W, FARM_H, FARM_BUILDINGS, TREES, FIELD_BOUNDS } from "../data/farm-map.ts";
+import { isWalkableCell } from "../core/navigation.ts";
 import { pendingActions, renderPose } from "./action-timeline.ts";
 export { FARM_W, FARM_H, FIELD_BOUNDS } from "../data/farm-map.ts";
 
@@ -32,12 +33,14 @@ import { catalogItem } from "../data/items.ts";
 import { bagUsage, bagCapacity, chestCapacity, itemSellPrice } from "../core/inventory.ts";
 import type { Bot, FarmMachine, Housing, MapId, MineCombatReport, NpcState, Plot, PublicTreasuryEntry, RecentDialogue, ShippingReport, TownLife, TownProfile } from "../types.ts";
 import { npcPose, recordSeenNpcFormB, resolveNpcAppearance } from "../core/npcs.ts";
+import { npcSlotsForDay } from "../data/npcs.ts";
+import { MINUTES_PER_DAY } from "../types.ts";
 import { botHousing, TOWN_PROJECT_AUTHOR } from "../data/town-life.ts";
 import { landmarkCatalog, noticeRequirements } from "../core/town-life.ts";
 import { RESOURCE_NODES } from "../data/uplands.ts";
 import { cropById, itemDisplayName } from "../data/game-data.ts";
 import { harvestForecast } from "../core/crop-forecast.ts";
-import { ensureWorldTree } from "../core/world-tree.ts";
+import { ensureWorldTree, WORLD_TREE_MONSTERS } from "../core/world-tree.ts";
 import { dreamBlessings, dreamOptions } from "../core/tree-dream.ts";
 
 export interface RenderPlot {
@@ -112,6 +115,7 @@ export interface RenderBot {
 }
 
 export interface RenderNpc extends Pick<RenderBot, "id" | "name" | "map" | "x" | "y" | "facing" | "moving" | "activity" | "timeline"> {
+  deliveryCollected?: boolean;
   role: string;
   servicePlace?: string;
   ageGroup: NpcState["ageGroup"];
@@ -133,7 +137,7 @@ export interface RenderWorld {
   };
   meteor?:{day:number;time:number};
   dreamRooms?:ReturnType<typeof dreamRooms>;
-  dreamBattles?:import("../core/tree-dream.ts").DreamBattle[];
+  dreamBattles?:(import("../core/tree-dream.ts").DreamBattle & {enemyName?:string})[];
   mineRooms?:ReturnType<typeof mineRooms>;
   television?:{title:string;channel:string;station:string;body:string;icon?:string;forecast?:string;viewers:string[];until:number};
   townProfile?: TownProfile;
@@ -214,6 +218,7 @@ export interface RenderWorld {
 
 function activityLabel(bot: Bot, asleep: boolean): string {
   const a = bot.currentAction;
+  if(a?.target==="farm_tree" && a.type==="forage")return "砍树";
   if(playing(a) && a?.type==="idle")return "看电视";
   if (!a) {
     if (asleep) return "睡着";
@@ -248,7 +253,7 @@ function activityLabel(bot: Bot, asleep: boolean): string {
 
 import {district,field,itinerary} from "../core/expedition-map.ts";
 export function dreamRooms(world:GameWorld) {
-  const day=ensureWorldTree(world).dream;
+  const tree=ensureWorldTree(world),day=tree.dream;
   const run=day?.day===world.day?day.run:undefined;
   if(!run)return [];
   const players=Object.entries(run.players);
@@ -277,6 +282,10 @@ export function dreamRooms(world:GameWorld) {
   return rows.flatMap((row,i)=>row.map(name=>({
     field:field(map,site(name),visible),
     site:site(name),name,zone:"dream" as const,act:i>5?"树冠":i>2?"树心":"根窟",
+    ...(name==="无影园丁"?{gardenerByResident:Object.fromEntries(players.map(([id])=>{
+      const facts=tree.dreamFacts?.[id]??[];
+      return [id,facts.includes("shadow_returned")?"returned":facts.some(f=>f.startsWith("shadow_loan:"))?"loan":"lost"];
+    }))}:{}),
     links:[...rows[i-1]??[],...rows[i+1]??[]].map(site),
     unknown:0,stage:0 as const,remaining:0,capacity:0,trapped:false,cleared:run.cleared.includes(name),
     people:players.filter(([,p])=>location(p)===name).map(([id,p])=>({
@@ -321,6 +330,19 @@ export function toRenderWorld(world: GameWorld): RenderWorld {
   });
 
   const allPending = pendingActions(world);
+  // Reservations remove the whole batch immediately. Project only unfinished
+  // targets back into the spectator view, including the approach walk.
+  type Obstacle = RenderWorld["farmObstacles"][number];
+  const standing:Obstacle[] = [...world.farm.obstacles ?? []];
+  const cutting = new Map<string,Obstacle>();
+  for(const action of allPending){
+    if(action.target!=="farm_tree" && action.target!=="farm_rock")continue;
+    const batch=action.args?.clearing as {obstacle:Obstacle;end:number}[]|undefined;
+    if(!batch)continue;
+    const pending=batch.filter(o=>action.startedAt+o.end>world.time);
+    for(const item of pending)standing.push(item.obstacle);
+    if(action.startedAt<=world.time && pending.length)cutting.set(action.botId,pending[0]!.obstacle);
+  }
   const botName = (id: string) => world.bots.get(id)?.name ?? id;
   const dialogues = world.townLife.threads.flatMap((thread) => thread.turns.map((turn) => ({
     turn, threadId:thread.id, toIds: thread.participants.filter((id) => id !== turn.speakerId),
@@ -338,6 +360,15 @@ export function toRenderWorld(world: GameWorld): RenderWorld {
   const bots = [...world.bots.values()].map((b): RenderBot => {
     const visible = resources.bots.get(b.id)!;
     const pose = renderPose(world, b);
+    const target=cutting.get(b.id);
+    if(target){
+      const sides=[[-1,0,"right"],[1,0,"left"],[0,1,"up"],[0,-1,"down"]] as const;
+      const cells=sides.map(([dx,dy,facing])=>({map:"farm" as const,x:target.x+dx,y:target.y+dy,facing}))
+        .filter(p=>isWalkableCell(p)&&!standing.some(o=>o.x===p.x&&o.y===p.y));
+      const dist=(p:{x:number;y:number})=>Math.hypot(p.x-pose.x,p.y-pose.y);
+      const spot=cells.sort((a,b)=>dist(a)-dist(b))[0];
+      if(spot)Object.assign(pose,spot);
+    }
     const timeline = allPending
       .filter((a) => a.botId === b.id)
       .sort((a, c) => a.startedAt - c.startedAt)
@@ -447,12 +478,16 @@ export function toRenderWorld(world: GameWorld): RenderWorld {
   const npcs = [...world.npcs.values()].map((npc): RenderNpc => {
     const { id, name, role, activity, away, ageGroup, gender, currentAction, lastSpeech } = npc;
     const pose = npcPose(npc, world.time);
+    const pickup = id==="npc_01" && !away && world.season==="spring"
+      ? npcSlotsForDay(npc,world.weather.type,world.day,false,world.season,world.townProfile?.initialSeason)
+          .find(slot=>slot.activity.includes("抱回春耕种子包裹")) : undefined;
     const resolved = resolveNpcAppearance(world, npc, pose.map);
     if (resolved.isFormB && bots.some((b) => b.map === pose.map)) {
       recordSeenNpcFormB(world, npc.id);
     }
     return {
       id, name, role, servicePlace: npc.workplace.place, activity, ageGroup, gender, appearance: resolved.appearance, ...pose,
+      ...(pickup && world.time%MINUTES_PER_DAY>=pickup.from ? {deliveryCollected:true} : {}),
       ...(away ? { away: { reason: away.reason, returnsInDays: Math.max(1, away.returnDay - world.day) } } : {}),
       ...(lastSpeech && world.time - lastSpeech.at <= 25 ? { speech: lastSpeech } : {}),
       ...(currentAction && world.time < currentAction.until ? { timeline: [{
@@ -495,7 +530,7 @@ export function toRenderWorld(world: GameWorld): RenderWorld {
     mineRooms:mineRooms(world),
     meteor:tree.meteor?.day===world.day && world.time>=tree.meteor.time && world.time-tree.meteor.time<15?tree.meteor:undefined,
     dreamRooms:dreamRooms(world),
-    dreamBattles:dream?.battles?.slice(),
+    dreamBattles:dream?.battles?.map(b=>({...b,enemyName:WORLD_TREE_MONSTERS.find(m=>m.id===b.enemy)?.name})),
     thinkingBots: [...world.thinkingBots],
     npcs,
     seenNpcForms: [...(world.seenNpcForms ?? [])],
@@ -533,7 +568,7 @@ export function toRenderWorld(world: GameWorld): RenderWorld {
       readyFruit: t.readyFruit,
       ...(t.fertilizer ? { fertilizer: t.fertilizer } : {}),
     })),
-    farmObstacles: (world.farm.obstacles ?? []).map((o) => ({
+    farmObstacles: standing.map((o) => ({
       id: o.id,
       kind: o.kind,
       x: o.x,

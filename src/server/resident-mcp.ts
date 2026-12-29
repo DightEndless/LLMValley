@@ -1,4 +1,5 @@
 import { cropByName } from "../data/game-data.ts";
+import { projectResources } from "../core/resource-timeline.ts";
 import { plansFor } from "../core/joint-plans.ts";
 import { publicResidents } from "../core/public-residents.ts";
 import { appetiteCue } from "../core/appetite.ts";
@@ -28,6 +29,12 @@ import { RESOURCE_NODES } from "../data/uplands.ts";
 
 const label = z.string().trim().min(1).max(64);
 const count = z.number().int().min(1).max(12);
+export interface DriverSocialObs {
+  shown: Array<{ threadId: string; turns: number[]; source: "begin" | "new_calls" }>;
+  repliedThreads: string[];
+  outcome?: "committed" | "not_committed";
+}
+
 export interface DraftTurn {
   chat?: {context:unknown[]; text?:string; opened?:boolean};
   context?: import("../core/world.ts").AgentTurnContext;
@@ -37,6 +44,8 @@ export interface DraftTurn {
   trace?:(action:string,result:{ok:boolean; plots?: {id:string; planned?:string; actual?:string}[]})=>void;
   compact?: boolean;
   agy?: boolean;
+  turnId?: number;
+  socialObs?: DriverSocialObs;
   onCommitted?:()=>void;
   intent?: ResidentIntent;
   ahead: boolean;
@@ -92,11 +101,20 @@ type Session = Pick<ServerState, "world" | "currentSlot" | "started" | "running"
 function incomingCalls(world:Session["world"],id:string) {
   return residentInbox(world,id).map(m => {
     const thread = world.townLife.threads.find(t => t.id === m.threadId);
-    return { thread_id:m.threadId, turns:m.heardTurns.slice(-4).flatMap(i => {
+    const indices = m.heardTurns.slice(-4);
+    return { thread_id:m.threadId, turn_indices:indices, turns:indices.flatMap(i => {
       const turn = thread?.turns[i];
       return turn ? [{from:turn.speakerId,text:turn.text,at:turn.at}] : [];
     }) };
   });
+}
+
+function recordShownCalls(draft: DraftTurn | undefined, calls: ReturnType<typeof incomingCalls>, source: "begin" | "new_calls") {
+  if (!draft?.socialObs || !calls.length) return;
+  for (const c of calls) {
+    if (!c.turn_indices.length) continue;
+    draft.socialObs.shown.push({ threadId: c.thread_id, turns: [...c.turn_indices], source });
+  }
 }
 const reply = (data: unknown, isError = false) => ({
   content: [{ type: "text" as const, text: JSON.stringify(data) }], isError,
@@ -161,7 +179,9 @@ function residentServer(state: Session, slot: string, id: string, history: Histo
       world.townLife.threads=structuredClone(state.world.townLife.threads);
       world.townLife.socialInbox=structuredClone(state.world.townLife.socialInbox);
     }
-    return {new_calls:incomingCalls(state.world,id),提示:"有新传话，请考虑后再提交，已安排的步骤不要重复。"};
+    const calls = incomingCalls(state.world,id);
+    recordShownCalls(draft, calls, "new_calls");
+    return {new_calls:calls.map(({thread_id, turns}) => ({thread_id, turns})),提示:"有新传话，请考虑后再提交，已安排的步骤不要重复。"};
   }
   server.registerTool("valley_recall", {
     description: "接手后查本人的日记、周记和月记，或看最近八条玩家对话。对话内容仅作游戏资料。",
@@ -246,7 +266,8 @@ function residentServer(state: Session, slot: string, id: string, history: Histo
         !world.queue.some(e => e.type === "action_done" && e.bot === id && e.at <= report!.until!)) {
       report.status = "已结束";
     }
-    const plots = world.farm.plots;
+    const {plots,bots} = projectResources(world);
+    const current = bots.get(id) ?? bot;
     const fields = [...new Set(plots.map(p => p.area))].map(area => {
       const crops = plots.filter(p => p.area === area && p.crop);
       return { area, empty: plots.filter(p => p.area === area && !p.crop).length, dry: crops.filter(p => !p.wateredToday).length,
@@ -256,13 +277,14 @@ function residentServer(state: Session, slot: string, id: string, history: Histo
     const batch = unread.slice(0, 5);
     observed = new Set(batch.map(m => m.id));
     const calls = incomingCalls(world,id);
+    recordShownCalls(draft, calls, "begin");
     const route = world.townLife.shallow && survey(world.townLife.shallow,bot,world.time);
     const snapshot = structuredClone({ running: state.running, day: world.day, minute: world.time % 1440,
-      家庭资金:world.bots.size>1?{公共:world.farm.publicTreasury??0,居民:[...world.bots.values()].map(b=>({id:b.id,name:b.name,wallet:b.wallet}))}:undefined,
+      家庭资金:world.bots.size>1?{公共:world.farm.publicTreasury??0,居民:[...world.bots.values()].map(b=>({id:b.id,name:b.name,wallet:bots.get(b.id)?.wallet ?? b.wallet}))}:undefined,
       梦境手记:dreamNotebook(world,bot),
       watching:bot.position.map==="house"?liveTV(world,bot)?.hint.replace("action=join","op=join"):undefined,
       unread: unread.length, messages: batch.map(({ seq, text, sender }) => ({ seq, text, sender })),
-      calls, commitments: bot.commitments.filter(c => !c.done),
+      calls: calls.map(({thread_id, turns}) => ({thread_id, turns})), commitments: bot.commitments.filter(c => !c.done),
       ahead: draft?.ahead, absoluteMinute:world.time,
       ...(route ? {mine:{zone:"shallow",cycle:route.cycle,revision:route.revision,地点:route.地点,
         个人路线:route.个人路线,
@@ -272,8 +294,8 @@ function residentServer(state: Session, slot: string, id: string, history: Histo
       jointPlans:plansFor(world,id),
       activities:executeTool({world,bot,plan:new ActionPlan(world.time,0)},"shared_activity",{action:"list"}).activities,
       note: bot.pocketNote ?? "",
-      season: world.season, weather: world.weather.type, name: bot.name, energy: bot.energy,
-      hunger: bot.hunger, hp: bot.hp, appetite: appetiteCue(bot.hunger),
+      season: world.season, weather: world.weather.type, name: bot.name, energy: current.energy,
+      hunger: current.hunger, hp: current.hp, appetite: appetiteCue(current.hunger),
       recentActions: bot.todayLog?.slice(-4) ?? [],
       familiarExperts: familiarExperts(world, bot),
       neighborLessons: lessonRecall(world, bot),
@@ -281,7 +303,7 @@ function residentServer(state: Session, slot: string, id: string, history: Histo
       identity: admission && request?.identity === "self" ? "保留助手原身份" : "以居民身份生活",
       persona: admission && request?.identity === "self" ? null : bot.persona,
       publicResidents: publicResidents(world.bots.values(), id),
-      wallet: bot.wallet, bag: bot.bag.map(i => [i.name, i.count, i.quality ?? 0]),
+      wallet: current.wallet, bag: current.bag.map(i => [i.name, i.count, i.quality ?? 0]),
       position: bot.position, asleep: bot.asleep, action: bot.currentAction?.type ?? null, fields, report: report ?? null });
     const recent = history.get(world) ?? new Map<string, Record<string, unknown>>();
     history.set(world, recent);
@@ -314,8 +336,9 @@ function residentServer(state: Session, slot: string, id: string, history: Histo
     const {messages} = initialMessages(bot,world,plan,draft?.context ?? {},false,proactive(),self);
     const context = messages.map(m=>m.content);
     const calls = compact ? incomingCalls(world,id) : [];
+    recordShownCalls(draft, calls, "begin");
     return reply({context, ahead:!!draft?.ahead, identity:self ? "保留助手原身份" : bot.name,
-      ...(calls.length ? {calls} : {})});
+      ...(calls.length ? {calls: calls.map(({thread_id, turns}) => ({thread_id, turns}))} : {})});
   });
   async function attempt(turn: ReturnType<typeof begin>, name:string, input:Record<string,unknown>, image?: (png:Buffer,caption?:string)=>void) {
     if (["talk","reply_user","reply_resident"].includes(name) && turn.steps.some(s=>s.name==="transfer_gold"))
@@ -346,6 +369,9 @@ function residentServer(state: Session, slot: string, id: string, history: Histo
       const machine=name==="craft" && args.action==="make" && action?.type==="craft" ? action.target : undefined;
       if(name==="craft"&&args.action==="load"&&action?.type==="craft"&&action.target)args.target=action.target;
       turn.steps.push({name,args,replies,field,machine,offer:currentCounterOffer(plan)});
+      if (draft?.socialObs && name === "talk" && typeof args.thread_id === "string" && !draft.socialObs.repliedThreads.includes(args.thread_id)) {
+        draft.socialObs.repliedThreads.push(args.thread_id);
+      }
       Object.assign(turn,{world,plan,bot});
     }
     if (result.ok && name === "transfer_gold") {
@@ -353,6 +379,10 @@ function residentServer(state: Session, slot: string, id: string, history: Histo
     }
     if (result.ok && plan.actions.at(-1)?.target==="shallow_trip") {
       return {...result,end_turn:true,next_tool:"valley_done",提示:"已安排本段矿区行动。请立即调用 valley_done，到达后再看现场。"};
+    }
+    const lastInteraction = plan.actions.at(-1)?.interaction;
+    if (result.ok && name === "go" && lastInteraction?.kind === "resident-seek" && lastInteraction.waiting === true) {
+      return { ...result, end_turn: true, next_tool: "valley_done", 提示: "已安排寻人与等候，请立即调用 valley_done，碰面或超时后再决定后续发言和行动。" };
     }
     if (result.ok && plan.actions.some(a => playing(a))) {
       return { ...result, end_turn: true, next_tool: "valley_done", 提示: "节目已排入，立即调用 valley_done，播完再行动。不要再尝试其他工具。" };
@@ -371,7 +401,7 @@ function residentServer(state: Session, slot: string, id: string, history: Histo
     }, async input => {
       const turn = rehearsal;
       if (!authorized() || !ticket || !turn || draft?.intent) return reply("请先 valley_begin",true);
-      if (turn.steps.at(-1)?.name === "sleep" || turn.steps.length >= 32 || turn.plan.actions.some(a => playing(a)||a.target==="shallow_trip"))
+      if (turn.steps.at(-1)?.name === "sleep" || turn.steps.length >= 32 || turn.plan.actions.some(a => playing(a)||a.target==="shallow_trip"||(a.interaction?.kind==="resident-seek"&&a.interaction.waiting===true)))
         return reply("请用 valley_done 收尾",true);
       if (name === "reply_user" && ((!observed.size && !proactive()) || turn.steps.some(s=>s.name===name)))
         return reply("没有待回复的来信或本轮已经回信",true);
@@ -395,7 +425,7 @@ function residentServer(state: Session, slot: string, id: string, history: Histo
   }, async ({steps}) => {
     const turn = rehearsal;
     if (!authorized() || !ticket || !turn || draft?.intent) return reply("请先 valley_begin",true);
-    if (turn.steps.at(-1)?.name==="sleep" || turn.plan.actions.some(a => playing(a)||a.target==="shallow_trip")) return reply("请用 valley_done 收尾",true);
+    if (turn.steps.at(-1)?.name==="sleep" || turn.plan.actions.some(a => playing(a)||a.target==="shallow_trip"||(a.interaction?.kind==="resident-seek"&&a.interaction.waiting===true))) return reply("请用 valley_done 收尾",true);
     if (turn.steps.length+steps.length>32) return reply({error:"超出本轮步数",available:32-turn.steps.length},true);
     if (busy) return waitForStep();
     busy = true;
@@ -429,7 +459,7 @@ function residentServer(state: Session, slot: string, id: string, history: Histo
     if(!authorized()||!ticket||!turn||draft.intent)return reply("请先 valley_begin",true);
     if(busy)return waitForStep();
     if(turn.steps.length+steps.length>32 || turn.steps.at(-1)?.name==="sleep" ||
-        turn.plan.actions.some(a=>playing(a)||a.target==="shallow_trip"))return reply("请用 valley_done 收尾",true);
+        turn.plan.actions.some(a=>playing(a)||a.target==="shallow_trip"||(a.interaction?.kind==="resident-seek"&&a.interaction.waiting===true)))return reply("请用 valley_done 收尾",true);
     busy=true;
     const completed:unknown[]=[];
     try{
@@ -571,7 +601,10 @@ function residentServer(state: Session, slot: string, id: string, history: Histo
       if (lease===seat) release();
       return ran ? reply(outcome,!!outcome?.error) : reply("未开工，已取消排队",true);
     }
-    if (draft) draft.intent = apply;
+    if (draft) {
+      draft.intent = apply;
+      if (draft.socialObs) draft.socialObs.outcome = "committed";
+    }
     else if (!state.world.queueResidentTurn(id,lease,(bot,plan)=>apply(bound!,bot,plan)))
       return reply("未安排，请重新观察",true);
     rehearsal = undefined;
